@@ -1,0 +1,82 @@
+# Parameter Domain ColdChain OS
+# Aturan: Semua angka di bawah ini adalah DUMMY awal agar sistem dapat berjalan.
+# Yogi (Riset) wajib mengisi field `source` dan mengubah `status` menjadi `validated`.
+
+shelf_life:
+  q10_coefficient:
+    value: 2.5
+    unit: "ratio"
+    source: ""
+    status: "dummy"
+  reference_temp_c:
+    value: 2.0
+    unit: "celsius"
+    source: ""
+    status: "dummy"
+  reference_humidity_percent:
+    value: 90
+    unit: "percent"
+    source: ""
+    status: "dummy"
+  base_shelf_life_hours:
+    SANGAT_MATANG:
+      value: 24.0
+      source: ""
+      status: "dummy"
+    CUKUP_MATANG:
+      value: 96.0
+      source: ""
+      status: "dummy"
+    SIAP_EKSPOR:
+      value: 144.0
+      source: ""
+      status: "dummy"
+  premium_min_remaining_hours:
+    value: 48.0
+    unit: "hours"
+    source: "Kesepakatan batas kategori tim (BR-02)"
+    status: "dummy"
+
+pricing:
+  normal_price_per_kg:
+    A:
+      value: 55000
+      unit: "IDR"
+      source: ""
+      status: "dummy"
+    B:
+      value: 42000
+      unit: "IDR"
+      source: ""
+      status: "dummy"
+  flash_sale_discount_percent:
+    # Diskon bertingkat berdasarkan sisa jam (tetap ditahan di floor_price sesuai BR-01)
+    under_48h:
+      value: 20
+      source: ""
+      status: "dummy"
+    under_24h:
+      value: 35
+      source: ""
+      status: "dummy"
+  cold_storage_fee_per_kg_per_day:
+    value: 2000
+    unit: "IDR"
+    source: ""
+    status: "dummy"
+
+bmkg_fallback:
+  region: "Kecamatan Baturiti (Bedugul), Tabanan, Bali"
+  adm4_code:
+    value: "51.02.07.2001"
+    source: "Kode wilayah administrasi Baturiti/Candikuning"
+    status: "dummy"
+  temperature_c:
+    value: 21.5
+    source: ""
+    status: "dummy"
+  humidity_percent:
+    value: 82
+    source: ""
+    status: "dummy"
+  condition: "Berawan Tebal"

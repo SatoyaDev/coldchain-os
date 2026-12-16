@@ -1,0 +1,109 @@
+# Matriks Jarak & Waktu Tempuh Antar Lokasi (Dummy Awal)
+# Digunakan oleh app/domain/routing.py untuk menghitung ETA dan biaya trip (BR-14).
+# Yogi wajib memvalidasi jarak dan durasi tempuh nyata koridor Bedugul - Tabanan - Denpasar.
+
+metadata:
+  source: ""
+  status: "dummy"
+  default_stop_dwell_minutes: 15
+
+locations:
+  - location_id: "LOC-HUB-01"
+    name: "Hub Stroberi Bedugul"
+    area: "Bedugul"
+    location_type: "HUB"
+    latitude: -8.2833
+    longitude: 115.1667
+  - location_id: "LOC-CS-01"
+    name: "Cold Storage Mitra Tabanan"
+    area: "Tabanan"
+    location_type: "COLD_STORAGE"
+    latitude: -8.5333
+    longitude: 115.1333
+  - location_id: "LOC-EXP-01"
+    name: "Titik Serah Armada Ekspor"
+    area: "Badung"
+    location_type: "ARMADA_EKSPOR"
+    latitude: -8.7467
+    longitude: 115.1667
+  - location_id: "LOC-PBL-01"
+    name: "Dapur MBG Denpasar Barat"
+    area: "Denpasar"
+    location_type: "PEMBELI"
+    latitude: -8.6500
+    longitude: 115.2000
+  - location_id: "LOC-PBL-02"
+    name: "Hotel Contoh Bedugul"
+    area: "Bedugul"
+    location_type: "PEMBELI"
+    latitude: -8.2750
+    longitude: 115.1750
+  - location_id: "LOC-PBL-03"
+    name: "Kafe Kopi Senja Seminyak"
+    area: "Badung"
+    location_type: "PEMBELI"
+    latitude: -8.6913
+    longitude: 115.1682
+
+# Pasangan jarak (km) dan waktu tempuh (menit) dua arah (simetris)
+routes:
+  - from: "LOC-HUB-01"
+    to: "LOC-CS-01"
+    distance_km: 32
+    duration_minutes: 55
+  - from: "LOC-HUB-01"
+    to: "LOC-EXP-01"
+    distance_km: 62
+    duration_minutes: 105
+  - from: "LOC-HUB-01"
+    to: "LOC-PBL-01"
+    distance_km: 50
+    duration_minutes: 85
+  - from: "LOC-HUB-01"
+    to: "LOC-PBL-02"
+    distance_km: 5
+    duration_minutes: 12
+  - from: "LOC-HUB-01"
+    to: "LOC-PBL-03"
+    distance_km: 56
+    duration_minutes: 95
+  - from: "LOC-CS-01"
+    to: "LOC-EXP-01"
+    distance_km: 34
+    duration_minutes: 60
+  - from: "LOC-CS-01"
+    to: "LOC-PBL-01"
+    distance_km: 22
+    duration_minutes: 40
+  - from: "LOC-CS-01"
+    to: "LOC-PBL-02"
+    distance_km: 35
+    duration_minutes: 60
+  - from: "LOC-CS-01"
+    to: "LOC-PBL-03"
+    distance_km: 28
+    duration_minutes: 50
+  - from: "LOC-EXP-01"
+    to: "LOC-PBL-01"
+    distance_km: 14
+    duration_minutes: 30
+  - from: "LOC-EXP-01"
+    to: "LOC-PBL-02"
+    distance_km: 65
+    duration_minutes: 110
+  - from: "LOC-EXP-01"
+    to: "LOC-PBL-03"
+    distance_km: 10
+    duration_minutes: 25
+  - from: "LOC-PBL-01"
+    to: "LOC-PBL-02"
+    distance_km: 53
+    duration_minutes: 90
+  - from: "LOC-PBL-01"
+    to: "LOC-PBL-03"
+    distance_km: 9
+    duration_minutes: 20
+  - from: "LOC-PBL-02"
+    to: "LOC-PBL-03"
+    distance_km: 60
+    duration_minutes: 100
