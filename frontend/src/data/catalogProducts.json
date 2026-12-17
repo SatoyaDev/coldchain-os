@@ -1,0 +1,74 @@
+[
+  {
+    "product_id": "CAT-PREM-A",
+    "category_code": "PREMIUM_GRADE_A",
+    "title": "Stroberi Premium — Grade A",
+    "tier": "PREMIUM",
+    "grade": "A",
+    "price_per_kg": 55000,
+    "original_price_per_kg": 55000,
+    "available_stock_kg": 25,
+    "min_remaining_shelf_life_hours": 74,
+    "origin_tag": "Cold Storage Terpantau",
+    "highlights": [
+      "Ukuran besar dan bentuk mulus",
+      "Daya simpan panjang (> 48 jam)"
+    ],
+    "transparency_note": "Disimpan stabil di cold storage mitra. Prediksi sisa kesegaran: 74 jam.",
+    "source_batch_ids": ["BATCH-BDG-001"]
+  },
+  {
+    "product_id": "CAT-PREM-B",
+    "category_code": "PREMIUM_GRADE_B",
+    "title": "Stroberi Premium — Grade B",
+    "tier": "PREMIUM",
+    "grade": "B",
+    "price_per_kg": 45000,
+    "original_price_per_kg": 45000,
+    "available_stock_kg": 15,
+    "min_remaining_shelf_life_hours": 62,
+    "origin_tag": "Cold Storage Terpantau",
+    "highlights": [
+      "Rasa manis segar dengan ukuran bervariasi",
+      "Daya simpan panjang (> 48 jam)"
+    ],
+    "transparency_note": "Disimpan stabil di cold storage mitra. Prediksi sisa kesegaran: 62 jam.",
+    "source_batch_ids": ["BATCH-BDG-005"]
+  },
+  {
+    "product_id": "CAT-FLASH-A",
+    "category_code": "FLASH_SALE_GRADE_A",
+    "title": "Flash Sale — Grade A",
+    "tier": "FLASH_SALE",
+    "grade": "A",
+    "price_per_kg": 39000,
+    "original_price_per_kg": 55000,
+    "available_stock_kg": 0,
+    "min_remaining_shelf_life_hours": null,
+    "origin_tag": "Langsung dari Hub Bedugul",
+    "highlights": [
+      "Harga hemat dinamis FEFO (<= 48 jam)",
+      "Cocok untuk olahan jus, pastry, dan dapur hari ini"
+    ],
+    "transparency_note": "Saat ini seluruh stok Flash Sale Grade A telah teralokasi ke pesanan aktif.",
+    "source_batch_ids": []
+  },
+  {
+    "product_id": "CAT-FLASH-B",
+    "category_code": "FLASH_SALE_GRADE_B",
+    "title": "Flash Sale — Grade B",
+    "tier": "FLASH_SALE",
+    "grade": "B",
+    "price_per_kg": 32000,
+    "original_price_per_kg": 45000,
+    "available_stock_kg": 0,
+    "min_remaining_shelf_life_hours": null,
+    "origin_tag": "Langsung dari Hub Bedugul",
+    "highlights": [
+      "Harga ekonomis untuk kebutuhan olahan selai dan minuman",
+      "Dipantau otomatis dengan sistem FEFO"
+    ],
+    "transparency_note": "Belum ada stok Flash Sale Grade B yang tersedia saat ini.",
+    "source_batch_ids": []
+  }
+]

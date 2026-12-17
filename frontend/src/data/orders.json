@@ -1,0 +1,175 @@
+[
+  {
+    "order_id": "ORD-20261215-01",
+    "buyer_name": "Kafe & Bakery Ubud Segar",
+    "buyer_type": "KAFE_BAKERY",
+    "delivery_location_id": "LOC-PBL-04",
+    "delivery_location_name": "Kafe & Bakery Ubud Segar",
+    "delivery_date": "2026-12-16",
+    "created_at": "2026-12-15T09:15:00+08:00",
+    "items": [
+      {
+        "product_id": "CAT-PREM-B",
+        "title": "Stroberi Premium — Grade B",
+        "qty_kg": 10,
+        "price_per_kg": 45000,
+        "subtotal": 450000,
+        "allocations": [
+          {
+            "batch_id": "BATCH-BDG-005",
+            "qty_kg": 10
+          }
+        ]
+      }
+    ],
+    "total_amount": 450000,
+    "delivery_status": "PESANAN_MASUK",
+    "delivery_leg": null,
+    "trip_recommendation_id": null,
+    "tracking_steps": [
+      {
+        "step": "PESANAN_MASUK",
+        "label": "Pesanan Masuk",
+        "done": true,
+        "time": "09:15"
+      },
+      {
+        "step": "DISIAPKAN_DI_HUB",
+        "label": "Disiapkan di Hub",
+        "done": false,
+        "time": null
+      },
+      {
+        "step": "DIANGKUT_TRUK",
+        "label": "Diangkut Truk",
+        "done": false,
+        "time": null
+      },
+      {
+        "step": "TIBA_DI_PEMBELI",
+        "label": "Tiba di Pembeli",
+        "done": false,
+        "time": null
+      }
+    ],
+    "farmer_receipt_preview_optional": null
+  },
+  {
+    "order_id": "ORD-20261215-02",
+    "buyer_name": "Dapur MBG Denpasar Barat",
+    "buyer_type": "DAPUR_MBG",
+    "delivery_location_id": "LOC-PBL-01",
+    "delivery_location_name": "Dapur MBG Denpasar Barat",
+    "delivery_date": "2026-12-16",
+    "created_at": "2026-12-15T10:20:00+08:00",
+    "items": [
+      {
+        "product_id": "CAT-FLASH-A",
+        "title": "Flash Sale — Grade A",
+        "qty_kg": 18,
+        "price_per_kg": 39000,
+        "subtotal": 702000,
+        "allocations": [
+          {
+            "batch_id": "BATCH-BDG-003",
+            "qty_kg": 18
+          }
+        ]
+      }
+    ],
+    "total_amount": 702000,
+    "delivery_status": "DISIAPKAN_DI_HUB",
+    "delivery_leg": "OUTBOUND",
+    "trip_recommendation_id": "REC-AI-101",
+    "tracking_steps": [
+      {
+        "step": "PESANAN_MASUK",
+        "label": "Pesanan Masuk",
+        "done": true,
+        "time": "10:20"
+      },
+      {
+        "step": "DISIAPKAN_DI_HUB",
+        "label": "Disiapkan di Hub",
+        "done": true,
+        "time": "10:45"
+      },
+      {
+        "step": "DIANGKUT_TRUK",
+        "label": "Diangkut Truk",
+        "done": false,
+        "time": null
+      },
+      {
+        "step": "TIBA_DI_PEMBELI",
+        "label": "Tiba di Pembeli",
+        "done": false,
+        "time": null
+      }
+    ],
+    "farmer_receipt_preview_optional": null
+  },
+  {
+    "order_id": "ORD-20261215-03",
+    "buyer_name": "Hotel Contoh Bedugul",
+    "buyer_type": "HOTEL_RITEL",
+    "delivery_location_id": "LOC-PBL-02",
+    "delivery_location_name": "Hotel Contoh Bedugul",
+    "delivery_date": "2026-12-16",
+    "created_at": "2026-12-15T11:05:00+08:00",
+    "items": [
+      {
+        "product_id": "CAT-PREM-A",
+        "title": "Stroberi Premium — Grade A",
+        "qty_kg": 15,
+        "price_per_kg": 55000,
+        "subtotal": 825000,
+        "allocations": [
+          {
+            "batch_id": "BATCH-BDG-001",
+            "qty_kg": 15
+          }
+        ]
+      }
+    ],
+    "total_amount": 825000,
+    "delivery_status": "DISIAPKAN_DI_HUB",
+    "delivery_leg": "RETURN",
+    "trip_recommendation_id": "REC-AI-101",
+    "tracking_steps": [
+      {
+        "step": "PESANAN_MASUK",
+        "label": "Pesanan Masuk",
+        "done": true,
+        "time": "11:05"
+      },
+      {
+        "step": "DISIAPKAN_DI_HUB",
+        "label": "Disiapkan di Hub",
+        "done": true,
+        "time": "11:30"
+      },
+      {
+        "step": "DIANGKUT_TRUK",
+        "label": "Diangkut Truk",
+        "done": false,
+        "time": null
+      },
+      {
+        "step": "TIBA_DI_PEMBELI",
+        "label": "Tiba di Pembeli",
+        "done": false,
+        "time": null
+      }
+    ],
+    "farmer_receipt_preview_optional": {
+      "farmer_name": "I Wayan Sudarma",
+      "sold_kg": 15,
+      "sold_price_per_kg": 55000,
+      "floor_price_per_kg": 35000,
+      "gross_amount": 825000,
+      "logistics_fee_deduction": 0,
+      "net_to_farmer": 525000
+    }
+  }
+]

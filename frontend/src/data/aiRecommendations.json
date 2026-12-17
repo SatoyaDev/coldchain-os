@@ -1,0 +1,218 @@
+[
+  {
+    "recommendation_id": "REC-AI-101",
+    "status": "MENUNGGU_PERSETUJUAN",
+    "trip_date": "2026-12-16",
+    "batch_ids": [
+      "BATCH-BDG-002",
+      "BATCH-BDG-003",
+      "BATCH-BDG-004",
+      "BATCH-BDG-001"
+    ],
+    "order_ids": ["ORD-20261215-02", "ORD-20261215-03"],
+    "vehicle": {
+      "vehicle_id": "VEH-02",
+      "vendor_name": "Mitra Sewa Bali Fresh Trans",
+      "vehicle_type": "Pick-up Box Termal",
+      "plate_number": "DK 9021 FC",
+      "capacity_kg": 150,
+      "has_thermal_box": true,
+      "base_fee": 150000,
+      "per_km_fee": 2500
+    },
+    "departure_time": "2026-12-16T07:00:00+08:00",
+    "estimated_return_time": "2026-12-16T12:40:00+08:00",
+    "dispatched_at": null,
+    "completed_at": null,
+    "stops": [
+      {
+        "stop_no": 1,
+        "leg": "OUTBOUND",
+        "stop_type": "HUB",
+        "location_id": "LOC-HUB-01",
+        "location_name": "Hub Stroberi Bedugul",
+        "eta": "2026-12-16T07:00:00+08:00",
+        "status": "MENUNGGU",
+        "loads": [
+          {
+            "cargo_type": "KE_PEMBELI",
+            "batch_id": "BATCH-BDG-003",
+            "order_id": "ORD-20261215-02",
+            "qty_kg": 18
+          },
+          {
+            "cargo_type": "KE_COLD_STORAGE",
+            "batch_id": "BATCH-BDG-002",
+            "order_id": null,
+            "qty_kg": 25
+          },
+          {
+            "cargo_type": "KE_ARMADA_EKSPOR",
+            "batch_id": "BATCH-BDG-004",
+            "order_id": null,
+            "qty_kg": 30
+          }
+        ],
+        "unloads": []
+      },
+      {
+        "stop_no": 2,
+        "leg": "OUTBOUND",
+        "stop_type": "COLD_STORAGE",
+        "location_id": "LOC-CS-01",
+        "location_name": "Cold Storage Mitra Tabanan",
+        "eta": "2026-12-16T08:10:00+08:00",
+        "status": "MENUNGGU",
+        "loads": [],
+        "unloads": [
+          {
+            "cargo_type": "KE_COLD_STORAGE",
+            "batch_id": "BATCH-BDG-002",
+            "order_id": null,
+            "qty_kg": 25
+          }
+        ]
+      },
+      {
+        "stop_no": 3,
+        "leg": "OUTBOUND",
+        "stop_type": "PEMBELI",
+        "location_id": "LOC-PBL-01",
+        "location_name": "Dapur MBG Denpasar Barat",
+        "eta": "2026-12-16T09:20:00+08:00",
+        "status": "MENUNGGU",
+        "loads": [],
+        "unloads": [
+          {
+            "cargo_type": "KE_PEMBELI",
+            "batch_id": "BATCH-BDG-003",
+            "order_id": "ORD-20261215-02",
+            "qty_kg": 18
+          }
+        ]
+      },
+      {
+        "stop_no": 4,
+        "leg": "OUTBOUND",
+        "stop_type": "ARMADA_EKSPOR",
+        "location_id": "LOC-EXP-01",
+        "location_name": "Titik Serah Armada Ekspor",
+        "eta": "2026-12-16T10:00:00+08:00",
+        "status": "MENUNGGU",
+        "loads": [],
+        "unloads": [
+          {
+            "cargo_type": "KE_ARMADA_EKSPOR",
+            "batch_id": "BATCH-BDG-004",
+            "order_id": null,
+            "qty_kg": 30
+          }
+        ]
+      },
+      {
+        "stop_no": 5,
+        "leg": "RETURN",
+        "stop_type": "COLD_STORAGE",
+        "location_id": "LOC-CS-01",
+        "location_name": "Cold Storage Mitra Tabanan",
+        "eta": "2026-12-16T11:10:00+08:00",
+        "status": "MENUNGGU",
+        "loads": [
+          {
+            "cargo_type": "DARI_COLD_STORAGE_KE_PEMBELI",
+            "batch_id": "BATCH-BDG-001",
+            "order_id": "ORD-20261215-03",
+            "qty_kg": 15
+          }
+        ],
+        "unloads": []
+      },
+      {
+        "stop_no": 6,
+        "leg": "RETURN",
+        "stop_type": "PEMBELI",
+        "location_id": "LOC-PBL-02",
+        "location_name": "Hotel Contoh Bedugul",
+        "eta": "2026-12-16T11:50:00+08:00",
+        "status": "MENUNGGU",
+        "loads": [],
+        "unloads": [
+          {
+            "cargo_type": "DARI_COLD_STORAGE_KE_PEMBELI",
+            "batch_id": "BATCH-BDG-001",
+            "order_id": "ORD-20261215-03",
+            "qty_kg": 15
+          }
+        ]
+      },
+      {
+        "stop_no": 7,
+        "leg": "RETURN",
+        "stop_type": "HUB",
+        "location_id": "LOC-HUB-01",
+        "location_name": "Hub Stroberi Bedugul",
+        "eta": "2026-12-16T12:40:00+08:00",
+        "status": "MENUNGGU",
+        "loads": [],
+        "unloads": []
+      }
+    ],
+    "metrics": {
+      "total_distance_km": 120,
+      "total_cost": 450000,
+      "cost_per_kg": 5114,
+      "outbound_load_utilization_percent": 49,
+      "return_load_utilization_percent": 10,
+      "peak_load_kg": 73,
+      "savings_vs_separate_trips_percent": 38
+    },
+    "ai_explanation": "Satu perjalanan dua arah menggabungkan 3 tujuan berangkat (Cold Storage Tabanan, Dapur MBG Denpasar Barat, Titik Serah Armada Ekspor) dan 1 pesanan pulang dari Cold Storage ke Hotel Contoh Bedugul. Stroberi sangat matang (BATCH-BDG-003) diantar lebih awal agar tiba segar.",
+    "warnings": [],
+    "unassigned_items": [],
+    "is_fallback_mode": false,
+    "tool_calls": [
+      {
+        "step": 1,
+        "tool_name": "get_pending_cargo",
+        "summary": "4 batch dan 2 pesanan untuk 2026-12-16.",
+        "status": "OK",
+        "duration_ms": 31
+      },
+      {
+        "step": 2,
+        "tool_name": "list_vehicles",
+        "summary": "3 armada tersedia, 2 cukup kapasitas.",
+        "status": "OK",
+        "duration_ms": 12
+      },
+      {
+        "step": 3,
+        "tool_name": "plan_route",
+        "summary": "Urutan terbaik dari 120 kemungkinan, jarak 120 km.",
+        "status": "OK",
+        "duration_ms": 87
+      },
+      {
+        "step": 4,
+        "tool_name": "check_constraints",
+        "summary": "Kapasitas dan sisa umur saat tiba memenuhi syarat.",
+        "status": "OK",
+        "duration_ms": 22
+      },
+      {
+        "step": 5,
+        "tool_name": "compute_cost",
+        "summary": "Total Rp450.000, Rp5.114/kg.",
+        "status": "OK",
+        "duration_ms": 9
+      }
+    ],
+    "quick_reject_reasons": [
+      "Biaya terlalu mahal",
+      "Jadwal berangkat tidak cocok",
+      "Urutan pemberhentian kurang sesuai",
+      "Kapasitas atau jenis kendaraan kurang sesuai"
+    ],
+    "discussion_history": []
+  }
+]
