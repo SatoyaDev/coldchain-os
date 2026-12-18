@@ -26,7 +26,7 @@ def get_health(db: Annotated[Session, Depends(get_db)]) -> HealthResponse:
     llm_status = "ok" if settings.gemini_api_key.strip() else "unavailable"
     # Klien BMKG baru dibangun di S5; pada S0 selalu melaporkan fallback.
     bmkg_status = "fallback"
-    overall_status = "ok" if database_status == "ok" else "degraded"    
+    overall_status = "ok" if database_status == "ok" else "degraded"
 
     return HealthResponse(
         status=overall_status,
