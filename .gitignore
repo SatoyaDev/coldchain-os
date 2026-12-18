@@ -1,0 +1,32 @@
+# Lingkungan & cache Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Environment & rahasia lokal
+.env
+backend/.env
+frontend/.env
+*.local
+
+# Database lokal & file sementara
+*.db
+*.sqlite
+*.sqlite3
+
+# Build frontend & artefak sementara
+frontend/node_modules/
+frontend/dist/
+backend/openapi.json
+
+# OS & editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
