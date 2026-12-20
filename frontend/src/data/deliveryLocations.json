@@ -46,13 +46,5 @@
     "location_type": "PEMBELI",
     "latitude": -8.6857,
     "longitude": 115.1558
-  },
-  {
-    "location_id": "LOC-PBL-04",
-    "name": "Kafe & Bakery Ubud Segar",
-    "area": "Gianyar",
-    "location_type": "PEMBELI",
-    "latitude": -8.5069,
-    "longitude": 115.2625
   }
 ]

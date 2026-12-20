@@ -5,19 +5,80 @@ import aiRecommendationsData from '../data/aiRecommendations.json'
 import vehiclesData from '../data/vehicles.json'
 import deliveryLocationsData from '../data/deliveryLocations.json'
 import ordersData from '../data/orders.json'
-import { formatRupiah } from '../utils/formatters'
+import weightLogsData from '../data/weightLogs.json'
+import { addDaysWita, formatRupiah, roundHalfUp } from '../utils/formatters'
 
 export const API_BASE_URL =
   import.meta.env?.VITE_API_BASE_URL || 'http://localhost:8000'
 export const USE_MOCK_API =
   String(import.meta.env?.VITE_USE_MOCK ?? 'true').toLowerCase() !== 'false'
 
-const DEFAULT_NORMAL_PRICE_BY_GRADE = {
-  A: 55000,
-  B: 45000,
+// Parameter domain dummy sesuai API_CONTRACT.md v5.0 Final (rev. 4)
+const DOMAIN_PARAMS = {
+  flash_sale_threshold_hours: 96.0,
+  min_lead_time_days: {
+    PREMIUM: 2,
+    FLASH_SALE: 0,
+  },
+  default_delivery_time: '10:00',
+  transit_shelf_life_loss_hours: 2.0,
+  min_remaining_on_arrival_hours: 12.0,
+  sangat_matang_max_hours_at_hub: 4.0,
+  max_hours_before_cold_storage: 6.0,
+  export_default_handover_days: 1,
+  export_handover_time: '10:00',
+  planning_horizon_hours: 48.0,
+  default_stop_dwell_minutes: 15,
+  max_non_hub_stops: 6,
+  q10: 2.45,
+  ref_temp_c: 2.0,
+  initial_shelf_life_hours: {
+    SIAP_EKSPOR: 260.0,
+    CUKUP_MATANG: 200.0,
+    SANGAT_MATANG: 48.0,
+  },
+  market_reference_price_per_kg: {
+    A: 55000,
+    B: 45000,
+  },
+  export_price_per_kg: {
+    A: 65000,
+    B: 52000,
+  },
+  p_flash_reference_discount_percent: 30,
+  p_premium: 0.5976,
+  p_susut: 0.1,
+  c_logistik_per_kg: 5000,
+  c_operasional_per_kg: 1500,
+  price_escalation_step_percent: 5,
+  price_escalation_max_iterations: 10,
+  flash_sale_tiers: [
+    { max_hours: 24, discount_percent: 40 },
+    { max_hours: 48, discount_percent: 30 },
+    { max_hours: 96, discount_percent: 20 },
+  ],
+  allowed_routes: {
+    CUKUP_MATANG: ['COLD_STORAGE', 'LANGSUNG_JUAL'],
+    SANGAT_MATANG: ['LANGSUNG_JUAL', 'COLD_STORAGE'],
+    SIAP_EKSPOR: ['EKSPOR', 'COLD_STORAGE'],
+  },
+  baseline_food_loss_rate_percent: 25.0,
+  baseline_farmer_price_per_kg: 30000,
 }
 
-const DEFAULT_LOGISTICS_COST_PER_KG = 5000
+const FORBIDDEN_CATALOG_FIELDS = [
+  'floor_price_per_kg',
+  'upper_bound_price_per_kg',
+  'production_cost_per_kg',
+  'farmer_margin_per_kg',
+]
+
+const QUICK_REJECT_REASONS = [
+  'Biaya terlalu mahal',
+  'Jadwal berangkat tidak cocok',
+  'Urutan pemberhentian kurang sesuai',
+  'Kapasitas atau jenis kendaraan kurang sesuai',
+]
 
 const CATALOG_TEMPLATES = [
   {
@@ -30,7 +91,7 @@ const CATALOG_TEMPLATES = [
     fallback_original_price: 55000,
     highlights: [
       'Ukuran besar dan bentuk mulus',
-      'Daya simpan panjang (> 48 jam)',
+      'Daya simpan panjang (> 96 jam)',
     ],
   },
   {
@@ -43,7 +104,7 @@ const CATALOG_TEMPLATES = [
     fallback_original_price: 45000,
     highlights: [
       'Rasa manis segar dengan ukuran bervariasi',
-      'Daya simpan panjang (> 48 jam)',
+      'Daya simpan panjang (> 96 jam)',
     ],
   },
   {
@@ -52,10 +113,10 @@ const CATALOG_TEMPLATES = [
     title: 'Flash Sale — Grade A',
     tier: 'FLASH_SALE',
     grade: 'A',
-    fallback_price: 39000,
+    fallback_price: 38500,
     fallback_original_price: 55000,
     highlights: [
-      'Harga hemat dinamis FEFO (<= 48 jam)',
+      'Harga hemat dinamis FEFO (<= 96 jam)',
       'Cocok untuk olahan jus, pastry, dan dapur hari ini',
     ],
   },
@@ -65,7 +126,7 @@ const CATALOG_TEMPLATES = [
     title: 'Flash Sale — Grade B',
     tier: 'FLASH_SALE',
     grade: 'B',
-    fallback_price: 32000,
+    fallback_price: 36000,
     fallback_original_price: 45000,
     highlights: [
       'Harga ekonomis untuk kebutuhan olahan selai dan minuman',
@@ -74,14 +135,7 @@ const CATALOG_TEMPLATES = [
   },
 ]
 
-const QUICK_REJECT_REASONS = [
-  'Biaya terlalu mahal',
-  'Jadwal berangkat tidak cocok',
-  'Urutan pemberhentian kurang sesuai',
-  'Kapasitas atau jenis kendaraan kurang sesuai',
-]
-
-// Tabel jarak tetap (km) dan waktu tempuh (menit) antar lokasi di Bali (Bagian 4.3 & 7)
+// Matriks jarak (km) dan waktu tempuh (menit) 6 lokasi seed di Bali (konsisten dengan REC-AI-101 §5.4)
 const DISTANCE_KM_MATRIX = {
   'LOC-HUB-01': {
     'LOC-HUB-01': 0,
@@ -90,16 +144,14 @@ const DISTANCE_KM_MATRIX = {
     'LOC-PBL-01': 49,
     'LOC-PBL-02': 4,
     'LOC-PBL-03': 54,
-    'LOC-PBL-04': 42,
   },
   'LOC-CS-01': {
     'LOC-HUB-01': 28,
     'LOC-CS-01': 0,
     'LOC-EXP-01': 26,
     'LOC-PBL-01': 26,
-    'LOC-PBL-02': 22,
+    'LOC-PBL-02': 44,
     'LOC-PBL-03': 24,
-    'LOC-PBL-04': 28,
   },
   'LOC-EXP-01': {
     'LOC-HUB-01': 62,
@@ -108,7 +160,6 @@ const DISTANCE_KM_MATRIX = {
     'LOC-PBL-01': 14,
     'LOC-PBL-02': 58,
     'LOC-PBL-03': 12,
-    'LOC-PBL-04': 36,
   },
   'LOC-PBL-01': {
     'LOC-HUB-01': 49,
@@ -117,16 +168,14 @@ const DISTANCE_KM_MATRIX = {
     'LOC-PBL-01': 0,
     'LOC-PBL-02': 45,
     'LOC-PBL-03': 11,
-    'LOC-PBL-04': 22,
   },
   'LOC-PBL-02': {
     'LOC-HUB-01': 4,
-    'LOC-CS-01': 22,
+    'LOC-CS-01': 44,
     'LOC-EXP-01': 58,
     'LOC-PBL-01': 45,
     'LOC-PBL-02': 0,
     'LOC-PBL-03': 50,
-    'LOC-PBL-04': 38,
   },
   'LOC-PBL-03': {
     'LOC-HUB-01': 54,
@@ -135,16 +184,6 @@ const DISTANCE_KM_MATRIX = {
     'LOC-PBL-01': 11,
     'LOC-PBL-02': 50,
     'LOC-PBL-03': 0,
-    'LOC-PBL-04': 31,
-  },
-  'LOC-PBL-04': {
-    'LOC-HUB-01': 42,
-    'LOC-CS-01': 28,
-    'LOC-EXP-01': 36,
-    'LOC-PBL-01': 22,
-    'LOC-PBL-02': 38,
-    'LOC-PBL-03': 31,
-    'LOC-PBL-04': 0,
   },
 }
 
@@ -154,45 +193,40 @@ const TRAVEL_MIN_MATRIX = {
     'LOC-CS-01': 70,
     'LOC-EXP-01': 115,
     'LOC-PBL-01': 90,
-    'LOC-PBL-02': 15,
+    'LOC-PBL-02': 12,
     'LOC-PBL-03': 95,
-    'LOC-PBL-04': 75,
   },
   'LOC-CS-01': {
     'LOC-HUB-01': 70,
     'LOC-CS-01': 0,
-    'LOC-EXP-01': 70,
-    'LOC-PBL-01': 70,
-    'LOC-PBL-02': 40,
+    'LOC-EXP-01': 60,
+    'LOC-PBL-01': 40,
+    'LOC-PBL-02': 60,
     'LOC-PBL-03': 55,
-    'LOC-PBL-04': 60,
   },
   'LOC-EXP-01': {
     'LOC-HUB-01': 115,
-    'LOC-CS-01': 70,
+    'LOC-CS-01': 60,
     'LOC-EXP-01': 0,
-    'LOC-PBL-01': 40,
+    'LOC-PBL-01': 30,
     'LOC-PBL-02': 105,
     'LOC-PBL-03': 30,
-    'LOC-PBL-04': 75,
   },
   'LOC-PBL-01': {
     'LOC-HUB-01': 90,
-    'LOC-CS-01': 70,
-    'LOC-EXP-01': 40,
+    'LOC-CS-01': 40,
+    'LOC-EXP-01': 30,
     'LOC-PBL-01': 0,
     'LOC-PBL-02': 85,
     'LOC-PBL-03': 25,
-    'LOC-PBL-04': 45,
   },
   'LOC-PBL-02': {
-    'LOC-HUB-01': 50,
-    'LOC-CS-01': 40,
+    'LOC-HUB-01': 12,
+    'LOC-CS-01': 60,
     'LOC-EXP-01': 105,
     'LOC-PBL-01': 85,
     'LOC-PBL-02': 0,
     'LOC-PBL-03': 90,
-    'LOC-PBL-04': 70,
   },
   'LOC-PBL-03': {
     'LOC-HUB-01': 95,
@@ -201,21 +235,29 @@ const TRAVEL_MIN_MATRIX = {
     'LOC-PBL-01': 25,
     'LOC-PBL-02': 90,
     'LOC-PBL-03': 0,
-    'LOC-PBL-04': 65,
-  },
-  'LOC-PBL-04': {
-    'LOC-HUB-01': 75,
-    'LOC-CS-01': 60,
-    'LOC-EXP-01': 75,
-    'LOC-PBL-01': 45,
-    'LOC-PBL-02': 70,
-    'LOC-PBL-03': 65,
-    'LOC-PBL-04': 0,
   },
 }
 
+// ==================== UTILITAS DASAR ====================
+
 function cloneData(data) {
   return JSON.parse(JSON.stringify(data))
+}
+
+function roundKg(value) {
+  const num = Number(value)
+  if (!Number.isFinite(num)) {
+    return 0
+  }
+  return Math.round((num + Number.EPSILON) * 100) / 100
+}
+
+function round1(value) {
+  const num = Number(value)
+  if (!Number.isFinite(num)) {
+    return 0
+  }
+  return Math.round((num + Number.EPSILON) * 10) / 10
 }
 
 function createApiError(detail, status = 400) {
@@ -236,13 +278,11 @@ function getTravelMinutes(fromId, toId) {
 function formatWitaIsoFromMs(timestampMs) {
   const witaDate = new Date(timestampMs + 8 * 60 * 60 * 1000)
   const pad = (n) => String(n).padStart(2, '0')
-  const year = witaDate.getUTCFullYear()
-  const month = pad(witaDate.getUTCMonth() + 1)
-  const day = pad(witaDate.getUTCDate())
-  const hours = pad(witaDate.getUTCHours())
-  const minutes = pad(witaDate.getUTCMinutes())
-  const seconds = pad(witaDate.getUTCSeconds())
-  return `${year}-${month}-${day}T${hours}:${minutes}:${seconds}+08:00`
+  return `${witaDate.getUTCFullYear()}-${pad(witaDate.getUTCMonth() + 1)}-${pad(
+    witaDate.getUTCDate()
+  )}T${pad(witaDate.getUTCHours())}:${pad(witaDate.getUTCMinutes())}:${pad(
+    witaDate.getUTCSeconds()
+  )}+08:00`
 }
 
 function addMinutesWitaIso(isoString, minutesToAdd) {
@@ -262,416 +302,30 @@ function getWitaClockHHMM(isoString) {
   return formatWitaIsoFromMs(new Date(isoString).getTime()).slice(11, 16)
 }
 
-// BR-02: > 48 jam = PREMIUM, <= 48 jam = FLASH_SALE
-function getCategoryByShelfLife(hours) {
-  if (hours === null || hours === undefined) {
+function isValidDateString(str) {
+  return typeof str === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(str)
+}
+
+function normalizePhoneTo62(phone) {
+  const digits = String(phone || '').replace(/\D/g, '')
+  if (!digits) {
+    return ''
+  }
+  if (digits.startsWith('62')) {
+    return digits
+  }
+  if (digits.startsWith('0')) {
+    return `62${digits.slice(1)}`
+  }
+  return `62${digits}`
+}
+
+function buildWhatsAppUrl(phone, message) {
+  const normalized = normalizePhoneTo62(phone)
+  if (!normalized || !message) {
     return null
   }
-  return hours > 48 ? 'PREMIUM' : 'FLASH_SALE'
-}
-
-// BR-09: hub_net_margin_per_kg = recommended_price_per_kg - floor_price_per_kg - estimated_logistics_and_storage_cost_per_kg
-function recalculateBatchFinancials(batch, allowAutoDiscount = false) {
-  if (batch.storage_route === 'EKSPOR') {
-    batch.category = null
-    batch.remaining_shelf_life_hours = null
-    batch.is_at_floor_price =
-      batch.recommended_price_per_kg === batch.floor_price_per_kg
-    batch.hub_net_margin_per_kg =
-      batch.recommended_price_per_kg -
-      batch.floor_price_per_kg -
-      batch.estimated_logistics_and_storage_cost_per_kg
-    return
-  }
-
-  batch.category = getCategoryByShelfLife(batch.remaining_shelf_life_hours)
-
-  if (
-    allowAutoDiscount &&
-    batch.price_source === 'AUTO' &&
-    batch.category === 'FLASH_SALE'
-  ) {
-    const ratio = batch.remaining_shelf_life_hours <= 24 ? 0.72 : 0.85
-    const targetPrice =
-      Math.round((batch.normal_price_per_kg * ratio) / 1000) * 1000
-    // BR-01: Hard Floor Guardrail
-    batch.recommended_price_per_kg = Math.max(
-      batch.floor_price_per_kg,
-      targetPrice
-    )
-  } else if (batch.recommended_price_per_kg < batch.floor_price_per_kg) {
-    batch.recommended_price_per_kg = batch.floor_price_per_kg
-  }
-
-  batch.is_at_floor_price =
-    batch.recommended_price_per_kg === batch.floor_price_per_kg
-  batch.hub_net_margin_per_kg =
-    batch.recommended_price_per_kg -
-    batch.floor_price_per_kg -
-    batch.estimated_logistics_and_storage_cost_per_kg
-}
-
-function setOrderTrackingStep(order, stepKey, isoTime) {
-  if (!Array.isArray(order.tracking_steps)) {
-    return
-  }
-  const stepOrder = [
-    'PESANAN_MASUK',
-    'DISIAPKAN_DI_HUB',
-    'DIANGKUT_TRUK',
-    'TIBA_DI_PEMBELI',
-  ]
-  const targetIdx = stepOrder.indexOf(stepKey)
-  const hhmm = getWitaClockHHMM(isoTime)
-
-  order.tracking_steps.forEach((step) => {
-    const idx = stepOrder.indexOf(step.step)
-    if (idx <= targetIdx) {
-      step.done = true
-      if (!step.time) {
-        step.time = hhmm
-      }
-    }
-  })
-}
-
-function createInitialMockState() {
-  return {
-    environment: cloneData(weatherAndStorageData),
-    batches: cloneData(batchesData),
-    catalogProducts: cloneData(catalogProductsData),
-    aiRecommendations: cloneData(aiRecommendationsData),
-    vehicles: cloneData(vehiclesData),
-    deliveryLocations: cloneData(deliveryLocationsData),
-    orders: cloneData(ordersData),
-  }
-}
-
-let mockState = createInitialMockState()
-
-// Agregasi 4 produk katalog dari batch TERSEDIA_DI_KATALOG (tanpa EKSPOR & tanpa floor_price_per_kg — BR-04 & BR-10)
-function buildCatalogFromBatches() {
-  const eligibleBatches = mockState.batches.filter(
-    (batch) =>
-      batch.status === 'TERSEDIA_DI_KATALOG' &&
-      batch.storage_route !== 'EKSPOR' &&
-      batch.available_kg > 0
-  )
-
-  return CATALOG_TEMPLATES.map((tpl) => {
-    const matched = eligibleBatches.filter(
-      (batch) => batch.category === tpl.tier && batch.grade === tpl.grade
-    )
-
-    const totalAvailableKg = matched.reduce(
-      (sum, batch) => sum + batch.available_kg,
-      0
-    )
-
-    if (totalAvailableKg <= 0) {
-      return {
-        product_id: tpl.product_id,
-        category_code: tpl.category_code,
-        title: tpl.title,
-        tier: tpl.tier,
-        grade: tpl.grade,
-        price_per_kg: tpl.fallback_price,
-        original_price_per_kg: tpl.fallback_original_price,
-        available_stock_kg: 0,
-        min_remaining_shelf_life_hours: null,
-        origin_tag:
-          tpl.tier === 'FLASH_SALE'
-            ? 'Langsung dari Hub Bedugul'
-            : 'Cold Storage Terpantau',
-        highlights: [...tpl.highlights],
-        transparency_note: `Belum ada stok ${tpl.title} yang tersedia saat ini.`,
-        source_batch_ids: [],
-      }
-    }
-
-    const weightedPrice = Math.round(
-      matched.reduce(
-        (sum, batch) => sum + batch.recommended_price_per_kg * batch.available_kg,
-        0
-      ) / totalAvailableKg
-    )
-    const weightedOriginalPrice = Math.round(
-      matched.reduce(
-        (sum, batch) => sum + batch.normal_price_per_kg * batch.available_kg,
-        0
-      ) / totalAvailableKg
-    )
-    const minShelfLife = Math.min(
-      ...matched.map((batch) => batch.remaining_shelf_life_hours)
-    )
-    const allInColdStorage = matched.every(
-      (batch) => batch.current_location === 'COLD_STORAGE'
-    )
-
-    return {
-      product_id: tpl.product_id,
-      category_code: tpl.category_code,
-      title: tpl.title,
-      tier: tpl.tier,
-      grade: tpl.grade,
-      price_per_kg: weightedPrice,
-      original_price_per_kg: weightedOriginalPrice,
-      available_stock_kg: totalAvailableKg,
-      min_remaining_shelf_life_hours: minShelfLife,
-      origin_tag: allInColdStorage
-        ? 'Cold Storage Terpantau'
-        : 'Langsung dari Hub Bedugul',
-      highlights: [...tpl.highlights],
-      transparency_note: allInColdStorage
-        ? `Disimpan stabil di cold storage mitra. Prediksi sisa kesegaran: ${minShelfLife} jam.`
-        : `Siap dikirim langsung dari Hub Bedugul. Prediksi sisa kesegaran: ${minShelfLife} jam.`,
-      source_batch_ids: matched.map((batch) => batch.batch_id),
-    }
-  })
-}
-
-function stripForbiddenCatalogFields(products) {
-  if (!Array.isArray(products)) {
-    return []
-  }
-  return products.map((product) => {
-    const clean = { ...product }
-    delete clean.floor_price_per_kg
-    return clean
-  })
-}
-
-function getLocationById(locationId) {
-  return mockState.deliveryLocations.find(
-    (loc) => loc.location_id === locationId
-  )
-}
-
-function computeTripMetricsAndEtas(stops, vehicle, departureTimeIso) {
-  let totalDistanceKm = 0
-  let currentEta = departureTimeIso
-  let currentLoad = 0
-  let outboundPeak = 0
-  let returnPeak = 0
-  let totalCargoKg = 0
-
-  const updatedStops = stops.map((stop, index) => {
-    const clonedStop = cloneData(stop)
-    clonedStop.stop_no = index + 1
-
-    if (index === 0) {
-      clonedStop.eta = currentEta
-    } else {
-      const prevLoc = stops[index - 1].location_id
-      const dist = getDistanceKm(prevLoc, clonedStop.location_id)
-      const mins = getTravelMinutes(prevLoc, clonedStop.location_id)
-      totalDistanceKm += dist
-      currentEta = addMinutesWitaIso(currentEta, mins)
-      clonedStop.eta = currentEta
-    }
-
-    const unloadedKg = (clonedStop.unloads || []).reduce(
-      (sum, item) => sum + item.qty_kg,
-      0
-    )
-    const loadedKg = (clonedStop.loads || []).reduce(
-      (sum, item) => sum + item.qty_kg,
-      0
-    )
-
-    currentLoad = Math.max(0, currentLoad - unloadedKg + loadedKg)
-    totalCargoKg += loadedKg
-
-    if (clonedStop.leg === 'OUTBOUND') {
-      outboundPeak = Math.max(outboundPeak, currentLoad)
-    } else {
-      returnPeak = Math.max(returnPeak, currentLoad)
-    }
-
-    return clonedStop
-  })
-
-  const peakLoadKg = Math.max(outboundPeak, returnPeak)
-  // BR-14: Biaya trip = base_fee + per_km_fee * total_distance_km
-  const totalCost = Math.round(
-    vehicle.base_fee + vehicle.per_km_fee * totalDistanceKm
-  )
-  const costPerKg =
-    totalCargoKg > 0 ? Math.round(totalCost / totalCargoKg) : totalCost
-  const outboundUtil = Math.round((outboundPeak / vehicle.capacity_kg) * 100)
-  const returnUtil = Math.round((returnPeak / vehicle.capacity_kg) * 100)
-
-  const uniqueNonHubStops = updatedStops.filter(
-    (s) => s.stop_type !== 'HUB'
-  ).length
-  const savingsPercent =
-    uniqueNonHubStops >= 2
-      ? Math.min(55, 18 + uniqueNonHubStops * 5)
-      : 0
-
-  return {
-    stops: updatedStops,
-    estimated_return_time:
-      updatedStops[updatedStops.length - 1]?.eta || departureTimeIso,
-    metrics: {
-      total_distance_km: totalDistanceKm,
-      total_cost: totalCost,
-      cost_per_kg: costPerKg,
-      outbound_load_utilization_percent: outboundUtil,
-      return_load_utilization_percent: returnUtil,
-      peak_load_kg: peakLoadKg,
-      savings_vs_separate_trips_percent: savingsPercent,
-    },
-  }
-}
-
-// Mengurutkan stop antara pada suatu leg dengan pendekatan jarak terdekat (nearest-neighbor)
-function reorderLegByNearestDistance(stops, startLocationId) {
-  const remaining = [...stops]
-  const ordered = []
-  let currentLoc = startLocationId
-
-  while (remaining.length > 0) {
-    let bestIdx = 0
-    let bestDist = Infinity
-
-    remaining.forEach((candidate, idx) => {
-      const dist = getDistanceKm(currentLoc, candidate.location_id)
-      if (dist < bestDist) {
-        bestDist = dist
-        bestIdx = idx
-      }
-    })
-
-    const [picked] = remaining.splice(bestIdx, 1)
-    ordered.push(picked)
-    currentLoc = picked.location_id
-  }
-
-  return ordered
-}
-
-// Mengevaluasi stop perjalanan BERJALAN yang simulated_now >= eta (Bagian 6)
-function evaluateRunningTrips() {
-  const nowMs = new Date(mockState.environment.simulated_now).getTime()
-
-  mockState.aiRecommendations.forEach((rec) => {
-    if (rec.status !== 'BERJALAN') {
-      return
-    }
-
-    rec.stops.forEach((stop) => {
-      if (stop.status === 'SELESAI') {
-        return
-      }
-
-      const etaMs = new Date(stop.eta).getTime()
-      if (nowMs < etaMs) {
-        return
-      }
-
-      stop.status = 'SELESAI'
-
-      // Proses bongkar (unloads)
-      ;(stop.unloads || []).forEach((item) => {
-        const batch = mockState.batches.find(
-          (b) => b.batch_id === item.batch_id
-        )
-
-        if (item.cargo_type === 'KE_COLD_STORAGE' && batch) {
-          batch.status = 'TERSEDIA_DI_KATALOG'
-          batch.current_location = 'COLD_STORAGE'
-          mockState.environment.cold_storage_simulator.capacity_used_kg +=
-            item.qty_kg
-
-          if (!batch.monitoring_phase_2_cold_storage) {
-            batch.monitoring_phase_2_cold_storage = {
-              cold_storage_partner:
-                mockState.environment.cold_storage_simulator.partner_name,
-              storage_temp_c:
-                mockState.environment.cold_storage_simulator.current_temp_c,
-              hours_in_storage: 0,
-              prediction_method: 'RANDOM_FOREST',
-              remaining_shelf_life_hours: batch.remaining_shelf_life_hours,
-            }
-          }
-        }
-
-        if (item.cargo_type === 'KE_ARMADA_EKSPOR' && batch) {
-          batch.status = 'DISERAHKAN_KE_ARMADA_EKSPOR'
-          batch.current_location = 'ARMADA_EKSPOR'
-        }
-
-        if (
-          (item.cargo_type === 'KE_PEMBELI' ||
-            item.cargo_type === 'DARI_COLD_STORAGE_KE_PEMBELI') &&
-          item.order_id
-        ) {
-          const order = mockState.orders.find(
-            (o) => o.order_id === item.order_id
-          )
-          if (order) {
-            order.delivery_status = 'TIBA_DI_PEMBELI'
-            setOrderTrackingStep(order, 'TIBA_DI_PEMBELI', stop.eta)
-          }
-
-          if (batch) {
-            const allOrdersForBatch = mockState.orders.filter((o) =>
-              o.items.some((it) =>
-                (it.allocations || []).some(
-                  (al) => al.batch_id === batch.batch_id
-                )
-              )
-            )
-            const allDelivered = allOrdersForBatch.every(
-              (o) => o.delivery_status === 'TIBA_DI_PEMBELI'
-            )
-
-            if (batch.available_kg === 0 && allDelivered) {
-              batch.status = 'HABIS_TERJUAL'
-              batch.current_location = 'PEMBELI'
-            }
-          }
-        }
-      })
-
-      // Proses muat (loads) pada stop COLD_STORAGE (RETURN)
-      ;(stop.loads || []).forEach((item) => {
-        if (item.cargo_type === 'DARI_COLD_STORAGE_KE_PEMBELI') {
-          mockState.environment.cold_storage_simulator.capacity_used_kg =
-            Math.max(
-              0,
-              mockState.environment.cold_storage_simulator.capacity_used_kg -
-                item.qty_kg
-            )
-
-          if (item.order_id) {
-            const order = mockState.orders.find(
-              (o) => o.order_id === item.order_id
-            )
-            if (order && order.delivery_status !== 'TIBA_DI_PEMBELI') {
-              order.delivery_status = 'DIANGKUT_TRUK'
-              setOrderTrackingStep(order, 'DIANGKUT_TRUK', stop.eta)
-            }
-          }
-        }
-      })
-    })
-
-    const allStopsDone = rec.stops.every((s) => s.status === 'SELESAI')
-    if (allStopsDone) {
-      const lastStop = rec.stops[rec.stops.length - 1]
-      rec.status = 'SELESAI'
-      rec.completed_at = lastStop?.eta || mockState.environment.simulated_now
-
-      const vehicle = mockState.vehicles.find(
-        (v) => v.vehicle_id === rec.vehicle?.vehicle_id
-      )
-      if (vehicle) {
-        vehicle.is_available = true
-      }
-    }
-  })
+  return `https://wa.me/${normalized}?text=${encodeURIComponent(message)}`
 }
 
 function buildQueryString(params = {}) {
@@ -697,31 +351,1859 @@ async function requestApi(endpoint, options = {}) {
   const payload = await response.json().catch(() => ({}))
 
   if (!response.ok) {
-    throw createApiError(
-      payload?.detail || 'Terjadi kesalahan saat menghubungi server ColdChain OS.',
-      response.status
-    )
+    const detail =
+      typeof payload?.detail === 'string'
+        ? payload.detail
+        : 'Terjadi kesalahan saat menghubungi server ColdChain OS.'
+    throw createApiError(detail, response.status)
   }
 
   return payload
 }
 
-// ==================== 5.6 ENVIRONMENT & 5.18 HEALTH ====================
+// ==================== STATE MOCK ====================
 
-export async function getEnvironment() {
-  if (!USE_MOCK_API) {
-    return requestApi('/api/environment')
+function createInitialMockState() {
+  const recs = cloneData(aiRecommendationsData)
+  let maxStopId = 0
+  let maxCargoId = 0
+  recs.forEach((rec) => {
+    ;(rec.stops || []).forEach((stop) => {
+      if (Number(stop.stop_id) > maxStopId) {
+        maxStopId = Number(stop.stop_id)
+      }
+      ;[...(stop.loads || []), ...(stop.unloads || [])].forEach((cargo) => {
+        if (Number(cargo.cargo_id) > maxCargoId) {
+          maxCargoId = Number(cargo.cargo_id)
+        }
+      })
+    })
+  })
+
+  const logs = cloneData(weightLogsData)
+  const maxLogId = logs.reduce(
+    (max, log) => Math.max(max, Number(log.log_id) || 0),
+    0
+  )
+
+  return {
+    environment: cloneData(weatherAndStorageData),
+    batches: cloneData(batchesData),
+    catalogProducts: cloneData(catalogProductsData),
+    aiRecommendations: recs,
+    vehicles: cloneData(vehiclesData),
+    deliveryLocations: cloneData(deliveryLocationsData),
+    orders: cloneData(ordersData),
+    weightLogs: logs,
+    nextStopId: maxStopId + 1,
+    nextCargoId: maxCargoId + 1,
+    nextLogId: maxLogId + 1,
+    nextRecSeq: 102,
+    nextOrderSeq: 5,
+  }
+}
+
+let mockState = createInitialMockState()
+
+function getSimNow() {
+  return mockState.environment.simulated_now
+}
+
+function getLocationById(locationId) {
+  return mockState.deliveryLocations.find(
+    (loc) => loc.location_id === locationId
+  )
+}
+
+function getBatchById(batchId) {
+  return mockState.batches.find((b) => b.batch_id === batchId)
+}
+
+function getOrderById(orderId) {
+  return mockState.orders.find((o) => o.order_id === orderId)
+}
+
+// ==================== MESIN UMUR SIMPAN, HARGA & KELAYAKAN ====================
+
+function getShelfLifeDrainRate(tempC) {
+  return Math.pow(
+    DOMAIN_PARAMS.q10,
+    (Number(tempC) - DOMAIN_PARAMS.ref_temp_c) / 10
+  )
+}
+
+function getCategoryByShelfLife(hours) {
+  if (hours === null || hours === undefined) {
+    return null
+  }
+  return hours > DOMAIN_PARAMS.flash_sale_threshold_hours
+    ? 'PREMIUM'
+    : 'FLASH_SALE'
+}
+
+// BR-21: jadwal harga flash sale dihitung sekali di muka dan tidak pernah di bawah floor
+function buildFlashSaleSchedule(normalPrice, floorPrice) {
+  return DOMAIN_PARAMS.flash_sale_tiers.map((tier) => {
+    const rawDiscounted = roundHalfUp(
+      normalPrice * (1 - tier.discount_percent / 100)
+    )
+    const clampedPrice = Math.max(rawDiscounted, floorPrice)
+    return {
+      max_hours: tier.max_hours,
+      discount_percent: tier.discount_percent,
+      price_per_kg: clampedPrice,
+      is_at_floor_price: rawDiscounted <= floorPrice,
+    }
+  })
+}
+
+// BR-18: rumus harga rekomendasi dengan eskalasi bertahap jika di bawah floor
+function computePricePreviewInternal(payload) {
+  const grade = payload?.grade
+  const prodCost = Number(payload?.production_cost_per_kg)
+  const farmerMargin = Number(payload?.farmer_margin_per_kg)
+  const hasFinalPrice =
+    payload?.final_price_per_kg !== undefined &&
+    payload?.final_price_per_kg !== null &&
+    payload?.final_price_per_kg !== ''
+  const finalPriceInput = hasFinalPrice
+    ? Number(payload.final_price_per_kg)
+    : null
+
+  if (!['A', 'B'].includes(grade)) {
+    throw createApiError('Grade tidak valid (harus A atau B).', 422)
+  }
+  if (!Number.isInteger(prodCost) || prodCost <= 0) {
+    throw createApiError(
+      'Biaya produksi per kg harus berupa angka bulat lebih dari 0.',
+      422
+    )
+  }
+  if (!Number.isInteger(farmerMargin) || farmerMargin <= 0) {
+    throw createApiError(
+      'Margin petani per kg harus berupa angka bulat lebih dari 0.',
+      422
+    )
+  }
+  if (
+    hasFinalPrice &&
+    (!Number.isInteger(finalPriceInput) || finalPriceInput <= 0)
+  ) {
+    throw createApiError(
+      'Harga jual final per kg harus berupa angka bulat lebih dari 0.',
+      422
+    )
   }
 
-  evaluateRunningTrips()
-  return cloneData(mockState.environment)
+  const floorPrice = prodCost + farmerMargin
+  const marketRef = DOMAIN_PARAMS.market_reference_price_per_kg[grade]
+  const pPremium = DOMAIN_PARAMS.p_premium
+  const pSusut = DOMAIN_PARAMS.p_susut
+  const pFlash = Number((1 - pPremium - pSusut).toFixed(4))
+  const cLog = DOMAIN_PARAMS.c_logistik_per_kg
+  const cOps = DOMAIN_PARAMS.c_operasional_per_kg
+  const flashDisc = DOMAIN_PARAMS.p_flash_reference_discount_percent
+
+  let adjustedMarket = marketRef
+  let escalationSteps = 0
+  let pFlashPrice = roundHalfUp(adjustedMarket * (1 - flashDisc / 100))
+  let upperBound = roundHalfUp(
+    adjustedMarket * pPremium + pFlashPrice * pFlash - cLog - cOps
+  )
+
+  while (
+    upperBound < floorPrice &&
+    escalationSteps < DOMAIN_PARAMS.price_escalation_max_iterations
+  ) {
+    escalationSteps += 1
+    adjustedMarket = roundHalfUp(
+      adjustedMarket * (1 + DOMAIN_PARAMS.price_escalation_step_percent / 100)
+    )
+    pFlashPrice = roundHalfUp(adjustedMarket * (1 - flashDisc / 100))
+    upperBound = roundHalfUp(
+      adjustedMarket * pPremium + pFlashPrice * pFlash - cLog - cOps
+    )
+  }
+
+  const isFeasible = upperBound >= floorPrice
+  const recommendedPrice = isFeasible ? upperBound : floorPrice
+  const warnings = []
+
+  if (!isFeasible) {
+    warnings.push(
+      `Harga pasar acuan belum menutup harga dasar petani (${formatRupiah(
+        floorPrice
+      )}); rekomendasi ditahan di harga dasar.`
+    )
+  }
+
+  const finalPrice = hasFinalPrice
+    ? finalPriceInput
+    : Math.max(recommendedPrice, floorPrice)
+
+  if (finalPrice < floorPrice) {
+    throw createApiError(
+      `Harga jual tidak boleh di bawah harga dasar petani (${formatRupiah(
+        floorPrice
+      )}).`,
+      400
+    )
+  }
+
+  if (finalPrice > recommendedPrice) {
+    warnings.push(
+      `Harga final ${formatRupiah(
+        finalPrice
+      )} berada di atas rekomendasi ${formatRupiah(recommendedPrice)}.`
+    )
+  }
+
+  const flashSaleSchedule = buildFlashSaleSchedule(finalPrice, floorPrice)
+  const farmerName = String(payload?.farmer_name || '').trim()
+  const farmerPhone = String(payload?.farmer_phone || '').trim()
+
+  let farmerWaDraft = null
+  let farmerWaUrl = null
+  if (farmerPhone) {
+    const greeting = farmerName ? `Halo Pak/Ibu ${farmerName}` : 'Halo Bapak/Ibu'
+    farmerWaDraft = `${greeting}, untuk stroberi Grade ${grade}: harga dasar ${formatRupiah(
+      floorPrice
+    )}/kg, harga jual ${formatRupiah(
+      finalPrice
+    )}/kg, diskon flash sale bertahap menyusul sisa umur simpan (20% / 30% / 40%, tidak pernah di bawah harga dasar). Apakah Bapak/Ibu setuju?`
+    farmerWaUrl = buildWhatsAppUrl(farmerPhone, farmerWaDraft)
+  }
+
+  return {
+    grade,
+    floor_price_per_kg: floorPrice,
+    market_reference_price_per_kg: marketRef,
+    recommended_price_per_kg: recommendedPrice,
+    final_price_per_kg: finalPrice,
+    is_feasible: isFeasible,
+    breakdown: {
+      forecast_method: 'SIMPLE_EXPONENTIAL_SMOOTHING',
+      p_premium: pPremium,
+      p_flash: pFlash,
+      p_susut: pSusut,
+      adjusted_market_price_per_kg: adjustedMarket,
+      p_flash_price_per_kg: pFlashPrice,
+      c_logistik_per_kg: cLog,
+      c_operasional_per_kg: cOps,
+      escalation_steps: escalationSteps,
+    },
+    flash_sale_schedule: flashSaleSchedule,
+    warnings,
+    farmer_whatsapp_draft_message: farmerWaDraft,
+    farmer_whatsapp_url: farmerWaUrl,
+  }
 }
+
+function getEffectiveFlashSalePrice(batch) {
+  const schedule = batch.flash_sale_schedule
+  if (!Array.isArray(schedule) || schedule.length === 0) {
+    return null
+  }
+  const sorted = [...schedule].sort((a, b) => a.max_hours - b.max_hours)
+  if (
+    batch.remaining_shelf_life_hours === null ||
+    batch.remaining_shelf_life_hours === undefined ||
+    batch.category === 'PREMIUM'
+  ) {
+    return sorted[sorted.length - 1].price_per_kg
+  }
+  const matched =
+    sorted.find((tier) => batch.remaining_shelf_life_hours <= tier.max_hours) ||
+    sorted[sorted.length - 1]
+  return Math.max(matched.price_per_kg, batch.floor_price_per_kg)
+}
+
+// BR-01, BR-02, BR-09, BR-21
+function recalculateBatchFinancials(batch) {
+  if (batch.storage_route === 'EKSPOR') {
+    batch.category = null
+    batch.remaining_shelf_life_hours = null
+    batch.flash_sale_price_per_kg = null
+    batch.is_at_floor_price =
+      batch.recommended_price_per_kg <= batch.floor_price_per_kg
+    batch.hub_net_margin_per_kg =
+      batch.recommended_price_per_kg -
+      batch.floor_price_per_kg -
+      batch.estimated_logistics_and_storage_cost_per_kg
+    return
+  }
+
+  batch.category = getCategoryByShelfLife(batch.remaining_shelf_life_hours)
+  batch.flash_sale_price_per_kg = getEffectiveFlashSalePrice(batch)
+
+  if (batch.price_source === 'AUTO') {
+    if (batch.category === 'FLASH_SALE') {
+      const targetPrice =
+        batch.flash_sale_price_per_kg ?? batch.floor_price_per_kg
+      batch.recommended_price_per_kg = Math.max(
+        batch.floor_price_per_kg,
+        targetPrice
+      )
+    } else {
+      batch.recommended_price_per_kg = Math.max(
+        batch.floor_price_per_kg,
+        batch.normal_price_per_kg
+      )
+    }
+  } else if (batch.recommended_price_per_kg < batch.floor_price_per_kg) {
+    batch.recommended_price_per_kg = batch.floor_price_per_kg
+  }
+
+  batch.is_at_floor_price =
+    batch.recommended_price_per_kg === batch.floor_price_per_kg
+  batch.hub_net_margin_per_kg =
+    batch.recommended_price_per_kg -
+    batch.floor_price_per_kg -
+    batch.estimated_logistics_and_storage_cost_per_kg
+}
+
+function projectRemainingShelfLifeAt(batch, targetIso) {
+  if (
+    batch.storage_route === 'EKSPOR' ||
+    batch.remaining_shelf_life_hours === null ||
+    batch.remaining_shelf_life_hours === undefined
+  ) {
+    return null
+  }
+  const nowMs = new Date(getSimNow()).getTime()
+  const targetMs = new Date(targetIso).getTime()
+  const deltaHours = Math.max(0, (targetMs - nowMs) / (60 * 60 * 1000))
+  const tempC =
+    batch.current_location === 'COLD_STORAGE'
+      ? mockState.environment.cold_storage_simulator.current_temp_c
+      : mockState.environment.weather_bmkg.temperature_c
+  const drain = deltaHours * getShelfLifeDrainRate(tempC)
+  return round1(batch.remaining_shelf_life_hours - drain)
+}
+
+// BR-23: sisa umur terproyeksi pada waktu antar dikurangi transit_loss >= min_remaining_on_arrival
+function isBatchSellableAtDate(batch, deliveryDateStr) {
+  if (
+    batch.storage_route === 'EKSPOR' ||
+    batch.remaining_shelf_life_hours === null ||
+    batch.remaining_shelf_life_hours === undefined
+  ) {
+    return false
+  }
+  const deliveryIso = `${deliveryDateStr}T${DOMAIN_PARAMS.default_delivery_time}:00+08:00`
+  const projected = projectRemainingShelfLifeAt(batch, deliveryIso)
+  if (projected === null) {
+    return false
+  }
+  return (
+    projected - DOMAIN_PARAMS.transit_shelf_life_loss_hours >=
+    DOMAIN_PARAMS.min_remaining_on_arrival_hours
+  )
+}
+
+function computeSellableUntilIso(batch) {
+  if (
+    batch.storage_route === 'EKSPOR' ||
+    batch.remaining_shelf_life_hours === null ||
+    batch.remaining_shelf_life_hours === undefined
+  ) {
+    return null
+  }
+  const minRequired =
+    DOMAIN_PARAMS.min_remaining_on_arrival_hours +
+    DOMAIN_PARAMS.transit_shelf_life_loss_hours
+  const usableHours = batch.remaining_shelf_life_hours - minRequired
+  const tempC =
+    batch.current_location === 'COLD_STORAGE'
+      ? mockState.environment.cold_storage_simulator.current_temp_c
+      : mockState.environment.weather_bmkg.temperature_c
+  const rate = getShelfLifeDrainRate(tempC)
+  const clockHoursLeft = usableHours / rate
+  return addHoursWitaIso(getSimNow(), clockHoursLeft)
+}
+
+function computeBatchPickupDeadline(batch) {
+  if (
+    batch.status === 'MENUNGGU_LOGISTIK' &&
+    batch.storage_route === 'COLD_STORAGE'
+  ) {
+    return addHoursWitaIso(
+      batch.intake_time,
+      DOMAIN_PARAMS.max_hours_before_cold_storage
+    )
+  }
+  if (
+    batch.status === 'DIALOKASIKAN_EKSPOR' &&
+    batch.storage_route === 'EKSPOR'
+  ) {
+    const handoverDate =
+      batch.export_handover_date ||
+      addDaysWita(batch.intake_time, DOMAIN_PARAMS.export_default_handover_days)
+    const handoverIso = `${handoverDate}T${DOMAIN_PARAMS.export_handover_time}:00+08:00`
+    const travelMins = getTravelMinutes('LOC-HUB-01', 'LOC-EXP-01')
+    return addMinutesWitaIso(handoverIso, -travelMins)
+  }
+  return null
+}
+
+// Menghitung field dinamis (BR-22, BR-23, BR-25) saat batch dibaca
+function enrichDynamicBatchFields(batch) {
+  recalculateBatchFinancials(batch)
+
+  if (
+    batch.storage_route === 'EKSPOR' ||
+    batch.remaining_shelf_life_hours === null
+  ) {
+    batch.is_sellable = false
+    batch.sellable_until = null
+  } else {
+    const minRequired =
+      DOMAIN_PARAMS.min_remaining_on_arrival_hours +
+      DOMAIN_PARAMS.transit_shelf_life_loss_hours
+    batch.is_sellable = batch.remaining_shelf_life_hours >= minRequired
+    batch.sellable_until = computeSellableUntilIso(batch)
+  }
+
+  batch.pickup_deadline = computeBatchPickupDeadline(batch)
+
+  // BR-22: advisory batas simpan SANGAT_MATANG di hub (hanya menyarankan)
+  const nowMs = new Date(getSimNow()).getTime()
+  const intakeMs = new Date(batch.intake_time).getTime()
+  const hoursAtHub = (nowMs - intakeMs) / (60 * 60 * 1000)
+
+  if (
+    batch.maturity_level === 'SANGAT_MATANG' &&
+    batch.status === 'TERSEDIA_DI_KATALOG' &&
+    batch.current_location === 'HUB' &&
+    batch.available_kg > 0 &&
+    hoursAtHub >= DOMAIN_PARAMS.sangat_matang_max_hours_at_hub
+  ) {
+    batch.hub_advisory = 'SEGERA_PINDAH_COLD_STORAGE'
+    batch.hub_advisory_message = `Stok sangat matang telah berada di hub selama ${round1(
+      hoursAtHub
+    )} jam (melebihi batas ${
+      DOMAIN_PARAMS.sangat_matang_max_hours_at_hub
+    } jam). Pertimbangkan pindah ke Cold Storage, penjualan offline, atau tetap menunggu pembeli.`
+  } else {
+    batch.hub_advisory = null
+    batch.hub_advisory_message = null
+  }
+
+  return batch
+}
+
+// BR-24 & BR-26: rekomendasi alokasi batch deterministik
+function buildRoutingRecommendation(batch) {
+  const allowedRoutes =
+    DOMAIN_PARAMS.allowed_routes[batch.maturity_level] || ['COLD_STORAGE']
+  const ambientTemp = mockState.environment.weather_bmkg.temperature_c
+  const csTemp = mockState.environment.cold_storage_simulator.current_temp_c
+  const csFree = roundKg(
+    mockState.environment.cold_storage_simulator.capacity_total_kg -
+      mockState.environment.cold_storage_simulator.capacity_used_kg
+  )
+  const baseHours =
+    batch.remaining_shelf_life_hours ??
+    DOMAIN_PARAMS.initial_shelf_life_hours[batch.maturity_level] ??
+    180.0
+  const initialCategory =
+    batch.maturity_level === 'SANGAT_MATANG' ? 'FLASH_SALE' : 'PREMIUM'
+  const leadDays = DOMAIN_PARAMS.min_lead_time_days[initialCategory]
+  const minArrival = DOMAIN_PARAMS.min_remaining_on_arrival_hours
+  const transitLoss = DOMAIN_PARAMS.transit_shelf_life_loss_hours
+
+  const options = allowedRoutes.map((route) => {
+    if (route === 'LANGSUNG_JUAL') {
+      const horizonHours = leadDays * 24
+      const projected = round1(
+        baseHours -
+          horizonHours * getShelfLifeDrainRate(ambientTemp) -
+          transitLoss
+      )
+      const feasible = projected >= minArrival
+      const sellPrice =
+        initialCategory === 'FLASH_SALE'
+          ? getEffectiveFlashSalePrice(batch) ?? batch.floor_price_per_kg
+          : batch.normal_price_per_kg
+      const netMargin = feasible
+        ? sellPrice -
+          batch.floor_price_per_kg -
+          batch.estimated_logistics_and_storage_cost_per_kg
+        : null
+      return {
+        route,
+        feasible,
+        projected_remaining_hours_at_sale: projected,
+        estimated_net_margin_per_kg: netMargin,
+        risk: !feasible ? 'TINGGI' : projected < 48 ? 'SEDANG' : 'RENDAH',
+        blockers: feasible
+          ? []
+          : [
+              `Sisa umur di suhu hub tidak memenuhi lead time ${
+                initialCategory === 'PREMIUM' ? 'Premium (H+2)' : 'Flash Sale'
+              }.`,
+            ],
+        notes: feasible
+          ? [`Lead time ${initialCategory} ${leadDays} hari; layak dijual dari hub.`]
+          : [],
+      }
+    }
+
+    if (route === 'COLD_STORAGE') {
+      const hasCapacity = csFree >= batch.weight_kg
+      const transitToCsHours = 3.0
+      const afterTransit =
+        baseHours - transitToCsHours * getShelfLifeDrainRate(ambientTemp)
+      const inCsHours = Math.max(0, leadDays * 24 - transitToCsHours)
+      const projected = round1(
+        afterTransit - inCsHours * getShelfLifeDrainRate(csTemp) - transitLoss
+      )
+      const shelfOk = projected >= minArrival
+      const feasible = hasCapacity && shelfOk
+      const blockers = []
+      if (!hasCapacity) {
+        blockers.push(
+          `Kapasitas cold storage tersisa ${csFree} kg tidak mencukupi untuk ${batch.weight_kg} kg.`
+        )
+      }
+      if (!shelfOk) {
+        blockers.push(
+          'Sisa umur simpan terproyeksi tidak memenuhi syarat minimum saat tiba.'
+        )
+      }
+      const sellPrice =
+        projected > DOMAIN_PARAMS.flash_sale_threshold_hours
+          ? batch.normal_price_per_kg
+          : getEffectiveFlashSalePrice(batch) ?? batch.floor_price_per_kg
+      const extraCost = batch.maturity_level === 'SANGAT_MATANG' ? 500 : 0
+      const netMargin = feasible
+        ? sellPrice -
+          batch.floor_price_per_kg -
+          batch.estimated_logistics_and_storage_cost_per_kg -
+          extraCost
+        : null
+      return {
+        route,
+        feasible,
+        projected_remaining_hours_at_sale: projected,
+        estimated_net_margin_per_kg: netMargin,
+        risk: !feasible ? 'TINGGI' : projected < 48 ? 'SEDANG' : 'RENDAH',
+        blockers,
+        notes: feasible ? [`Kapasitas cold storage tersisa ${csFree} kg.`] : [],
+      }
+    }
+
+    // EKSPOR
+    const exportPrice = Math.max(
+      batch.normal_price_per_kg,
+      DOMAIN_PARAMS.export_price_per_kg[batch.grade] || 65000
+    )
+    const netMargin =
+      exportPrice -
+      batch.floor_price_per_kg -
+      batch.estimated_logistics_and_storage_cost_per_kg
+    const handoverDate =
+      batch.export_handover_date ||
+      addDaysWita(batch.intake_time, DOMAIN_PARAMS.export_default_handover_days)
+    return {
+      route: 'EKSPOR',
+      feasible: true,
+      projected_remaining_hours_at_sale: round1(baseHours - 20.0),
+      estimated_net_margin_per_kg: netMargin,
+      risk: 'RENDAH',
+      blockers: [],
+      notes: [`Jadwal serah armada ekspor ${handoverDate}.`],
+    }
+  })
+
+  const feasibleOptions = options.filter((opt) => opt.feasible)
+  const riskWeight = { RENDAH: 1.0, SEDANG: 0.9, TINGGI: 0.7 }
+  feasibleOptions.sort((a, b) => {
+    const scoreA =
+      (a.estimated_net_margin_per_kg ?? -999999) * (riskWeight[a.risk] ?? 1)
+    const scoreB =
+      (b.estimated_net_margin_per_kg ?? -999999) * (riskWeight[b.risk] ?? 1)
+    return scoreB - scoreA
+  })
+
+  const recommended =
+    feasibleOptions[0]?.route || options[0]?.route || 'COLD_STORAGE'
+
+  let summary = `Disarankan ${recommended}: opsi paling aman berdasarkan proyeksi umur simpan dan margin bersih.`
+  if (recommended === 'COLD_STORAGE') {
+    summary =
+      'Disarankan Cold Storage: menjaga umur simpan tetap panjang agar stok layak jual Premium sesuai lead time H+2.'
+  } else if (recommended === 'LANGSUNG_JUAL') {
+    summary =
+      'Disarankan Langsung Jual: stok sangat matang dapat segera dipasarkan sebagai Flash Sale hari ini dari hub.'
+  } else if (recommended === 'EKSPOR') {
+    summary =
+      'Disarankan Ekspor: kematangan memenuhi spesifikasi serah armada ekspor dengan margin bersih tertinggi.'
+  }
+
+  return {
+    recommended_route: recommended,
+    allowed_routes: [...allowedRoutes],
+    options,
+    summary,
+    analysis_status: 'SELESAI',
+    generated_at: getSimNow(),
+  }
+}
+
+// ==================== SERIALISASI PESANAN & TRACKING ====================
+
+function buildTrackingStepsForOrder(order) {
+  const isPreOrder = order.order_type === 'PRE_ORDER'
+  const statusFlow = isPreOrder
+    ? [
+        { step: 'MENUNGGU_NEGOSIASI', label: 'Menunggu Negosiasi' },
+        { step: 'SEDANG_DISIAPKAN', label: 'Pesanan Sedang Disiapkan' },
+        { step: 'SIAP_DIKIRIM', label: 'Pesanan Siap Dikirim' },
+        { step: 'SEDANG_DIKIRIM', label: 'Pesanan dalam Proses Pengiriman' },
+        { step: 'SELESAI', label: 'Pesanan Selesai' },
+      ]
+    : [
+        { step: 'SEDANG_DISIAPKAN', label: 'Pesanan Sedang Disiapkan' },
+        { step: 'SIAP_DIKIRIM', label: 'Pesanan Siap Dikirim' },
+        { step: 'SEDANG_DIKIRIM', label: 'Pesanan dalam Proses Pengiriman' },
+        { step: 'SELESAI', label: 'Pesanan Selesai' },
+      ]
+
+  const currentIdx = statusFlow.findIndex(
+    (s) => s.step === order.delivery_status
+  )
+  const timeByStep = {
+    MENUNGGU_NEGOSIASI: order.created_at
+      ? getWitaClockHHMM(order.created_at)
+      : null,
+    SEDANG_DISIAPKAN: isPreOrder
+      ? order.payment_status === 'LUNAS'
+        ? getWitaClockHHMM(getSimNow())
+        : null
+      : order.created_at
+      ? getWitaClockHHMM(order.created_at)
+      : null,
+    SIAP_DIKIRIM: order.ready_to_ship_at
+      ? getWitaClockHHMM(order.ready_to_ship_at)
+      : null,
+    SEDANG_DIKIRIM: order.dispatched_at
+      ? getWitaClockHHMM(order.dispatched_at)
+      : null,
+    SELESAI: order.received_at ? getWitaClockHHMM(order.received_at) : null,
+  }
+
+  const prevTimeMap = {}
+  ;(order.tracking_steps || []).forEach((s) => {
+    if (s.time) {
+      prevTimeMap[s.step] = s.time
+    }
+  })
+
+  return statusFlow.map((item, idx) => {
+    const done = idx <= currentIdx
+    return {
+      step: item.step,
+      label: item.label,
+      done,
+      time: done ? prevTimeMap[item.step] || timeByStep[item.step] || null : null,
+    }
+  })
+}
+
+function serializeOrder(order) {
+  const copy = cloneData(order)
+  // Hapus field lama yang dihapus di v5.0 rev. 4 (BR-27)
+  delete copy.farmer_receipt_preview_optional
+
+  // whatsapp_url selalu dibangun saat serialisasi dan hanya terisi saat MENUNGGU_NEGOSIASI (§5.6)
+  if (copy.delivery_status === 'MENUNGGU_NEGOSIASI') {
+    copy.whatsapp_url = buildWhatsAppUrl(
+      copy.recipient_phone,
+      copy.whatsapp_draft_message
+    )
+  } else {
+    copy.whatsapp_draft_message = null
+    copy.whatsapp_url = null
+  }
+  copy.tracking_steps = buildTrackingStepsForOrder(copy)
+  return copy
+}
+
+function getOrderAllocatedQtyForItem(item) {
+  return roundKg(
+    (item.allocations || []).reduce((sum, al) => sum + Number(al.qty_kg || 0), 0)
+  )
+}
+
+function isOrderFullyAllocated(order) {
+  if (!Array.isArray(order.items) || order.items.length === 0) {
+    return false
+  }
+  return order.items.every((item) => {
+    const targetKg = roundKg(
+      item.actual_qty_kg !== null && item.actual_qty_kg !== undefined
+        ? item.actual_qty_kg
+        : item.qty_kg
+    )
+    return getOrderAllocatedQtyForItem(item) + 1e-6 >= targetKg
+  })
+}
+
+function recomputeOrderTotals(order) {
+  let total = 0
+  order.items.forEach((item) => {
+    const billableKg =
+      item.actual_qty_kg !== null && item.actual_qty_kg !== undefined
+        ? item.actual_qty_kg
+        : item.qty_kg
+    item.subtotal = roundHalfUp(billableKg * item.price_per_kg)
+    total += item.subtotal
+  })
+  order.total_amount = total
+}
+
+function getOrderPickupDeadline(order) {
+  if (!order.delivery_date) {
+    return null
+  }
+  const deliveryIso = `${order.delivery_date}T${DOMAIN_PARAMS.default_delivery_time}:00+08:00`
+  const travelMins = getTravelMinutes('LOC-HUB-01', order.delivery_location_id)
+  return addMinutesWitaIso(deliveryIso, -travelMins)
+}
+
+function determineOrderDeliveryLeg(order) {
+  const hasColdStorageAlloc = (order.items || []).some((item) =>
+    (item.allocations || []).some((al) => {
+      const batch = getBatchById(al.batch_id)
+      return batch && batch.current_location === 'COLD_STORAGE'
+    })
+  )
+  return hasColdStorageAlloc ? 'RETURN' : 'OUTBOUND'
+}
+
+// ==================== KATALOG (BR-10, BR-23, BR-26) ====================
+
+function stripForbiddenCatalogFields(products) {
+  if (!Array.isArray(products)) {
+    return []
+  }
+  return products.map((product) => {
+    const clean = { ...product }
+    FORBIDDEN_CATALOG_FIELDS.forEach((field) => {
+      delete clean[field]
+    })
+    return clean
+  })
+}
+
+function buildCatalogFromBatches(requestedDeliveryDate = null) {
+  const todayStr = getWitaDateOnly(getSimNow())
+
+  if (requestedDeliveryDate !== null && requestedDeliveryDate !== undefined && requestedDeliveryDate !== '') {
+    if (!isValidDateString(requestedDeliveryDate)) {
+      throw createApiError('Format tanggal kirim tidak valid (gunakan YYYY-MM-DD).', 422)
+    }
+    if (requestedDeliveryDate < todayStr) {
+      throw createApiError(
+        'Tanggal kirim lebih awal dari lead time minimum kategori.',
+        400
+      )
+    }
+  }
+
+  mockState.batches.forEach(enrichDynamicBatchFields)
+
+  const products = CATALOG_TEMPLATES.map((tpl) => {
+    const leadDays = DOMAIN_PARAMS.min_lead_time_days[tpl.tier]
+    const earliestDateForTier = addDaysWita(todayStr, leadDays)
+    const evalDate = requestedDeliveryDate || earliestDateForTier
+    const preorderAllowed = tpl.tier === 'PREMIUM'
+
+    // Jika delivery_date yang diminta lebih awal dari lead time kategori, stok tidak dapat dipesan reguler pada tanggal tersebut
+    const meetsLeadTime = evalDate >= earliestDateForTier
+
+    const matched = meetsLeadTime
+      ? mockState.batches.filter(
+          (batch) =>
+            batch.status === 'TERSEDIA_DI_KATALOG' &&
+            batch.storage_route !== 'EKSPOR' &&
+            batch.category === tpl.tier &&
+            batch.grade === tpl.grade &&
+            batch.available_kg > 0 &&
+            batch.is_sellable &&
+            isBatchSellableAtDate(batch, evalDate)
+        )
+      : []
+
+    const totalAvailableKg = roundKg(
+      matched.reduce((sum, batch) => sum + batch.available_kg, 0)
+    )
+
+    if (totalAvailableKg <= 0) {
+      return {
+        product_id: tpl.product_id,
+        category_code: tpl.category_code,
+        title: tpl.title,
+        tier: tpl.tier,
+        grade: tpl.grade,
+        price_per_kg: tpl.fallback_price,
+        original_price_per_kg: tpl.fallback_original_price,
+        available_stock_kg: 0.0,
+        min_remaining_shelf_life_hours: null,
+        sellable_until: null,
+        min_lead_time_days: leadDays,
+        preorder_allowed: preorderAllowed,
+        origin_tag:
+          tpl.tier === 'FLASH_SALE'
+            ? 'Langsung dari Hub Bedugul'
+            : 'Cold Storage Terpantau',
+        highlights: [...tpl.highlights],
+        transparency_note: `Belum ada stok ${tpl.title} yang layak jual untuk tanggal ${evalDate}.`,
+        source_batch_ids: [],
+      }
+    }
+
+    const weightedPrice = roundHalfUp(
+      matched.reduce(
+        (sum, batch) => sum + batch.recommended_price_per_kg * batch.available_kg,
+        0
+      ) / totalAvailableKg
+    )
+    const weightedOriginalPrice = roundHalfUp(
+      matched.reduce(
+        (sum, batch) => sum + batch.normal_price_per_kg * batch.available_kg,
+        0
+      ) / totalAvailableKg
+    )
+    const minShelfLife = round1(
+      Math.min(...matched.map((batch) => batch.remaining_shelf_life_hours))
+    )
+    const sellableUntils = matched
+      .map((b) => b.sellable_until)
+      .filter(Boolean)
+      .sort()
+    const earliestSellableUntil = sellableUntils[0] || null
+    const allInColdStorage = matched.every(
+      (batch) => batch.current_location === 'COLD_STORAGE'
+    )
+
+    return {
+      product_id: tpl.product_id,
+      category_code: tpl.category_code,
+      title: tpl.title,
+      tier: tpl.tier,
+      grade: tpl.grade,
+      price_per_kg: weightedPrice,
+      original_price_per_kg: weightedOriginalPrice,
+      available_stock_kg: totalAvailableKg,
+      min_remaining_shelf_life_hours: minShelfLife,
+      sellable_until: earliestSellableUntil,
+      min_lead_time_days: leadDays,
+      preorder_allowed: preorderAllowed,
+      origin_tag: allInColdStorage
+        ? 'Cold Storage Terpantau'
+        : 'Langsung dari Hub Bedugul',
+      highlights: [...tpl.highlights],
+      transparency_note: allInColdStorage
+        ? `Disimpan stabil di cold storage mitra. Prediksi sisa kesegaran: ${minShelfLife} jam.`
+        : `Siap dikirim langsung dari Hub Bedugul. Prediksi sisa kesegaran: ${minShelfLife} jam.`,
+      source_batch_ids: matched.map((batch) => batch.batch_id),
+    }
+  })
+
+  return stripForbiddenCatalogFields(products)
+}
+
+// ==================== BACKFILL PRE-ORDER (BR-16) ====================
+
+function allocateFefoForOrderItem(
+  item,
+  tier,
+  grade,
+  deliveryDate,
+  neededKg,
+  maxFloorPrice = null
+) {
+  let remaining = roundKg(neededKg)
+  if (remaining <= 0) {
+    return 0
+  }
+
+  mockState.batches.forEach(enrichDynamicBatchFields)
+
+  const candidates = mockState.batches
+    .filter(
+      (b) =>
+        b.status === 'TERSEDIA_DI_KATALOG' &&
+        b.storage_route !== 'EKSPOR' &&
+        b.category === tier &&
+        b.grade === grade &&
+        b.available_kg > 0 &&
+        b.is_sellable &&
+        isBatchSellableAtDate(b, deliveryDate) &&
+        (maxFloorPrice === null || b.floor_price_per_kg <= maxFloorPrice)
+    )
+    .sort((a, b) => a.remaining_shelf_life_hours - b.remaining_shelf_life_hours)
+
+  let allocatedTotal = 0
+  candidates.forEach((batch) => {
+    if (remaining <= 0) {
+      return
+    }
+    const take = roundKg(Math.min(batch.available_kg, remaining))
+    if (take <= 0) {
+      return
+    }
+    batch.available_kg = roundKg(batch.available_kg - take)
+    remaining = roundKg(remaining - take)
+    allocatedTotal = roundKg(allocatedTotal + take)
+
+    const existingAlloc = item.allocations.find(
+      (al) => al.batch_id === batch.batch_id
+    )
+    if (existingAlloc) {
+      existingAlloc.qty_kg = roundKg(existingAlloc.qty_kg + take)
+    } else {
+      item.allocations.push({ batch_id: batch.batch_id, qty_kg: take })
+    }
+  })
+
+  return allocatedTotal
+}
+
+function isItemInActivePlan(type, id) {
+  const activeStatuses = [
+    'MENUNGGU_PERSETUJUAN',
+    'DIREVISI_AI',
+    'DISETUJUI',
+    'BERJALAN',
+  ]
+  return mockState.aiRecommendations.some((rec) => {
+    if (!activeStatuses.includes(rec.status)) {
+      return false
+    }
+    return type === 'ORDER'
+      ? (rec.order_ids || []).includes(id)
+      : (rec.batch_ids || []).includes(id)
+  })
+}
+
+function runPreOrderBackfill() {
+  const candidates = mockState.orders
+    .filter(
+      (o) =>
+        o.order_type === 'PRE_ORDER' &&
+        o.delivery_status === 'SEDANG_DISIAPKAN' &&
+        !o.trip_recommendation_id &&
+        !isItemInActivePlan('ORDER', o.order_id) &&
+        !isOrderFullyAllocated(o)
+    )
+    .sort(
+      (a, b) =>
+        new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+    )
+
+  let anyAllocated = false
+  candidates.forEach((order) => {
+    order.items.forEach((item) => {
+      const tpl = CATALOG_TEMPLATES.find((t) => t.product_id === item.product_id)
+      if (!tpl) {
+        return
+      }
+      const alreadyAllocated = getOrderAllocatedQtyForItem(item)
+      const deficit = roundKg(item.qty_kg - alreadyAllocated)
+      if (deficit > 0 && order.delivery_date) {
+        const added = allocateFefoForOrderItem(
+          item,
+          tpl.tier,
+          tpl.grade,
+          order.delivery_date,
+          deficit,
+          item.price_per_kg
+        )
+        if (added > 0) {
+          anyAllocated = true
+        }
+      }
+    })
+  })
+
+  return anyAllocated
+}
+
+// ==================== PERENCANA RUTE DETERMINISTIK (BR-11..BR-14, BR-25) ====================
+
+function permute(items) {
+  if (items.length <= 1) {
+    return [items]
+  }
+  const result = []
+  for (let i = 0; i < items.length; i += 1) {
+    const rest = [...items.slice(0, i), ...items.slice(i + 1)]
+    permute(rest).forEach((p) => {
+      result.push([items[i], ...p])
+    })
+  }
+  return result
+}
+
+function computeTripMetricsAndEtas(stops, vehicle, departureTimeIso) {
+  let totalDistanceKm = 0
+  let currentTimeIso = departureTimeIso
+  let currentLoad = 0
+  let outboundPeak = 0
+  let returnPeak = 0
+  let totalCargoKg = 0
+
+  const updatedStops = stops.map((stop, index) => {
+    const clonedStop = cloneData(stop)
+    clonedStop.stop_no = index + 1
+
+    if (index === 0) {
+      clonedStop.eta = currentTimeIso
+    } else {
+      const prevStop = stops[index - 1]
+      const dwell = index === 1 ? 0 : DOMAIN_PARAMS.default_stop_dwell_minutes
+      const departPrevIso = addMinutesWitaIso(currentTimeIso, dwell)
+      const dist = getDistanceKm(prevStop.location_id, clonedStop.location_id)
+      const mins = getTravelMinutes(prevStop.location_id, clonedStop.location_id)
+      totalDistanceKm += dist
+      currentTimeIso = addMinutesWitaIso(departPrevIso, mins)
+      clonedStop.eta = currentTimeIso
+    }
+
+    const unloadedKg = roundKg(
+      (clonedStop.unloads || []).reduce(
+        (sum, item) => sum + Number(item.actual_qty_kg ?? item.qty_kg),
+        0
+      )
+    )
+    const loadedKg = roundKg(
+      (clonedStop.loads || []).reduce(
+        (sum, item) => sum + Number(item.actual_qty_kg ?? item.qty_kg),
+        0
+      )
+    )
+
+    currentLoad = roundKg(Math.max(0, currentLoad - unloadedKg + loadedKg))
+    totalCargoKg = roundKg(totalCargoKg + loadedKg)
+
+    if (clonedStop.leg === 'OUTBOUND') {
+      outboundPeak = Math.max(outboundPeak, currentLoad)
+    } else {
+      returnPeak = Math.max(returnPeak, currentLoad)
+    }
+
+    return clonedStop
+  })
+
+  const peakLoadKg = roundKg(Math.max(outboundPeak, returnPeak))
+  const totalCost = roundHalfUp(
+    vehicle.base_fee + vehicle.per_km_fee * totalDistanceKm
+  )
+  const costPerKg =
+    totalCargoKg > 0 ? roundHalfUp(totalCost / totalCargoKg) : totalCost
+  const outboundUtil = roundHalfUp((outboundPeak / vehicle.capacity_kg) * 100)
+  const returnUtil = roundHalfUp((returnPeak / vehicle.capacity_kg) * 100)
+
+  const nonHubStops = updatedStops.filter((s) => s.stop_type !== 'HUB')
+  let separateDistance = 0
+  nonHubStops.forEach((s) => {
+    separateDistance += getDistanceKm('LOC-HUB-01', s.location_id) * 2
+  })
+  const separateCost =
+    nonHubStops.length * vehicle.base_fee +
+    separateDistance * vehicle.per_km_fee
+  const savingsPercent =
+    nonHubStops.length >= 2 && separateCost > 0
+      ? Math.max(0, roundHalfUp(((separateCost - totalCost) / separateCost) * 100))
+      : 0
+
+  return {
+    stops: updatedStops,
+    estimated_return_time:
+      updatedStops[updatedStops.length - 1]?.eta || departureTimeIso,
+    metrics: {
+      total_distance_km: totalDistanceKm,
+      total_cost: totalCost,
+      cost_per_kg: costPerKg,
+      outbound_load_utilization_percent: outboundUtil,
+      return_load_utilization_percent: returnUtil,
+      peak_load_kg: peakLoadKg,
+      savings_vs_separate_trips_percent: savingsPercent,
+    },
+  }
+}
+
+// BR-14: pembagian biaya proporsional berat dengan pembulatan ROUND_HALF_UP dan selisih ke baris terakhir
+function allocateTripCostProportionally(totalCost, weightItems) {
+  const totalWeight = roundKg(
+    weightItems.reduce((sum, it) => sum + Number(it.qty_kg || 0), 0)
+  )
+  if (totalWeight <= 0 || weightItems.length === 0) {
+    return []
+  }
+  let assigned = 0
+  return weightItems.map((item, idx) => {
+    if (idx === weightItems.length - 1) {
+      return { ...item, allocated_cost: totalCost - assigned }
+    }
+    const share = roundHalfUp((totalCost * item.qty_kg) / totalWeight)
+    assigned += share
+    return { ...item, allocated_cost: share }
+  })
+}
+
+function buildDeterministicTripPlan({
+  tripDate,
+  candidateBatches,
+  candidateOrders,
+  preferredVehicleId = null,
+  departureTimeOverride = null,
+  rankOffset = 0,
+  instruction = null,
+  createdBy = 'PENGELOLA',
+  trigger = 'MANUAL',
+}) {
+  const hubLoc = getLocationById('LOC-HUB-01')
+  const csLoc = getLocationById('LOC-CS-01')
+  const expLoc = getLocationById('LOC-EXP-01')
+
+  const warnings = []
+  const unassignedItems = []
+  const includedBatchIds = new Set()
+  const includedOrderIds = new Set()
+
+  const hubLoads = []
+  const outboundUnloadByLoc = new Map()
+  const returnCsLoads = []
+  const returnBuyerUnloads = []
+
+  const addOutboundUnload = (locId, stopType, locName, cargo) => {
+    const key = `${stopType}:${locId}`
+    if (!outboundUnloadByLoc.has(key)) {
+      outboundUnloadByLoc.set(key, {
+        leg: 'OUTBOUND',
+        stop_type: stopType,
+        location_id: locId,
+        location_name: locName,
+        loads: [],
+        unloads: [],
+      })
+    }
+    outboundUnloadByLoc.get(key).unloads.push(cargo)
+  }
+
+  // 1. Batch menuju COLD_STORAGE atau ARMADA_EKSPOR
+  candidateBatches.forEach((batch) => {
+    if (batch.status === 'MENUNGGU_LOGISTIK' && batch.storage_route === 'COLD_STORAGE') {
+      const qty = roundKg(batch.weight_kg)
+      includedBatchIds.add(batch.batch_id)
+      hubLoads.push({
+        cargo_type: 'KE_COLD_STORAGE',
+        batch_id: batch.batch_id,
+        order_id: null,
+        qty_kg: qty,
+        actual_qty_kg: null,
+      })
+      addOutboundUnload(csLoc.location_id, 'COLD_STORAGE', csLoc.name, {
+        cargo_type: 'KE_COLD_STORAGE',
+        batch_id: batch.batch_id,
+        order_id: null,
+        qty_kg: qty,
+        actual_qty_kg: null,
+      })
+    } else if (
+      batch.status === 'DIALOKASIKAN_EKSPOR' &&
+      batch.storage_route === 'EKSPOR'
+    ) {
+      const qty = roundKg(batch.weight_kg)
+      includedBatchIds.add(batch.batch_id)
+      hubLoads.push({
+        cargo_type: 'KE_ARMADA_EKSPOR',
+        batch_id: batch.batch_id,
+        order_id: null,
+        qty_kg: qty,
+        actual_qty_kg: null,
+      })
+      addOutboundUnload(expLoc.location_id, 'ARMADA_EKSPOR', expLoc.name, {
+        cargo_type: 'KE_ARMADA_EKSPOR',
+        batch_id: batch.batch_id,
+        order_id: null,
+        qty_kg: qty,
+        actual_qty_kg: null,
+      })
+    }
+  })
+
+  // 2. Pesanan (BR-11, BR-13, BR-20)
+  candidateOrders.forEach((order) => {
+    if (order.delivery_status === 'MENUNGGU_NEGOSIASI') {
+      return
+    }
+    if (!isOrderFullyAllocated(order)) {
+      unassignedItems.push({
+        type: 'ORDER',
+        id: order.order_id,
+        reason: 'Alokasi stok belum penuh (menunggu backfill stok).',
+      })
+      return
+    }
+
+    const buyerLoc = getLocationById(order.delivery_location_id)
+    if (!buyerLoc) {
+      unassignedItems.push({
+        type: 'ORDER',
+        id: order.order_id,
+        reason: 'Lokasi pembeli tidak ditemukan.',
+      })
+      return
+    }
+
+    const hubAllocs = []
+    const csAllocs = []
+    let invalidCs = false
+
+    order.items.forEach((item) => {
+      ;(item.allocations || []).forEach((al) => {
+        const b = getBatchById(al.batch_id)
+        if (!b) {
+          return
+        }
+        if (b.current_location === 'COLD_STORAGE') {
+          csAllocs.push({ batch: b, qty_kg: roundKg(al.qty_kg) })
+        } else if (b.current_location === 'HUB') {
+          hubAllocs.push({ batch: b, qty_kg: roundKg(al.qty_kg) })
+        } else {
+          invalidCs = true
+        }
+      })
+    })
+
+    if (invalidCs) {
+      unassignedItems.push({
+        type: 'ORDER',
+        id: order.order_id,
+        reason: 'Batch alokasi belum berada di hub atau cold storage (BR-13).',
+      })
+      return
+    }
+
+    includedOrderIds.add(order.order_id)
+    const isMixed = hubAllocs.length > 0 && csAllocs.length > 0
+    const isReturn = csAllocs.length > 0
+
+    // Muat stok hub di stop 1 HUB
+    hubAllocs.forEach(({ batch, qty_kg }) => {
+      includedBatchIds.add(batch.batch_id)
+      hubLoads.push({
+        cargo_type: 'KE_PEMBELI',
+        batch_id: batch.batch_id,
+        order_id: order.order_id,
+        qty_kg,
+        actual_qty_kg: null,
+      })
+    })
+
+    if (!isReturn) {
+      // Murni OUTBOUND dari hub
+      hubAllocs.forEach(({ batch, qty_kg }) => {
+        addOutboundUnload(buyerLoc.location_id, 'PEMBELI', buyerLoc.name, {
+          cargo_type: 'KE_PEMBELI',
+          batch_id: batch.batch_id,
+          order_id: order.order_id,
+          qty_kg,
+          actual_qty_kg: null,
+        })
+      })
+    } else {
+      // RETURN (murni CS atau campuran hub + CS — BR-11: satu stop di RETURN)
+      const unloadsForOrder = []
+      hubAllocs.forEach(({ batch, qty_kg }) => {
+        unloadsForOrder.push({
+          cargo_type: 'KE_PEMBELI',
+          batch_id: batch.batch_id,
+          order_id: order.order_id,
+          qty_kg,
+          actual_qty_kg: null,
+        })
+      })
+      csAllocs.forEach(({ batch, qty_kg }) => {
+        includedBatchIds.add(batch.batch_id)
+        returnCsLoads.push({
+          cargo_type: 'DARI_COLD_STORAGE_KE_PEMBELI',
+          batch_id: batch.batch_id,
+          order_id: order.order_id,
+          qty_kg,
+          actual_qty_kg: null,
+        })
+        unloadsForOrder.push({
+          cargo_type: 'DARI_COLD_STORAGE_KE_PEMBELI',
+          batch_id: batch.batch_id,
+          order_id: order.order_id,
+          qty_kg,
+          actual_qty_kg: null,
+        })
+      })
+
+      if (isMixed) {
+        warnings.push(
+          `Pesanan campuran ${order.order_id} dikirim di leg RETURN; stok hub ikut sepanjang perjalanan (BR-11).`
+        )
+      }
+
+      returnBuyerUnloads.push({
+        leg: 'RETURN',
+        stop_type: 'PEMBELI',
+        location_id: buyerLoc.location_id,
+        location_name: buyerLoc.name,
+        loads: [],
+        unloads: unloadsForOrder,
+      })
+    }
+  })
+
+  if (hubLoads.length === 0 && returnCsLoads.length === 0) {
+    return null
+  }
+
+  const outboundStopsRaw = Array.from(outboundUnloadByLoc.values())
+  const returnStopsRaw = []
+  if (returnCsLoads.length > 0) {
+    returnStopsRaw.push({
+      leg: 'RETURN',
+      stop_type: 'COLD_STORAGE',
+      location_id: csLoc.location_id,
+      location_name: csLoc.name,
+      loads: returnCsLoads,
+      unloads: [],
+    })
+  }
+
+  // Batas maksimum 6 stop non-hub
+  const maxNonHub = DOMAIN_PARAMS.max_non_hub_stops
+  const totalNonHub =
+    outboundStopsRaw.length + returnStopsRaw.length + returnBuyerUnloads.length
+  if (totalNonHub > maxNonHub) {
+    warnings.push(
+      `Jumlah stop melebihi batas ${maxNonHub} titik; sebagian tujuan dipangkas ke rencana berikutnya.`
+    )
+  }
+
+  // Pilih kendaraan (BR-12: peak load <= capacity_kg)
+  const outboundLoadTotal = roundKg(
+    hubLoads.reduce((sum, c) => sum + c.qty_kg, 0)
+  )
+  const returnLoadTotal = roundKg(
+    returnCsLoads.reduce((sum, c) => sum + c.qty_kg, 0) +
+      hubLoads
+        .filter((c) =>
+          returnBuyerUnloads.some((s) =>
+            s.unloads.some((u) => u.order_id && u.order_id === c.order_id)
+          )
+        )
+        .reduce((sum, c) => sum + c.qty_kg, 0)
+  )
+  const peakNeeded = Math.max(outboundLoadTotal, returnLoadTotal)
+
+  let chosenVehicle = null
+  if (preferredVehicleId) {
+    chosenVehicle = mockState.vehicles.find(
+      (v) => v.vehicle_id === preferredVehicleId
+    )
+    if (!chosenVehicle) {
+      throw createApiError(`Armada ${preferredVehicleId} tidak ditemukan.`, 404)
+    }
+    if (chosenVehicle.capacity_kg < peakNeeded) {
+      throw createApiError(
+        `Kapasitas armada ${chosenVehicle.vehicle_id} (${chosenVehicle.capacity_kg} kg) tidak cukup untuk muatan puncak ${peakNeeded} kg.`,
+        400
+      )
+    }
+  } else {
+    const eligibleVehicles = mockState.vehicles
+      .filter((v) => v.is_available && v.capacity_kg >= peakNeeded)
+      .sort(
+        (a, b) =>
+          a.base_fee + a.per_km_fee * 100 - (b.base_fee + b.per_km_fee * 100)
+      )
+    chosenVehicle =
+      eligibleVehicles[0] ||
+      mockState.vehicles
+        .filter((v) => v.capacity_kg >= peakNeeded)
+        .sort((a, b) => a.base_fee - b.base_fee)[0]
+  }
+
+  if (!chosenVehicle) {
+    throw createApiError(
+      `Tidak ada armada dengan kapasitas mencukupi untuk muatan puncak ${peakNeeded} kg.`,
+      400
+    )
+  }
+
+  // Permutasi urutan stop deterministik pada outbound & return buyers
+  const outboundPerms =
+    outboundStopsRaw.length <= 5
+      ? permute(outboundStopsRaw)
+      : [outboundStopsRaw]
+  const returnBuyerPerms =
+    returnBuyerUnloads.length <= 4
+      ? permute(returnBuyerUnloads)
+      : [returnBuyerUnloads]
+
+  const departureTime =
+    departureTimeOverride ||
+    (tripDate === getWitaDateOnly(getSimNow())
+      ? addHoursWitaIso(getSimNow(), 1)
+      : `${tripDate}T07:00:00+08:00`)
+
+  const candidates = []
+  outboundPerms.forEach((outSeq) => {
+    returnBuyerPerms.forEach((retSeq) => {
+      const fullSeq = [
+        {
+          leg: 'OUTBOUND',
+          stop_type: 'HUB',
+          location_id: hubLoc.location_id,
+          location_name: hubLoc.name,
+          status: 'MENUNGGU',
+          loads: cloneData(hubLoads),
+          unloads: [],
+        },
+        ...outSeq.map((s) => ({ ...cloneData(s), status: 'MENUNGGU' })),
+        ...returnStopsRaw.map((s) => ({ ...cloneData(s), status: 'MENUNGGU' })),
+        ...retSeq.map((s) => ({ ...cloneData(s), status: 'MENUNGGU' })),
+        {
+          leg: 'RETURN',
+          stop_type: 'HUB',
+          location_id: hubLoc.location_id,
+          location_name: hubLoc.name,
+          status: 'MENUNGGU',
+          loads: [],
+          unloads: [],
+        },
+      ]
+      const evaluated = computeTripMetricsAndEtas(
+        fullSeq,
+        chosenVehicle,
+        departureTime
+      )
+      candidates.push(evaluated)
+    })
+  })
+
+  candidates.sort(
+    (a, b) =>
+      a.metrics.total_distance_km - b.metrics.total_distance_km ||
+      a.metrics.total_cost - b.metrics.total_cost
+  )
+
+  const selected =
+    candidates[Math.min(rankOffset, candidates.length - 1)] || candidates[0]
+
+  // Assign stop_id & cargo_id unik
+  const stopsWithIds = selected.stops.map((stop) => {
+    const stopId = mockState.nextStopId
+    mockState.nextStopId += 1
+    const loads = (stop.loads || []).map((cargo) => {
+      const cargoId = mockState.nextCargoId
+      mockState.nextCargoId += 1
+      return { cargo_id: cargoId, ...cargo }
+    })
+    const unloads = (stop.unloads || []).map((cargo) => {
+      const cargoId = mockState.nextCargoId
+      mockState.nextCargoId += 1
+      return { cargo_id: cargoId, ...cargo }
+    })
+    return {
+      stop_id: stopId,
+      ...stop,
+      loads,
+      unloads,
+    }
+  })
+
+  // Cek peringatan sisa umur simpan saat tiba di pembeli (BR-11)
+  stopsWithIds.forEach((stop) => {
+    if (stop.stop_type === 'PEMBELI') {
+      ;(stop.unloads || []).forEach((cargo) => {
+        const batch = getBatchById(cargo.batch_id)
+        if (!batch) {
+          return
+        }
+        const rem = projectRemainingShelfLifeAt(batch, stop.eta)
+        if (
+          rem !== null &&
+          rem - DOMAIN_PARAMS.transit_shelf_life_loss_hours <
+            DOMAIN_PARAMS.min_remaining_on_arrival_hours
+        ) {
+          warnings.push(
+            `Peringatan kesegaran: ${batch.batch_id} pada pesanan ${cargo.order_id} diproyeksikan tersisa ${rem} jam saat tiba.`
+          )
+        }
+      })
+    }
+  })
+
+  // Hitung estimasi distribusi biaya proporsional untuk pencatatan internal (BR-14)
+  allocateTripCostProportionally(selected.metrics.total_cost, [
+    ...hubLoads,
+    ...returnCsLoads,
+  ])
+
+  const recId = `REC-AI-${mockState.nextRecSeq}`
+  mockState.nextRecSeq += 1
+
+  const discussionHistory = []
+  if (instruction) {
+    discussionHistory.push({
+      role: 'HUB',
+      message: instruction,
+      timestamp: getSimNow(),
+    })
+    discussionHistory.push({
+      role: 'AI',
+      message: `Rencana disusun ulang mempertimbangkan instruksi pengelola tanpa melanggar batasan kapasitas dan umur simpan.`,
+      timestamp: getSimNow(),
+    })
+  }
+
+  return {
+    recommendation_id: recId,
+    created_by: createdBy,
+    trigger,
+    status: 'MENUNGGU_PERSETUJUAN',
+    trip_date: tripDate,
+    batch_ids: Array.from(includedBatchIds),
+    order_ids: Array.from(includedOrderIds),
+    vehicle: {
+      vehicle_id: chosenVehicle.vehicle_id,
+      vendor_name: chosenVehicle.vendor_name,
+      vehicle_type: chosenVehicle.vehicle_type,
+      plate_number: chosenVehicle.plate_number,
+      capacity_kg: chosenVehicle.capacity_kg,
+      has_thermal_box: chosenVehicle.has_thermal_box,
+      base_fee: chosenVehicle.base_fee,
+      per_km_fee: chosenVehicle.per_km_fee,
+    },
+    departure_time: departureTime,
+    estimated_return_time: selected.estimated_return_time,
+    dispatched_at: null,
+    completed_at: null,
+    stops: stopsWithIds,
+    metrics: selected.metrics,
+    ai_explanation: `Perjalanan dua arah menggunakan ${chosenVehicle.vehicle_type} (${chosenVehicle.plate_number}) dengan jarak ${selected.metrics.total_distance_km} km dan estimasi biaya ${formatRupiah(
+      selected.metrics.total_cost
+    )} (${formatRupiah(selected.metrics.cost_per_kg)}/kg).`,
+    warnings,
+    unassigned_items: unassignedItems,
+    is_fallback_mode: false,
+    tool_calls: [
+      {
+        step: 1,
+        tool_name: 'get_pending_cargo',
+        summary: `${includedBatchIds.size} batch dan ${includedOrderIds.size} pesanan untuk ${tripDate}.`,
+        status: 'OK',
+        duration_ms: 24,
+      },
+      {
+        step: 2,
+        tool_name: 'list_vehicles',
+        summary: `${mockState.vehicles.length} armada diperiksa, dipilih ${chosenVehicle.vehicle_id}.`,
+        status: 'OK',
+        duration_ms: 11,
+      },
+      {
+        step: 3,
+        tool_name: 'plan_route',
+        summary: `Evaluasi ${candidates.length} kemungkinan urutan, jarak terbaik ${selected.metrics.total_distance_km} km.`,
+        status: 'OK',
+        duration_ms: 68,
+      },
+      {
+        step: 4,
+        tool_name: 'check_constraints',
+        summary:
+          warnings.length === 0
+            ? 'Kapasitas dan sisa umur simpan saat tiba memenuhi syarat.'
+            : `${warnings.length} catatan peringatan kesegaran/campuran ditambahkan.`,
+        status: 'OK',
+        duration_ms: 18,
+      },
+      {
+        step: 5,
+        tool_name: 'compute_cost',
+        summary: `Total ${formatRupiah(
+          selected.metrics.total_cost
+        )}, ${formatRupiah(selected.metrics.cost_per_kg)}/kg.`,
+        status: 'OK',
+        duration_ms: 8,
+      },
+    ],
+    quick_reject_reasons: [...QUICK_REJECT_REASONS],
+    discussion_history: discussionHistory,
+  }
+}
+
+// BR-25: susun/perbarui draf rencana otomatis oleh sistem berdasarkan pickup_deadline
+function syncAutomaticTripDraft(trigger) {
+  mockState.batches.forEach(enrichDynamicBatchFields)
+  const horizonIso = addHoursWitaIso(
+    getSimNow(),
+    DOMAIN_PARAMS.planning_horizon_hours
+  )
+  const horizonMs = new Date(horizonIso).getTime()
+
+  const pendingBatches = mockState.batches.filter((b) => {
+    if (
+      !['MENUNGGU_LOGISTIK', 'DIALOKASIKAN_EKSPOR'].includes(b.status) ||
+      b.trip_recommendation_id ||
+      isItemInActivePlan('BATCH', b.batch_id)
+    ) {
+      return false
+    }
+    const dl = b.pickup_deadline
+    return !dl || new Date(dl).getTime() <= horizonMs
+  })
+
+  const pendingOrders = mockState.orders.filter((o) => {
+    if (
+      !['SEDANG_DISIAPKAN', 'SIAP_DIKIRIM'].includes(o.delivery_status) ||
+      o.trip_recommendation_id ||
+      isItemInActivePlan('ORDER', o.order_id) ||
+      !isOrderFullyAllocated(o)
+    ) {
+      return false
+    }
+    const dl = getOrderPickupDeadline(o)
+    return !dl || new Date(dl).getTime() <= horizonMs
+  })
+
+  if (pendingBatches.length === 0 && pendingOrders.length === 0) {
+    return []
+  }
+
+  // Kelompokkan per trip_date = tanggal(pickup_deadline)
+  const groups = new Map()
+  const ensureGroup = (dateStr) => {
+    if (!groups.has(dateStr)) {
+      groups.set(dateStr, { batches: [], orders: [] })
+    }
+    return groups.get(dateStr)
+  }
+
+  pendingBatches.forEach((b) => {
+    const dateStr = b.pickup_deadline
+      ? getWitaDateOnly(b.pickup_deadline)
+      : getWitaDateOnly(getSimNow())
+    ensureGroup(dateStr).batches.push(b)
+  })
+  pendingOrders.forEach((o) => {
+    const dateStr = o.delivery_date || getWitaDateOnly(getSimNow())
+    ensureGroup(dateStr).orders.push(o)
+  })
+
+  const touched = []
+  groups.forEach(({ batches, orders }, tripDate) => {
+    const existingDraft = mockState.aiRecommendations.find(
+      (r) =>
+        r.trip_date === tripDate &&
+        r.status === 'MENUNGGU_PERSETUJUAN' &&
+        r.created_by === 'SISTEM'
+    )
+
+    if (existingDraft) {
+      // Gabungkan muatan lama di draf + muatan baru lalu hitung ulang draf yang sama
+      const mergedBatchIds = new Set([
+        ...existingDraft.batch_ids,
+        ...batches.map((b) => b.batch_id),
+      ])
+      const mergedOrderIds = new Set([
+        ...existingDraft.order_ids,
+        ...orders.map((o) => o.order_id),
+      ])
+      const mergedBatches = mockState.batches.filter(
+        (b) =>
+          mergedBatchIds.has(b.batch_id) &&
+          ['MENUNGGU_LOGISTIK', 'DIALOKASIKAN_EKSPOR'].includes(b.status)
+      )
+      const mergedOrders = mockState.orders.filter((o) =>
+        mergedOrderIds.has(o.order_id)
+      )
+      const rebuilt = buildDeterministicTripPlan({
+        tripDate,
+        candidateBatches: mergedBatches,
+        candidateOrders: mergedOrders,
+        departureTimeOverride: existingDraft.departure_time,
+        createdBy: 'SISTEM',
+        trigger,
+      })
+      if (rebuilt) {
+        existingDraft.batch_ids = rebuilt.batch_ids
+        existingDraft.order_ids = rebuilt.order_ids
+        existingDraft.vehicle = rebuilt.vehicle
+        existingDraft.estimated_return_time = rebuilt.estimated_return_time
+        existingDraft.stops = rebuilt.stops
+        existingDraft.metrics = rebuilt.metrics
+        existingDraft.ai_explanation = rebuilt.ai_explanation
+        existingDraft.warnings = rebuilt.warnings
+        existingDraft.unassigned_items = rebuilt.unassigned_items
+        existingDraft.tool_calls = rebuilt.tool_calls
+        existingDraft.discussion_history.push({
+          role: 'AI',
+          message: `Draf diperbarui otomatis (pemicu: ${trigger}) dengan tambahan ${batches.length} batch dan ${orders.length} pesanan.`,
+          timestamp: getSimNow(),
+        })
+        touched.push(existingDraft)
+      }
+    } else {
+      const created = buildDeterministicTripPlan({
+        tripDate,
+        candidateBatches: batches,
+        candidateOrders: orders,
+        createdBy: 'SISTEM',
+        trigger,
+      })
+      if (created) {
+        mockState.aiRecommendations.unshift(created)
+        touched.push(created)
+      }
+    }
+  })
+
+  return touched
+}
+
+// ==================== EVALUASI PERJALANAN BERJALAN (§4.2) ====================
+
+function evaluateRunningTrips() {
+  const nowMs = new Date(getSimNow()).getTime()
+  let shouldBackfill = false
+
+  mockState.aiRecommendations.forEach((rec) => {
+    if (rec.status !== 'BERJALAN') {
+      return
+    }
+
+    rec.stops.forEach((stop) => {
+      if (stop.status === 'SELESAI') {
+        return
+      }
+      const etaMs = new Date(stop.eta).getTime()
+      if (nowMs < etaMs) {
+        return
+      }
+
+      stop.status = 'SELESAI'
+
+      // Proses bongkar (unloads)
+      ;(stop.unloads || []).forEach((item) => {
+        const batch = getBatchById(item.batch_id)
+
+        if (item.cargo_type === 'KE_COLD_STORAGE' && batch) {
+          batch.status = 'TERSEDIA_DI_KATALOG'
+          batch.current_location = 'COLD_STORAGE'
+          mockState.environment.cold_storage_simulator.capacity_used_kg = roundKg(
+            mockState.environment.cold_storage_simulator.capacity_used_kg +
+              item.qty_kg
+          )
+
+          if (!batch.monitoring_phase_2_cold_storage) {
+            batch.monitoring_phase_2_cold_storage = {
+              cold_storage_partner:
+                mockState.environment.cold_storage_simulator.partner_name,
+              storage_temp_c:
+                mockState.environment.cold_storage_simulator.current_temp_c,
+              hours_in_storage: 0.0,
+              prediction_method: 'Q10_FORMULA',
+              remaining_shelf_life_hours: batch.remaining_shelf_life_hours,
+            }
+          }
+          shouldBackfill = true
+        }
+
+        if (item.cargo_type === 'KE_ARMADA_EKSPOR' && batch) {
+          batch.status = 'DISERAHKAN_KE_ARMADA_EKSPOR'
+          batch.current_location = 'ARMADA_EKSPOR'
+        }
+
+        if (
+          (item.cargo_type === 'KE_PEMBELI' ||
+            item.cargo_type === 'DARI_COLD_STORAGE_KE_PEMBELI') &&
+          item.order_id
+        ) {
+          const order = getOrderById(item.order_id)
+          if (order) {
+            // BR-15 & §4.1 #7: hanya mengisi arrived_at; status TETAP SEDANG_DIKIRIM
+            if (!order.arrived_at) {
+              order.arrived_at = stop.eta
+            }
+          }
+          if (batch && batch.available_kg === 0) {
+            batch.current_location = 'PEMBELI'
+          }
+        }
+      })
+
+      // Proses muat (loads) pada stop COLD_STORAGE (RETURN)
+      ;(stop.loads || []).forEach((item) => {
+        if (item.cargo_type === 'DARI_COLD_STORAGE_KE_PEMBELI') {
+          const loadQty = Number(item.actual_qty_kg ?? item.qty_kg)
+          mockState.environment.cold_storage_simulator.capacity_used_kg = roundKg(
+            Math.max(
+              0,
+              mockState.environment.cold_storage_simulator.capacity_used_kg -
+                loadQty
+            )
+          )
+
+          if (item.order_id) {
+            const order = getOrderById(item.order_id)
+            // §4.1 #6: pesanan RETURN murni langsung menjadi SEDANG_DIKIRIM saat stop CS muat selesai
+            if (
+              order &&
+              ['SEDANG_DISIAPKAN', 'SIAP_DIKIRIM'].includes(
+                order.delivery_status
+              )
+            ) {
+              order.delivery_status = 'SEDANG_DIKIRIM'
+              if (!order.dispatched_at) {
+                order.dispatched_at = stop.eta
+              }
+              order.tracking_steps = buildTrackingStepsForOrder(order)
+            }
+          }
+        }
+      })
+    })
+
+    const allStopsDone = rec.stops.every((s) => s.status === 'SELESAI')
+    if (allStopsDone) {
+      const lastStop = rec.stops[rec.stops.length - 1]
+      rec.status = 'SELESAI'
+      rec.completed_at = lastStop?.eta || getSimNow()
+
+      const vehicle = mockState.vehicles.find(
+        (v) => v.vehicle_id === rec.vehicle?.vehicle_id
+      )
+      if (vehicle) {
+        vehicle.is_available = true
+      }
+    }
+  })
+
+  if (shouldBackfill) {
+    runPreOrderBackfill()
+  }
+}
+
+// ==================== 6.1 SISTEM & SIMULASI ====================
 
 export async function getHealth() {
   if (!USE_MOCK_API) {
     return requestApi('/api/health')
   }
-
   return {
     status: 'ok',
     database: 'ok',
@@ -732,7 +2214,176 @@ export async function getHealth() {
   }
 }
 
-// ==================== 5.1 - 5.3 BATCHES & HARGA ====================
+export async function getEnvironment() {
+  if (!USE_MOCK_API) {
+    return requestApi('/api/environment')
+  }
+  evaluateRunningTrips()
+  return cloneData(mockState.environment)
+}
+
+export async function simulateTemperature(storageTempInput) {
+  const storageTempC =
+    typeof storageTempInput === 'object' && storageTempInput !== null
+      ? Number(storageTempInput.storage_temp_c)
+      : Number(storageTempInput)
+
+  if (!USE_MOCK_API) {
+    return requestApi('/api/simulate/temperature', {
+      method: 'POST',
+      body: JSON.stringify({ storage_temp_c: storageTempC }),
+    })
+  }
+
+  if (!Number.isFinite(storageTempC) || storageTempC < -5 || storageTempC > 40) {
+    throw createApiError('Suhu harus antara -5 dan 40 °C.', 422)
+  }
+
+  const oldTemp = mockState.environment.cold_storage_simulator.current_temp_c
+  mockState.environment.cold_storage_simulator.current_temp_c = round1(storageTempC)
+
+  const oldRate = getShelfLifeDrainRate(oldTemp)
+  const newRate = getShelfLifeDrainRate(storageTempC)
+
+  mockState.batches.forEach((batch) => {
+    if (
+      batch.storage_route === 'EKSPOR' ||
+      batch.current_location !== 'COLD_STORAGE' ||
+      batch.remaining_shelf_life_hours === null
+    ) {
+      return
+    }
+    // Sesuaikan sisa umur simpan terhadap perubahan suhu fasilitas cold storage
+    const factor = oldRate / newRate
+    batch.remaining_shelf_life_hours = round1(
+      Math.max(0, batch.remaining_shelf_life_hours * factor)
+    )
+    if (batch.monitoring_phase_2_cold_storage) {
+      batch.monitoring_phase_2_cold_storage.storage_temp_c =
+        round1(storageTempC)
+      batch.monitoring_phase_2_cold_storage.remaining_shelf_life_hours =
+        batch.remaining_shelf_life_hours
+    }
+    enrichDynamicBatchFields(batch)
+  })
+
+  return getBatches()
+}
+
+export async function advanceTime(hoursInput) {
+  const hours =
+    typeof hoursInput === 'object' && hoursInput !== null
+      ? Number(hoursInput.hours)
+      : Number(hoursInput)
+
+  if (!USE_MOCK_API) {
+    return requestApi('/api/simulate/advance-time', {
+      method: 'POST',
+      body: JSON.stringify({ hours }),
+    })
+  }
+
+  if (!Number.isFinite(hours) || hours <= 0 || hours > 168) {
+    throw createApiError('Jumlah jam simulasi harus antara 0 dan 168 jam.', 422)
+  }
+
+  const newNow = addHoursWitaIso(getSimNow(), hours)
+  mockState.environment.simulated_now = newNow
+  mockState.environment.weather_bmkg.last_updated = newNow
+
+  // Hitung ulang umur simpan dua fase (BR-06)
+  const ambientTemp = mockState.environment.weather_bmkg.temperature_c
+  const csTemp = mockState.environment.cold_storage_simulator.current_temp_c
+
+  mockState.batches.forEach((batch) => {
+    if (
+      batch.storage_route === 'EKSPOR' ||
+      batch.remaining_shelf_life_hours === null ||
+      batch.status === 'HABIS_TERJUAL' ||
+      batch.status === 'DISERAHKAN_KE_ARMADA_EKSPOR'
+    ) {
+      return
+    }
+
+    if (batch.current_location === 'COLD_STORAGE') {
+      const loss = hours * getShelfLifeDrainRate(csTemp)
+      batch.remaining_shelf_life_hours = round1(
+        Math.max(0, batch.remaining_shelf_life_hours - loss)
+      )
+      if (batch.monitoring_phase_2_cold_storage) {
+        batch.monitoring_phase_2_cold_storage.hours_in_storage = round1(
+          batch.monitoring_phase_2_cold_storage.hours_in_storage + hours
+        )
+        batch.monitoring_phase_2_cold_storage.remaining_shelf_life_hours =
+          batch.remaining_shelf_life_hours
+      }
+    } else if (
+      batch.current_location === 'HUB' ||
+      batch.current_location === 'DALAM_PERJALANAN'
+    ) {
+      const loss = hours * getShelfLifeDrainRate(ambientTemp)
+      batch.remaining_shelf_life_hours = round1(
+        Math.max(0, batch.remaining_shelf_life_hours - loss)
+      )
+      if (batch.monitoring_phase_1_outside) {
+        batch.monitoring_phase_1_outside.hours_outside = round1(
+          batch.monitoring_phase_1_outside.hours_outside + hours
+        )
+        batch.monitoring_phase_1_outside.estimated_shelf_life_after_phase_1_hours =
+          batch.remaining_shelf_life_hours
+      }
+    }
+
+    enrichDynamicBatchFields(batch)
+  })
+
+  // Evaluasi stop perjalanan BERJALAN, backfill PRE_ORDER, dan pemicu draf otomatis (BR-25)
+  evaluateRunningTrips()
+  runPreOrderBackfill()
+  syncAutomaticTripDraft('WAKTU')
+
+  return getBatches()
+}
+
+export async function resetDemo() {
+  if (!USE_MOCK_API) {
+    return requestApi('/api/demo/reset', {
+      method: 'POST',
+    })
+  }
+
+  mockState = createInitialMockState()
+  return {
+    status: 'ok',
+    message: 'Data demo dikembalikan ke kondisi awal.',
+  }
+}
+
+export async function getVehicles() {
+  if (!USE_MOCK_API) {
+    return requestApi('/api/vehicles')
+  }
+  evaluateRunningTrips()
+  return cloneData(mockState.vehicles)
+}
+
+export async function getDeliveryLocations(filters = {}) {
+  const locationType =
+    typeof filters === 'string' ? filters : filters?.location_type
+
+  if (!USE_MOCK_API) {
+    const query = buildQueryString({ location_type: locationType })
+    return requestApi(`/api/delivery-locations${query}`)
+  }
+
+  let list = [...mockState.deliveryLocations]
+  if (locationType) {
+    list = list.filter((loc) => loc.location_type === locationType)
+  }
+  return cloneData(list)
+}
+
+// ==================== 6.2 BATCH ====================
 
 export async function getBatches(filters = {}) {
   if (!USE_MOCK_API) {
@@ -741,6 +2392,7 @@ export async function getBatches(filters = {}) {
   }
 
   evaluateRunningTrips()
+  mockState.batches.forEach(enrichDynamicBatchFields)
 
   let result = [...mockState.batches]
   if (filters.category) {
@@ -762,6 +2414,18 @@ export async function getBatches(filters = {}) {
   return cloneData(result)
 }
 
+export async function previewBatchPrice(payload) {
+  if (!USE_MOCK_API) {
+    return requestApi('/api/batches/price-preview', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  }
+
+  // Tidak menyimpan state apa pun (§6.2)
+  return computePricePreviewInternal(payload)
+}
+
 export async function createBatch(payload) {
   if (!USE_MOCK_API) {
     return requestApi('/api/batches', {
@@ -771,19 +2435,21 @@ export async function createBatch(payload) {
   }
 
   const farmerName = String(payload?.farmer_name || '').trim()
-  const weightKg = Number(payload?.weight_kg)
-  const floorPrice = Number(payload?.floor_price_per_kg)
+  const farmerPhone = String(payload?.farmer_phone || '').trim()
+  const weightKg = roundKg(payload?.weight_kg)
   const grade = payload?.grade
   const maturityLevel = payload?.maturity_level
+  const prodCost = Number(payload?.production_cost_per_kg)
+  const farmerMargin = Number(payload?.farmer_margin_per_kg)
 
   if (!farmerName) {
     throw createApiError('Nama petani tidak boleh kosong.', 422)
   }
+  if (!farmerPhone) {
+    throw createApiError('Nomor telepon petani tidak boleh kosong.', 422)
+  }
   if (!Number.isFinite(weightKg) || weightKg <= 0) {
     throw createApiError('Berat setoran harus lebih dari 0 kg.', 422)
-  }
-  if (!Number.isFinite(floorPrice) || floorPrice <= 0) {
-    throw createApiError('Harga dasar petani harus lebih dari 0.', 422)
   }
   if (!['A', 'B'].includes(grade)) {
     throw createApiError('Grade tidak valid (harus A atau B).', 422)
@@ -796,119 +2462,310 @@ export async function createBatch(payload) {
       422
     )
   }
+  if (!Number.isInteger(prodCost) || prodCost <= 0) {
+    throw createApiError(
+      'Biaya produksi per kg harus berupa angka bulat lebih dari 0.',
+      422
+    )
+  }
+  if (!Number.isInteger(farmerMargin) || farmerMargin <= 0) {
+    throw createApiError(
+      'Margin petani per kg harus berupa angka bulat lebih dari 0.',
+      422
+    )
+  }
 
+  const floorPrice = prodCost + farmerMargin
+  if (
+    payload?.floor_price_per_kg !== undefined &&
+    payload?.floor_price_per_kg !== null &&
+    Number(payload.floor_price_per_kg) !== floorPrice
+  ) {
+    throw createApiError(
+      'floor_price_per_kg harus sama dengan production_cost_per_kg + farmer_margin_per_kg.',
+      422
+    )
+  }
+
+  if (payload?.farmer_price_confirmed === undefined) {
+    throw createApiError('Konfirmasi harga petani (farmer_price_confirmed) wajib diisi.', 422)
+  }
+  if (payload.farmer_price_confirmed !== true) {
+    throw createApiError('Harga belum dikonfirmasi petani.', 400)
+  }
+
+  const todayStr = getWitaDateOnly(getSimNow())
+  const exportHandoverDate = payload?.export_handover_date || null
+  if (exportHandoverDate !== null) {
+    if (!isValidDateString(exportHandoverDate) || exportHandoverDate < todayStr) {
+      throw createApiError(
+        'Tanggal serah ekspor harus valid dan tidak boleh di masa lalu.',
+        422
+      )
+    }
+  }
+
+  const preview = computePricePreviewInternal({
+    grade,
+    production_cost_per_kg: prodCost,
+    farmer_margin_per_kg: farmerMargin,
+    final_price_per_kg: payload?.normal_price_per_kg,
+    farmer_name: farmerName,
+    farmer_phone: farmerPhone,
+  })
+
+  const intakeTime = payload?.intake_time || getSimNow()
   const nextSeq = String(mockState.batches.length + 1).padStart(3, '0')
   const batchId = `BATCH-BDG-${nextSeq}`
-  const intakeTime = payload?.intake_time || mockState.environment.simulated_now
-  const normalPrice =
-    maturityLevel === 'SIAP_EKSPOR'
-      ? 65000
-      : DEFAULT_NORMAL_PRICE_BY_GRADE[grade]
+  const defaultMaturityPercent =
+    maturityLevel === 'SANGAT_MATANG'
+      ? 95
+      : maturityLevel === 'SIAP_EKSPOR'
+      ? 70
+      : 85
 
-  let storageRoute = 'COLD_STORAGE'
-  let status = 'MENUNGGU_LOGISTIK'
-  let remainingHours = 72
-  let category = 'PREMIUM'
-  let routingNote = 'Cukup matang: dialokasikan ke Cold Storage Mitra Tabanan.'
-  let availableKg = weightKg
-  let recommendedPrice = Math.max(floorPrice, normalPrice)
-  let monitoringPhase1 = {
-    source: mockState.environment.weather_bmkg.is_fallback_static
-      ? 'STATIC_FALLBACK'
-      : 'BMKG_API',
-    ambient_temp_c: mockState.environment.weather_bmkg.temperature_c,
-    humidity_percent: mockState.environment.weather_bmkg.humidity_percent,
-    hours_outside: 1.0,
-    estimated_shelf_life_after_phase_1_hours: 72,
-  }
-
-  if (maturityLevel === 'SANGAT_MATANG') {
-    storageRoute = 'LANGSUNG_JUAL'
-    status = 'TERSEDIA_DI_KATALOG'
-    remainingHours = 24
-    category = 'FLASH_SALE'
-    routingNote =
-      'Sangat matang: langsung dijual sebagai Flash Sale dari Hub Bedugul tanpa masuk cold storage.'
-    recommendedPrice = Math.max(
-      floorPrice,
-      Math.round((normalPrice * 0.72) / 1000) * 1000
-    )
-    monitoringPhase1.estimated_shelf_life_after_phase_1_hours = 24
-  } else if (maturityLevel === 'SIAP_EKSPOR') {
-    storageRoute = 'EKSPOR'
-    status = 'DIALOKASIKAN_EKSPOR'
-    remainingHours = null
-    category = null
-    availableKg = 0
-    routingNote =
-      'Siap ekspor: tidak tampil di katalog lokal dan menunggu pengiriman ke Titik Serah Armada Ekspor.'
-    monitoringPhase1 = null
-  }
+  const initialHours =
+    DOMAIN_PARAMS.initial_shelf_life_hours[maturityLevel] ?? 180.0
+  const initialCategory = getCategoryByShelfLife(initialHours)
+  const flashSchedule = preview.flash_sale_schedule
 
   const newBatch = {
     batch_id: batchId,
     farmer_name: farmerName,
-    farmer_phone: payload?.farmer_phone || '',
+    farmer_phone: farmerPhone,
     intake_time: intakeTime,
     weight_kg: weightKg,
-    available_kg: availableKg,
+    total_shrinkage_kg: 0.0,
+    total_offline_sold_kg: 0.0,
+    available_kg: weightKg,
     grade,
     maturity_level: maturityLevel,
     maturity_percent_assumption:
-      payload?.maturity_percent_assumption ??
-      (maturityLevel === 'SANGAT_MATANG'
-        ? 95
-        : maturityLevel === 'SIAP_EKSPOR'
-          ? 70
-          : 85),
-    floor_price_per_kg: Math.round(floorPrice),
-    normal_price_per_kg: normalPrice,
-    recommended_price_per_kg: Math.round(recommendedPrice),
+      payload?.maturity_percent_assumption ?? defaultMaturityPercent,
+    production_cost_per_kg: prodCost,
+    farmer_margin_per_kg: farmerMargin,
+    floor_price_per_kg: floorPrice,
+    upper_bound_price_per_kg: preview.recommended_price_per_kg,
+    normal_price_per_kg: preview.final_price_per_kg,
+    flash_sale_price_per_kg: null,
+    recommended_price_per_kg: preview.final_price_per_kg,
     price_source: 'AUTO',
-    estimated_logistics_and_storage_cost_per_kg: DEFAULT_LOGISTICS_COST_PER_KG,
+    flash_sale_schedule: flashSchedule,
+    farmer_price_confirmed_at: getSimNow(),
+    farmer_price_confirmation_notes:
+      payload?.farmer_price_confirmation_notes || null,
+    estimated_logistics_and_storage_cost_per_kg:
+      DOMAIN_PARAMS.c_logistik_per_kg,
     hub_net_margin_per_kg: 0,
     is_at_floor_price: false,
-    storage_route: storageRoute,
-    routing_note: routingNote,
+    storage_route: null,
+    routing_note: 'Menunggu keputusan alokasi pengelola hub.',
     current_location: 'HUB',
     trip_recommendation_id: null,
-    monitoring_phase_1_outside: monitoringPhase1,
+    monitoring_phase_1_outside: {
+      source: mockState.environment.weather_bmkg.is_fallback_static
+        ? 'STATIC_FALLBACK'
+        : 'BMKG_API',
+      ambient_temp_c: mockState.environment.weather_bmkg.temperature_c,
+      humidity_percent: mockState.environment.weather_bmkg.humidity_percent,
+      hours_outside: 0.0,
+      estimated_shelf_life_after_phase_1_hours: initialHours,
+    },
     monitoring_phase_2_cold_storage: null,
-    remaining_shelf_life_hours: remainingHours,
-    category,
-    status,
+    remaining_shelf_life_hours: initialHours,
+    category: initialCategory,
+    status: 'MENUNGGU_KEPUTUSAN_ALOKASI',
+    routing_decision_status: 'MENUNGGU_KEPUTUSAN',
+    routing_decision_reason: null,
+    routing_decided_at: null,
+    export_handover_date: exportHandoverDate,
+    pickup_deadline: null,
+    is_sellable: true,
+    sellable_until: null,
+    routing_recommendation: null,
+    hub_advisory: null,
+    hub_advisory_message: null,
   }
 
-  recalculateBatchFinancials(newBatch, false)
-  mockState.batches.push(newBatch)
+  enrichDynamicBatchFields(newBatch)
+  newBatch.routing_recommendation = buildRoutingRecommendation(newBatch)
 
+  mockState.batches.unshift(newBatch)
   return cloneData(newBatch)
 }
 
-export async function updateBatchPrice(batchId, pricePerKg) {
+function batchHasActiveOrderAllocations(batchId) {
+  return mockState.orders.some(
+    (order) =>
+      order.delivery_status !== 'SELESAI' &&
+      order.items.some((item) =>
+        (item.allocations || []).some(
+          (al) => al.batch_id === batchId && al.qty_kg > 0
+        )
+      )
+  )
+}
+
+export async function submitRoutingDecisions(payload) {
+  const decisions = Array.isArray(payload) ? payload : payload?.decisions
+
   if (!USE_MOCK_API) {
-    return requestApi(`/api/batches/${batchId}/price`, {
-      method: 'PATCH',
-      body: JSON.stringify({ price_per_kg: pricePerKg }),
+    return requestApi('/api/batches/routing-decisions', {
+      method: 'POST',
+      body: JSON.stringify({ decisions }),
     })
   }
 
-  const batch = mockState.batches.find((item) => item.batch_id === batchId)
+  if (!Array.isArray(decisions) || decisions.length === 0) {
+    throw createApiError('Daftar keputusan alokasi tidak boleh kosong.', 422)
+  }
+
+  // Validasi semua keputusan terlebih dahulu agar bersifat atomik (BR-24)
+  const validated = decisions.map((decision) => {
+    const batch = getBatchById(decision?.batch_id)
+    if (!batch) {
+      throw createApiError(
+        `Batch ${decision?.batch_id} tidak ditemukan.`,
+        404
+      )
+    }
+
+    const route = decision?.route
+    const reason = decision?.reason ?? null
+    if (reason !== null && String(reason).length > 300) {
+      throw createApiError('Alasan keputusan maksimal 300 karakter.', 422)
+    }
+
+    // Jika keputusan ulang, pastikan syarat BR-24 terpenuhi
+    if (batch.status !== 'MENUNGGU_KEPUTUSAN_ALOKASI') {
+      if (
+        batch.current_location !== 'HUB' ||
+        batch.trip_recommendation_id !== null ||
+        isItemInActivePlan('BATCH', batch.batch_id) ||
+        batchHasActiveOrderAllocations(batch.batch_id)
+      ) {
+        throw createApiError(
+          'Batch tidak dapat dialihkan: masih ada pesanan aktif atau sudah masuk rencana.',
+          400
+        )
+      }
+    }
+
+    const rec =
+      batch.routing_recommendation || buildRoutingRecommendation(batch)
+    batch.routing_recommendation = rec
+
+    if (!rec.allowed_routes.includes(route)) {
+      throw createApiError(
+        'Rute tidak diizinkan untuk tingkat kematangan ini.',
+        400
+      )
+    }
+
+    const chosenOption = rec.options.find((opt) => opt.route === route)
+    if (chosenOption && !chosenOption.feasible) {
+      const blockerText =
+        (chosenOption.blockers || []).join('; ') || 'tidak memenuhi syarat kelayakan'
+      throw createApiError(`Rute tidak aman: ${blockerText}`, 400)
+    }
+
+    return { batch, route, reason, rec }
+  })
+
+  // Terapkan seluruh perubahan secara atomik
+  const updatedBatches = []
+  let hasDirectSell = false
+
+  validated.forEach(({ batch, route, reason, rec }) => {
+    batch.storage_route = route
+    batch.routing_decision_status =
+      route === rec.recommended_route ? 'DISETUJUI' : 'DIUBAH'
+    batch.routing_decision_reason = reason
+    batch.routing_decided_at = getSimNow()
+    batch.hub_advisory = null
+    batch.hub_advisory_message = null
+
+    if (route === 'LANGSUNG_JUAL') {
+      batch.status = 'TERSEDIA_DI_KATALOG'
+      batch.current_location = 'HUB'
+      batch.routing_note = 'Diputuskan langsung jual dari Hub Bedugul.'
+      hasDirectSell = true
+    } else if (route === 'COLD_STORAGE') {
+      batch.status = 'MENUNGGU_LOGISTIK'
+      batch.current_location = 'HUB'
+      batch.routing_note =
+        'Diputuskan menuju Cold Storage Mitra Tabanan; menunggu penjemputan.'
+    } else if (route === 'EKSPOR') {
+      batch.status = 'DIALOKASIKAN_EKSPOR'
+      batch.current_location = 'HUB'
+      batch.category = null
+      batch.remaining_shelf_life_hours = null
+      batch.available_kg = 0.0
+      batch.monitoring_phase_1_outside = null
+      batch.monitoring_phase_2_cold_storage = null
+      batch.export_handover_date =
+        batch.export_handover_date ||
+        addDaysWita(
+          batch.intake_time,
+          DOMAIN_PARAMS.export_default_handover_days
+        )
+      batch.routing_note =
+        'Diputuskan ekspor: tidak masuk katalog lokal, menunggu serah armada ekspor.'
+    }
+
+    enrichDynamicBatchFields(batch)
+    updatedBatches.push(batch)
+  })
+
+  if (hasDirectSell) {
+    runPreOrderBackfill()
+  }
+
+  // Picu penyusunan draf rencana otomatis (BR-25)
+  syncAutomaticTripDraft('ALOKASI_BATCH')
+
+  return cloneData(updatedBatches)
+}
+
+export async function updateBatchPrice(batchId, payload) {
+  const body =
+    typeof payload === 'object' && payload !== null
+      ? payload
+      : { price_per_kg: payload }
+
+  if (!USE_MOCK_API) {
+    return requestApi(`/api/batches/${encodeURIComponent(batchId)}/price`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    })
+  }
+
+  const batch = getBatchById(batchId)
   if (!batch) {
     throw createApiError(`Batch ${batchId} tidak ditemukan.`, 404)
   }
-
   if (batch.storage_route === 'EKSPOR') {
     throw createApiError('Batch ekspor tidak dijual lewat katalog.', 400)
   }
 
-  const numericPrice = Number(pricePerKg)
-  if (!Number.isFinite(numericPrice) || numericPrice <= 0) {
-    throw createApiError('Harga jual harus berupa angka lebih dari 0.', 422)
+  if (body.farmer_price_confirmed === undefined) {
+    throw createApiError(
+      'Konfirmasi perubahan harga petani (farmer_price_confirmed) wajib diisi.',
+      422
+    )
+  }
+  if (body.farmer_price_confirmed !== true) {
+    throw createApiError('Perubahan harga belum dikonfirmasi petani.', 400)
   }
 
-  // BR-01: Hard Floor Guardrail
-  if (numericPrice < batch.floor_price_per_kg) {
+  const nextPrice = Number(body.price_per_kg)
+  if (!Number.isInteger(nextPrice) || nextPrice <= 0) {
+    throw createApiError(
+      'Harga jual per kg harus berupa angka bulat positif.',
+      422
+    )
+  }
+  if (nextPrice < batch.floor_price_per_kg) {
     throw createApiError(
       `Harga jual tidak boleh di bawah harga dasar petani (${formatRupiah(
         batch.floor_price_per_kg
@@ -917,405 +2774,289 @@ export async function updateBatchPrice(batchId, pricePerKg) {
     )
   }
 
-  batch.recommended_price_per_kg = Math.round(numericPrice)
+  batch.recommended_price_per_kg = nextPrice
   batch.price_source = 'MANUAL'
-  recalculateBatchFinancials(batch, false)
+  batch.farmer_price_confirmed_at = getSimNow()
+  enrichDynamicBatchFields(batch)
 
   return cloneData(batch)
 }
 
-// ==================== 5.4 & 5.5 SIMULATOR SUHU & WAKTU ====================
-
-export async function simulateTemperature(storageTempC) {
+export async function recordOfflineSale(batchId, payload) {
   if (!USE_MOCK_API) {
-    return requestApi('/api/simulate/temperature', {
-      method: 'POST',
-      body: JSON.stringify({ storage_temp_c: storageTempC }),
-    })
-  }
-
-  const numericTemp = Number(storageTempC)
-  if (!Number.isFinite(numericTemp) || numericTemp < -5 || numericTemp > 40) {
-    throw createApiError('Suhu harus antara -5 dan 40 °C.', 422)
-  }
-
-  const roundedTemp = Number(numericTemp.toFixed(1))
-  mockState.environment.cold_storage_simulator.current_temp_c = roundedTemp
-
-  const hoursPenalty =
-    roundedTemp > 4.0 ? Math.round((roundedTemp - 4.0) * 6) : 0
-
-  mockState.batches.forEach((batch) => {
-    if (batch.storage_route === 'EKSPOR') {
-      return
-    }
-
-    if (batch.monitoring_phase_2_cold_storage) {
-      batch.monitoring_phase_2_cold_storage.storage_temp_c = roundedTemp
-
-      if (hoursPenalty > 0) {
-        batch.remaining_shelf_life_hours = Math.max(
-          0,
-          batch.remaining_shelf_life_hours - hoursPenalty
-        )
-        batch.monitoring_phase_2_cold_storage.remaining_shelf_life_hours =
-          batch.remaining_shelf_life_hours
+    return requestApi(
+      `/api/batches/${encodeURIComponent(batchId)}/offline-sale`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
       }
-    }
-
-    recalculateBatchFinancials(batch, hoursPenalty > 0)
-  })
-
-  return getBatches()
-}
-
-export async function advanceTime(hours = 12) {
-  if (!USE_MOCK_API) {
-    return requestApi('/api/simulate/advance-time', {
-      method: 'POST',
-      body: JSON.stringify({ hours }),
-    })
+    )
   }
 
-  const numericHours = Number(hours)
-  if (!Number.isFinite(numericHours) || numericHours <= 0 || numericHours > 168) {
+  const batch = getBatchById(batchId)
+  if (!batch) {
+    throw createApiError(`Batch ${batchId} tidak ditemukan.`, 404)
+  }
+  if (batch.current_location !== 'HUB') {
     throw createApiError(
-      'Jumlah jam harus lebih dari 0 dan maksimal 168 jam.',
-      422
+      'Penjualan offline hanya dapat dicatat untuk stok bebas yang berada di HUB.',
+      400
     )
   }
 
-  mockState.environment.simulated_now = addHoursWitaIso(
-    mockState.environment.simulated_now,
-    numericHours
-  )
-  mockState.environment.weather_bmkg.last_updated =
-    mockState.environment.simulated_now
+  const qtyKg = roundKg(payload?.qty_kg)
+  if (!Number.isFinite(qtyKg) || qtyKg <= 0) {
+    throw createApiError('Jumlah penjualan offline harus lebih dari 0 kg.', 422)
+  }
+  if (qtyKg > batch.available_kg) {
+    throw createApiError('Jumlah melebihi stok bebas.', 400)
+  }
 
-  const storageTemp =
-    mockState.environment.cold_storage_simulator.current_temp_c
-  const storageDecayFactor = storageTemp > 4.0 ? 1.5 : 1.0
+  batch.available_kg = roundKg(batch.available_kg - qtyKg)
+  batch.total_offline_sold_kg = roundKg(batch.total_offline_sold_kg + qtyKg)
 
-  mockState.batches.forEach((batch) => {
-    if (
-      batch.storage_route === 'EKSPOR' ||
-      batch.status === 'HABIS_TERJUAL' ||
-      batch.status === 'DISERAHKAN_KE_ARMADA_EKSPOR'
-    ) {
-      return
-    }
+  if (batch.available_kg === 0 && !batchHasActiveOrderAllocations(batch.batch_id)) {
+    batch.status = 'HABIS_TERJUAL'
+  }
 
-    if (batch.current_location === 'COLD_STORAGE') {
-      const lostHours = Math.round(numericHours * storageDecayFactor)
-      batch.remaining_shelf_life_hours = Math.max(
-        0,
-        batch.remaining_shelf_life_hours - lostHours
-      )
-      if (batch.monitoring_phase_2_cold_storage) {
-        batch.monitoring_phase_2_cold_storage.hours_in_storage += numericHours
-        batch.monitoring_phase_2_cold_storage.remaining_shelf_life_hours =
-          batch.remaining_shelf_life_hours
-      }
-    } else {
-      const lostHours = Math.round(numericHours * 1.4)
-      batch.remaining_shelf_life_hours = Math.max(
-        0,
-        batch.remaining_shelf_life_hours - lostHours
-      )
-      if (batch.monitoring_phase_1_outside) {
-        batch.monitoring_phase_1_outside.hours_outside = Number(
-          (batch.monitoring_phase_1_outside.hours_outside + numericHours).toFixed(
-            1
-          )
-        )
-      }
-    }
-
-    recalculateBatchFinancials(batch, true)
-  })
-
-  // Selesaikan otomatis stop perjalanan BERJALAN yang simulated_now >= eta (Bagian 6)
-  evaluateRunningTrips()
-
-  return getBatches()
+  enrichDynamicBatchFields(batch)
+  return cloneData(batch)
 }
 
-export const simulateAdvanceTime = advanceTime
-
-// ==================== 5.7 VEHICLES & 5.8 DELIVERY LOCATIONS ====================
-
-export async function getVehicles() {
+export async function reweighBatch(batchId, payload) {
   if (!USE_MOCK_API) {
-    return requestApi('/api/vehicles')
-  }
-
-  return cloneData(mockState.vehicles)
-}
-
-export async function getDeliveryLocations(locationType) {
-  if (!USE_MOCK_API) {
-    const query = buildQueryString({ location_type: locationType })
-    return requestApi(`/api/delivery-locations${query}`)
-  }
-
-  const locations = locationType
-    ? mockState.deliveryLocations.filter(
-        (loc) => loc.location_type === locationType
-      )
-    : mockState.deliveryLocations
-
-  return cloneData(locations)
-}
-
-// ==================== 5.14 E-KATALOG (BR-10) ====================
-
-export async function getCatalog() {
-  if (!USE_MOCK_API) {
-    const products = await requestApi('/api/catalog')
-    return stripForbiddenCatalogFields(products)
-  }
-
-  evaluateRunningTrips()
-  return buildCatalogFromBatches()
-}
-
-export const getCatalogProducts = getCatalog
-
-// ==================== 5.15 - 5.17 ORDERS ====================
-
-export async function getOrders(filters = {}) {
-  if (!USE_MOCK_API) {
-    const query = buildQueryString(filters)
-    return requestApi(`/api/orders${query}`)
-  }
-
-  evaluateRunningTrips()
-
-  let result = [...mockState.orders]
-  if (filters.buyer_name) {
-    const keyword = String(filters.buyer_name).toLowerCase()
-    result = result.filter((o) =>
-      o.buyer_name.toLowerCase().includes(keyword)
-    )
-  }
-  if (filters.delivery_status) {
-    result = result.filter(
-      (o) => o.delivery_status === filters.delivery_status
-    )
-  }
-
-  return cloneData(result)
-}
-
-export async function createOrder(payload) {
-  if (!USE_MOCK_API) {
-    return requestApi('/api/orders', {
+    return requestApi(`/api/batches/${encodeURIComponent(batchId)}/reweigh`, {
       method: 'POST',
       body: JSON.stringify(payload),
     })
   }
 
-  const buyerName = String(payload?.buyer_name || '').trim()
-  const buyerType = payload?.buyer_type || 'LAINNYA'
-  const deliveryDate = payload?.delivery_date
-
-  if (!buyerName) {
-    throw createApiError('Nama pembeli tidak boleh kosong.', 422)
-  }
-  if (!Array.isArray(payload?.items) || payload.items.length === 0) {
-    throw createApiError('Daftar item pesanan tidak boleh kosong.', 422)
+  const batch = getBatchById(batchId)
+  if (!batch) {
+    throw createApiError(`Batch ${batchId} tidak ditemukan.`, 404)
   }
 
-  const location = getLocationById(payload?.delivery_location_id)
-  if (!location || location.location_type !== 'PEMBELI') {
+  const recordedLocation = payload?.recorded_location
+  const reason = payload?.reason
+  const expectedKg = roundKg(payload?.expected_kg)
+  const actualKg = roundKg(payload?.actual_kg)
+  const orderId = payload?.order_id || null
+  const tripStopId =
+    payload?.trip_stop_id !== undefined && payload?.trip_stop_id !== null
+      ? Number(payload.trip_stop_id)
+      : null
+  const tripStopCargoId =
+    payload?.trip_stop_cargo_id !== undefined &&
+    payload?.trip_stop_cargo_id !== null
+      ? Number(payload.trip_stop_cargo_id)
+      : null
+  const notes = payload?.notes || null
+
+  if (!['HUB', 'COLD_STORAGE'].includes(recordedLocation)) {
     throw createApiError(
-      'Lokasi pengiriman pembeli tidak ditemukan atau tidak valid.',
-      404
+      'Lokasi penimbangan harus HUB atau COLD_STORAGE.',
+      422
     )
   }
-
-  const todayWita = getWitaDateOnly(mockState.environment.simulated_now)
-  if (!deliveryDate || deliveryDate < todayWita) {
+  if (
+    !['PENYUSUTAN_ALAMI', 'RUSAK_SORTIR', 'KOREKSI_TIMBANG'].includes(reason)
+  ) {
+    throw createApiError('Alasan penyusutan tidak valid.', 422)
+  }
+  if (!Number.isFinite(actualKg) || actualKg < 0) {
+    throw createApiError('Berat aktual tidak boleh negatif.', 422)
+  }
+  if (!Number.isFinite(expectedKg) || expectedKg <= 0) {
+    throw createApiError('Berat tercatat harus lebih dari 0 kg.', 422)
+  }
+  if (actualKg > expectedKg) {
     throw createApiError(
-      'Tanggal pengiriman tidak boleh sebelum tanggal hari ini.',
+      'Berat aktual tidak boleh melebihi berat tercatat.',
       400
     )
   }
+  if (actualKg === expectedKg) {
+    throw createApiError('Tidak ada selisih berat untuk dicatat.', 400)
+  }
 
-  const currentCatalog = buildCatalogFromBatches()
-  const pendingDeductions = []
-  const orderItems = []
-  let totalAmount = 0
+  const shrinkageKg = roundKg(expectedKg - actualKg)
 
-  for (const requested of payload.items) {
-    const qtyKg = Number(requested?.qty_kg)
-    if (!Number.isFinite(qtyKg) || qtyKg <= 0) {
-      throw createApiError('Jumlah pesanan (qty_kg) harus lebih dari 0.', 422)
+  // Validasi trip_stop_id & trip_stop_cargo_id bila diberikan
+  let matchedCargo = null
+  if (tripStopId !== null) {
+    let foundStop = null
+    mockState.aiRecommendations.forEach((rec) => {
+      const s = (rec.stops || []).find((st) => st.stop_id === tripStopId)
+      if (s) {
+        foundStop = s
+      }
+    })
+    if (!foundStop) {
+      throw createApiError(`Stop perjalanan ${tripStopId} tidak ditemukan.`, 404)
     }
-
-    const catalogItem = currentCatalog.find(
-      (item) => item.product_id === requested.product_id
-    )
-    if (!catalogItem) {
+    if (tripStopCargoId !== null) {
+      matchedCargo = [
+        ...(foundStop.loads || []),
+        ...(foundStop.unloads || []),
+      ].find((c) => c.cargo_id === tripStopCargoId)
+      if (!matchedCargo) {
+        throw createApiError(
+          `Muatan ${tripStopCargoId} tidak ditemukan pada stop ${tripStopId}.`,
+          404
+        )
+      }
+      if (
+        matchedCargo.batch_id !== batchId ||
+        (orderId && matchedCargo.order_id !== orderId)
+      ) {
+        throw createApiError(
+          'trip_stop_cargo_id tidak cocok dengan batch atau pesanan terkait.',
+          400
+        )
+      }
+    }
+  } else if (tripStopCargoId !== null) {
+    mockState.aiRecommendations.forEach((rec) => {
+      ;(rec.stops || []).forEach((st) => {
+        const c = [...(st.loads || []), ...(st.unloads || [])].find(
+          (item) => item.cargo_id === tripStopCargoId
+        )
+        if (c) {
+          matchedCargo = c
+        }
+      })
+    })
+    if (!matchedCargo) {
+      throw createApiError(`Muatan ${tripStopCargoId} tidak ditemukan.`, 404)
+    }
+    if (
+      matchedCargo.batch_id !== batchId ||
+      (orderId && matchedCargo.order_id !== orderId)
+    ) {
       throw createApiError(
-        `Produk katalog ${requested.product_id} tidak ditemukan.`,
-        404
+        'trip_stop_cargo_id tidak cocok dengan batch atau pesanan terkait.',
+        400
       )
     }
+  }
 
-    const candidateBatches = mockState.batches
-      .filter(
-        (batch) =>
-          batch.status === 'TERSEDIA_DI_KATALOG' &&
-          batch.storage_route !== 'EKSPOR' &&
-          batch.available_kg > 0 &&
-          batch.category === catalogItem.tier &&
-          batch.grade === catalogItem.grade
-      )
-      .sort(
-        (a, b) => a.remaining_shelf_life_hours - b.remaining_shelf_life_hours
-      )
+  let updatedOrder = null
+  let shortageKg
+  const warnings = []
 
-    const availableTotal = candidateBatches.reduce(
-      (sum, batch) => sum + batch.available_kg,
-      0
-    )
-
-    if (availableTotal < qtyKg) {
+  if (orderId) {
+    const order = getOrderById(orderId)
+    if (!order) {
+      throw createApiError(`Pesanan ${orderId} tidak ditemukan.`, 404)
+    }
+    if (order.delivery_status === 'SELESAI') {
       throw createApiError(
-        `Stok ${catalogItem.title} tidak cukup (tersedia ${availableTotal} kg).`,
+        'Pesanan sudah SELESAI dan tidak dapat ditimbang ulang.',
         400
       )
     }
 
-    let remaining = qtyKg
-    const allocations = []
-    let itemSubtotal = 0
-
-    for (const batch of candidateBatches) {
-      if (remaining <= 0) {
-        break
+    let matchedItem = null
+    let matchedAlloc = null
+    order.items.forEach((item) => {
+      const al = (item.allocations || []).find((a) => a.batch_id === batchId)
+      if (al && !matchedAlloc) {
+        matchedItem = item
+        matchedAlloc = al
       }
-      const takeKg = Math.min(batch.available_kg, remaining)
-      pendingDeductions.push({ batch, takeKg })
-      allocations.push({ batch_id: batch.batch_id, qty_kg: takeKg })
-      itemSubtotal += takeKg * batch.recommended_price_per_kg
-      remaining -= takeKg
+    })
+
+    if (!matchedAlloc || Math.abs(matchedAlloc.qty_kg - expectedKg) > 1e-6) {
+      throw createApiError(
+        'Berat tercatat (expected_kg) tidak sama dengan alokasi pesanan saat ini.',
+        400
+      )
     }
 
-    const effectivePrice = Math.round(itemSubtotal / qtyKg)
-    orderItems.push({
-      product_id: catalogItem.product_id,
-      title: catalogItem.title,
-      qty_kg: qtyKg,
-      price_per_kg: effectivePrice,
-      subtotal: Math.round(itemSubtotal),
-      allocations,
-    })
-    totalAmount += Math.round(itemSubtotal)
+    // BR-19 (c), (d), (e), (f): kurangi alokasi, JANGAN sentuh available_kg, tanpa top-up FEFO
+    matchedAlloc.qty_kg = roundKg(matchedAlloc.qty_kg - shrinkageKg)
+    batch.total_shrinkage_kg = roundKg(batch.total_shrinkage_kg + shrinkageKg)
+
+    const totalActualItemKg = roundKg(
+      matchedItem.allocations.reduce((sum, a) => sum + a.qty_kg, 0)
+    )
+    matchedItem.actual_qty_kg = totalActualItemKg
+    recomputeOrderTotals(order)
+
+    shortageKg = roundKg(matchedItem.qty_kg - totalActualItemKg)
+    warnings.push(
+      `Pesanan ${order.order_id} menerima ${totalActualItemKg} kg dari ${matchedItem.qty_kg} kg dipesan (susut ${shrinkageKg} kg). Tagihan disesuaikan.`
+    )
+    updatedOrder = serializeOrder(order)
+  } else {
+    // BR-19 (b): stok bebas
+    if (expectedKg > batch.available_kg) {
+      throw createApiError(
+        'Berat tercatat melebihi stok bebas (available_kg) batch.',
+        400
+      )
+    }
+    batch.available_kg = roundKg(batch.available_kg - shrinkageKg)
+    batch.total_shrinkage_kg = roundKg(batch.total_shrinkage_kg + shrinkageKg)
+    shortageKg = 0.0
   }
 
-  pendingDeductions.forEach(({ batch, takeKg }) => {
-    batch.available_kg = Math.max(0, batch.available_kg - takeKg)
-  })
-
-  const createdAt = mockState.environment.simulated_now
-  const compactDate = todayWita.replaceAll('-', '')
-  const nextSeq = String(mockState.orders.length + 1).padStart(2, '0')
-
-  const newOrder = {
-    order_id: `ORD-${compactDate}-${nextSeq}`,
-    buyer_name: buyerName,
-    buyer_type: buyerType,
-    delivery_location_id: location.location_id,
-    delivery_location_name: location.name,
-    delivery_date: deliveryDate,
-    created_at: createdAt,
-    items: orderItems,
-    total_amount: totalAmount,
-    delivery_status: 'PESANAN_MASUK',
-    delivery_leg: null,
-    trip_recommendation_id: null,
-    tracking_steps: [
-      {
-        step: 'PESANAN_MASUK',
-        label: 'Pesanan Masuk',
-        done: true,
-        time: getWitaClockHHMM(createdAt),
-      },
-      {
-        step: 'DISIAPKAN_DI_HUB',
-        label: 'Disiapkan di Hub',
-        done: false,
-        time: null,
-      },
-      {
-        step: 'DIANGKUT_TRUK',
-        label: 'Diangkut Truk',
-        done: false,
-        time: null,
-      },
-      {
-        step: 'TIBA_DI_PEMBELI',
-        label: 'Tiba di Pembeli',
-        done: false,
-        time: null,
-      },
-    ],
-    farmer_receipt_preview_optional: null,
+  if (matchedCargo) {
+    matchedCargo.actual_qty_kg = actualKg
   }
 
-  mockState.orders.push(newOrder)
-  return cloneData(newOrder)
+  const log = {
+    log_id: mockState.nextLogId,
+    batch_id: batchId,
+    order_id: orderId,
+    trip_stop_id: tripStopId,
+    trip_stop_cargo_id: tripStopCargoId,
+    recorded_location: recordedLocation,
+    expected_kg: expectedKg,
+    actual_kg: actualKg,
+    shrinkage_kg: shrinkageKg,
+    reason,
+    notes,
+    recorded_at: getSimNow(),
+  }
+  mockState.nextLogId += 1
+  mockState.weightLogs.unshift(log)
+
+  enrichDynamicBatchFields(batch)
+
+  return {
+    log: cloneData(log),
+    batch: cloneData(batch),
+    order: updatedOrder,
+    shortage_kg: shortageKg,
+    warnings,
+  }
 }
 
-export async function updateOrderStatus(orderId, deliveryStatus) {
+export async function getBatchWeightLogs(batchId) {
   if (!USE_MOCK_API) {
-    return requestApi(`/api/orders/${orderId}/status`, {
-      method: 'PATCH',
-      body: JSON.stringify({ delivery_status: deliveryStatus }),
-    })
+    return requestApi(`/api/batches/${encodeURIComponent(batchId)}/weight-logs`)
   }
 
-  const order = mockState.orders.find((o) => o.order_id === orderId)
-  if (!order) {
-    throw createApiError(`Pesanan ${orderId} tidak ditemukan.`, 404)
+  const batch = getBatchById(batchId)
+  if (!batch) {
+    throw createApiError(`Batch ${batchId} tidak ditemukan.`, 404)
   }
 
-  // BR-15 & Bagian 5.17: Hanya 1 transisi manual (PESANAN_MASUK -> DISIAPKAN_DI_HUB)
-  if (
-    deliveryStatus === 'DIANGKUT_TRUK' ||
-    deliveryStatus === 'TIBA_DI_PEMBELI'
-  ) {
-    throw createApiError(
-      'Status pengiriman diatur otomatis oleh perjalanan truk.',
-      400
+  const logs = mockState.weightLogs
+    .filter((log) => log.batch_id === batchId)
+    .sort(
+      (a, b) =>
+        new Date(b.recorded_at).getTime() - new Date(a.recorded_at).getTime()
     )
-  }
-
-  if (
-    order.delivery_status !== 'PESANAN_MASUK' ||
-    deliveryStatus !== 'DISIAPKAN_DI_HUB'
-  ) {
-    throw createApiError(
-      'Status pesanan tidak boleh melompat atau mundur.',
-      400
-    )
-  }
-
-  order.delivery_status = 'DISIAPKAN_DI_HUB'
-  setOrderTrackingStep(
-    order,
-    'DISIAPKAN_DI_HUB',
-    mockState.environment.simulated_now
-  )
-
-  return cloneData(order)
+  return cloneData(logs)
 }
 
-// ==================== 5.9 - 5.13 AI RECOMMENDATIONS & TRIPS ====================
+// ==================== 6.3 RENCANA PERJALANAN & OPERASIONAL ====================
 
-export async function getAiRecommendations(status) {
+export async function getAiRecommendations(filters = {}) {
+  const status = typeof filters === 'string' ? filters : filters?.status
+
   if (!USE_MOCK_API) {
     const query = buildQueryString({ status })
     return requestApi(`/api/ai/recommendations${query}`)
@@ -1323,11 +3064,11 @@ export async function getAiRecommendations(status) {
 
   evaluateRunningTrips()
 
-  const list = status
-    ? mockState.aiRecommendations.filter((rec) => rec.status === status)
-    : mockState.aiRecommendations
-
-  return cloneData(list)
+  let result = [...mockState.aiRecommendations]
+  if (status) {
+    result = result.filter((r) => r.status === status)
+  }
+  return cloneData(result)
 }
 
 export async function generateRecommendation(payload = {}) {
@@ -1339,403 +3080,179 @@ export async function generateRecommendation(payload = {}) {
   }
 
   evaluateRunningTrips()
+  mockState.batches.forEach(enrichDynamicBatchFields)
 
-  const activeStatuses = [
-    'MENUNGGU_PERSETUJUAN',
-    'DIREVISI_AI',
-    'DISETUJUI',
-    'BERJALAN',
-  ]
-  const activePlans = mockState.aiRecommendations.filter((r) =>
-    activeStatuses.includes(r.status)
+  const instruction =
+    payload?.instruction !== undefined && payload?.instruction !== null
+      ? String(payload.instruction).trim()
+      : null
+  if (instruction && instruction.length > 300) {
+    throw createApiError('Instruksi maksimal 300 karakter.', 422)
+  }
+
+  const replaceId = payload?.replace_recommendation_id || null
+  let replacedRec = null
+  if (replaceId) {
+    replacedRec = mockState.aiRecommendations.find(
+      (r) => r.recommendation_id === replaceId
+    )
+    if (!replacedRec) {
+      throw createApiError(`Rencana ${replaceId} tidak ditemukan.`, 404)
+    }
+    if (
+      !['MENUNGGU_PERSETUJUAN', 'DIREVISI_AI'].includes(replacedRec.status)
+    ) {
+      throw createApiError(
+        'Hanya draf berstatus MENUNGGU_PERSETUJUAN atau DIREVISI_AI yang dapat disusun ulang.',
+        400
+      )
+    }
+  }
+
+  // Periksa conflict dengan rencana aktif lain (kecuali yang sedang diganti)
+  const activeOtherPlans = mockState.aiRecommendations.filter(
+    (r) =>
+      r.recommendation_id !== replaceId &&
+      ['MENUNGGU_PERSETUJUAN', 'DIREVISI_AI', 'DISETUJUI', 'BERJALAN'].includes(
+        r.status
+      )
   )
 
-  const findActivePlanForBatch = (batchId) =>
-    activePlans.find((r) => (r.batch_ids || []).includes(batchId))
-  const findActivePlanForOrder = (orderId) =>
-    activePlans.find((r) => (r.order_ids || []).includes(orderId))
+  const findBlockingPlan = (type, id) =>
+    activeOtherPlans.find((r) =>
+      type === 'ORDER'
+        ? (r.order_ids || []).includes(id)
+        : (r.batch_ids || []).includes(id)
+    )
 
-  const unassignedPendingOrders = mockState.orders.filter(
-    (o) =>
-      ['PESANAN_MASUK', 'DISIAPKAN_DI_HUB'].includes(o.delivery_status) &&
-      !o.trip_recommendation_id &&
-      !findActivePlanForOrder(o.order_id)
-  )
-
-  const tripDate =
-    payload.trip_date ||
-    unassignedPendingOrders
+  let tripDate = payload?.trip_date || null
+  if (!tripDate) {
+    const upcomingOrderDates = mockState.orders
+      .filter(
+        (o) =>
+          ['SEDANG_DISIAPKAN', 'SIAP_DIKIRIM'].includes(o.delivery_status) &&
+          o.delivery_date &&
+          !findBlockingPlan('ORDER', o.order_id)
+      )
       .map((o) => o.delivery_date)
-      .sort()[0] ||
-    getWitaDateOnly(mockState.environment.simulated_now)
+      .sort()
+    tripDate =
+      replacedRec?.trip_date ||
+      upcomingOrderDates[0] ||
+      getWitaDateOnly(getSimNow())
+  }
 
-  let selectedBatches = []
-  if (Array.isArray(payload.batch_ids) && payload.batch_ids.length > 0) {
-    for (const batchId of payload.batch_ids) {
-      const existingPlan = findActivePlanForBatch(batchId)
-      if (existingPlan) {
+  const requestedBatchIds = Array.isArray(payload?.batch_ids)
+    ? payload.batch_ids
+    : []
+  const requestedOrderIds = Array.isArray(payload?.order_ids)
+    ? payload.order_ids
+    : []
+
+  let candidateBatches = []
+  let candidateOrders = []
+
+  if (requestedBatchIds.length > 0 || requestedOrderIds.length > 0) {
+    requestedBatchIds.forEach((bId) => {
+      const blocking = findBlockingPlan('BATCH', bId)
+      if (blocking) {
         throw createApiError(
-          `${batchId} sudah termasuk dalam rencana ${existingPlan.recommendation_id}.`,
+          `${bId} sudah termasuk dalam rencana ${blocking.recommendation_id}.`,
           400
         )
       }
-      const batch = mockState.batches.find((b) => b.batch_id === batchId)
-      if (batch) {
-        selectedBatches.push(batch)
+      const batch = getBatchById(bId)
+      if (!batch) {
+        throw createApiError(`Batch ${bId} tidak ditemukan.`, 404)
       }
-    }
+      candidateBatches.push(batch)
+    })
+
+    requestedOrderIds.forEach((oId) => {
+      const blocking = findBlockingPlan('ORDER', oId)
+      if (blocking) {
+        throw createApiError(
+          `${oId} sudah termasuk dalam rencana ${blocking.recommendation_id}.`,
+          400
+        )
+      }
+      const order = getOrderById(oId)
+      if (!order) {
+        throw createApiError(`Pesanan ${oId} tidak ditemukan.`, 404)
+      }
+      candidateOrders.push(order)
+    })
   } else {
-    selectedBatches = mockState.batches.filter(
+    candidateBatches = mockState.batches.filter(
       (b) =>
         ['MENUNGGU_LOGISTIK', 'DIALOKASIKAN_EKSPOR'].includes(b.status) &&
-        !b.trip_recommendation_id &&
-        !findActivePlanForBatch(b.batch_id)
+        !findBlockingPlan('BATCH', b.batch_id)
+    )
+    candidateOrders = mockState.orders.filter(
+      (o) =>
+        ['SEDANG_DISIAPKAN', 'SIAP_DIKIRIM'].includes(o.delivery_status) &&
+        o.delivery_date === tripDate &&
+        !findBlockingPlan('ORDER', o.order_id)
     )
   }
 
-  let selectedOrders = []
-  if (Array.isArray(payload.order_ids) && payload.order_ids.length > 0) {
-    for (const orderId of payload.order_ids) {
-      const existingPlan = findActivePlanForOrder(orderId)
-      if (existingPlan) {
-        throw createApiError(
-          `${orderId} sudah termasuk dalam rencana ${existingPlan.recommendation_id}.`,
-          400
-        )
-      }
-      const order = mockState.orders.find((o) => o.order_id === orderId)
-      if (order) {
-        selectedOrders.push(order)
-      }
-    }
-  } else {
-    selectedOrders = unassignedPendingOrders.filter(
-      (o) => o.delivery_date === tripDate
-    )
-  }
+  const created = buildDeterministicTripPlan({
+    tripDate,
+    candidateBatches,
+    candidateOrders,
+    preferredVehicleId: payload?.vehicle_id || null,
+    instruction,
+    createdBy: 'PENGELOLA',
+    trigger: 'MANUAL',
+  })
 
-  if (selectedBatches.length === 0 && selectedOrders.length === 0) {
+  if (!created) {
     throw createApiError(
       'Tidak ada muatan yang perlu diangkut untuk tanggal tersebut.',
       400
     )
   }
 
-  // Susun muatan OUTBOUND & RETURN (BR-11, BR-13)
-  const hubLoads = []
-  const outboundStops = []
-  const returnCsLoads = []
-  const returnStops = []
-  const involvedBatchIds = new Set()
-  const involvedOrderIds = []
-  const warnings = []
-  const unassignedItems = []
-
-  // Batch dari HUB ke COLD_STORAGE atau ARMADA_EKSPOR
-  const csUnloads = []
-  const exportUnloads = []
-
-  selectedBatches.forEach((batch) => {
-    if (batch.storage_route === 'COLD_STORAGE' && batch.current_location === 'HUB') {
-      const cargo = {
-        cargo_type: 'KE_COLD_STORAGE',
-        batch_id: batch.batch_id,
-        order_id: null,
-        qty_kg: batch.weight_kg,
-      }
-      hubLoads.push(cargo)
-      csUnloads.push(cargo)
-      involvedBatchIds.add(batch.batch_id)
-    } else if (
-      batch.storage_route === 'EKSPOR' &&
-      batch.current_location === 'HUB'
-    ) {
-      const cargo = {
-        cargo_type: 'KE_ARMADA_EKSPOR',
-        batch_id: batch.batch_id,
-        order_id: null,
-        qty_kg: batch.weight_kg,
-      }
-      hubLoads.push(cargo)
-      exportUnloads.push(cargo)
-      involvedBatchIds.add(batch.batch_id)
-    }
-  })
-
-  if (csUnloads.length > 0) {
-    outboundStops.push({
-      stop_no: 0,
-      leg: 'OUTBOUND',
-      stop_type: 'COLD_STORAGE',
-      location_id: 'LOC-CS-01',
-      location_name: 'Cold Storage Mitra Tabanan',
-      eta: '',
-      status: 'MENUNGGU',
-      loads: [],
-      unloads: csUnloads,
+  // Jika mengganti draf lama, tandai draf lama DITOLAK dan lepas tautan sementara
+  if (replacedRec) {
+    replacedRec.status = 'DITOLAK'
+    replacedRec.discussion_history.push({
+      role: 'HUB',
+      message: 'Disusun ulang oleh pengelola.',
+      timestamp: getSimNow(),
     })
-  }
-
-  selectedOrders.forEach((order) => {
-    const orderAllocations = order.items.flatMap((it) => it.allocations || [])
-    const hasColdStorageSource = orderAllocations.some((al) => {
-      const b = mockState.batches.find((item) => item.batch_id === al.batch_id)
-      return b?.current_location === 'COLD_STORAGE'
-    })
-    const hasHubSource = orderAllocations.some((al) => {
-      const b = mockState.batches.find((item) => item.batch_id === al.batch_id)
-      return b?.current_location === 'HUB'
-    })
-
-    if (hasColdStorageSource && hasHubSource) {
-      warnings.push(
-        `Pesanan ${order.order_id} memiliki alokasi campuran Hub & Cold Storage sehingga dikirim pada leg RETURN (BR-11).`
-      )
-    }
-
-    const buyerUnloads = []
-    orderAllocations.forEach((al) => {
-      const b = mockState.batches.find((item) => item.batch_id === al.batch_id)
-      involvedBatchIds.add(al.batch_id)
-
-      if (b?.current_location === 'COLD_STORAGE') {
-        const cargo = {
-          cargo_type: 'DARI_COLD_STORAGE_KE_PEMBELI',
-          batch_id: al.batch_id,
-          order_id: order.order_id,
-          qty_kg: al.qty_kg,
-        }
-        returnCsLoads.push(cargo)
-        buyerUnloads.push(cargo)
-      } else {
-        const cargo = {
-          cargo_type: 'KE_PEMBELI',
-          batch_id: al.batch_id,
-          order_id: order.order_id,
-          qty_kg: al.qty_kg,
-        }
-        hubLoads.push(cargo)
-        buyerUnloads.push(cargo)
+    mockState.orders.forEach((o) => {
+      if (o.trip_recommendation_id === replacedRec.recommendation_id) {
+        o.trip_recommendation_id = null
+        o.delivery_leg = null
       }
     })
-
-    const buyerStop = {
-      stop_no: 0,
-      leg: hasColdStorageSource ? 'RETURN' : 'OUTBOUND',
-      stop_type: 'PEMBELI',
-      location_id: order.delivery_location_id,
-      location_name: order.delivery_location_name,
-      eta: '',
-      status: 'MENUNGGU',
-      loads: [],
-      unloads: buyerUnloads,
-    }
-
-    if (hasColdStorageSource) {
-      returnStops.push(buyerStop)
-    } else {
-      outboundStops.push(buyerStop)
-    }
-
-    involvedOrderIds.push(order.order_id)
-  })
-
-  if (exportUnloads.length > 0) {
-    outboundStops.push({
-      stop_no: 0,
-      leg: 'OUTBOUND',
-      stop_type: 'ARMADA_EKSPOR',
-      location_id: 'LOC-EXP-01',
-      location_name: 'Titik Serah Armada Ekspor',
-      eta: '',
-      status: 'MENUNGGU',
-      loads: [],
-      unloads: exportUnloads,
+    mockState.batches.forEach((b) => {
+      if (b.trip_recommendation_id === replacedRec.recommendation_id) {
+        b.trip_recommendation_id = null
+      }
     })
   }
 
-  const orderedOutbound = reorderLegByNearestDistance(
-    outboundStops,
-    'LOC-HUB-01'
-  )
-  const lastOutboundLoc =
-    orderedOutbound[orderedOutbound.length - 1]?.location_id || 'LOC-HUB-01'
-
-  const finalReturnStops = []
-  if (returnCsLoads.length > 0) {
-    finalReturnStops.push({
-      stop_no: 0,
-      leg: 'RETURN',
-      stop_type: 'COLD_STORAGE',
-      location_id: 'LOC-CS-01',
-      location_name: 'Cold Storage Mitra Tabanan',
-      eta: '',
-      status: 'MENUNGGU',
-      loads: returnCsLoads,
-      unloads: [],
-    })
-  }
-  const orderedReturnBuyers = reorderLegByNearestDistance(
-    returnStops,
-    returnCsLoads.length > 0 ? 'LOC-CS-01' : lastOutboundLoc
-  )
-  finalReturnStops.push(...orderedReturnBuyers)
-
-  const rawStops = [
-    {
-      stop_no: 1,
-      leg: 'OUTBOUND',
-      stop_type: 'HUB',
-      location_id: 'LOC-HUB-01',
-      location_name: 'Hub Stroberi Bedugul',
-      eta: '',
-      status: 'MENUNGGU',
-      loads: hubLoads,
-      unloads: [],
-    },
-    ...orderedOutbound,
-    ...finalReturnStops,
-    {
-      stop_no: 0,
-      leg: 'RETURN',
-      stop_type: 'HUB',
-      location_id: 'LOC-HUB-01',
-      location_name: 'Hub Stroberi Bedugul',
-      eta: '',
-      status: 'MENUNGGU',
-      loads: [],
-      unloads: [],
-    },
-  ]
-
-  const outboundLoadKg = hubLoads.reduce((sum, item) => sum + item.qty_kg, 0)
-  const returnLoadKg = returnCsLoads.reduce((sum, item) => sum + item.qty_kg, 0)
-  const requiredCapacity = Math.max(outboundLoadKg, returnLoadKg, 1)
-
-  let chosenVehicle
-  if (payload.vehicle_id) {
-    chosenVehicle = mockState.vehicles.find(
-      (v) => v.vehicle_id === payload.vehicle_id
-    )
-    if (!chosenVehicle) {
-      throw createApiError(`Armada ${payload.vehicle_id} tidak ditemukan.`, 404)
-    }
-  } else {
-    const sortedVehicles = [...mockState.vehicles]
-      .filter((v) => v.is_available)
-      .sort((a, b) => a.base_fee - b.base_fee)
-    chosenVehicle =
-      sortedVehicles.find((v) => v.capacity_kg >= requiredCapacity) ||
-      sortedVehicles[sortedVehicles.length - 1] ||
-      mockState.vehicles[0]
-  }
-
-  if (requiredCapacity > chosenVehicle.capacity_kg) {
-    warnings.push(
-      `Muatan puncak (${requiredCapacity} kg) mendekati/melebihi kapasitas ${chosenVehicle.vehicle_id} (${chosenVehicle.capacity_kg} kg).`
-    )
-  }
-
-  const departureTime = `${tripDate}T07:00:00+08:00`
-  const computed = computeTripMetricsAndEtas(
-    rawStops,
-    chosenVehicle,
-    departureTime
-  )
-
-  const nextIdNum = 101 + mockState.aiRecommendations.length
-  const newRecommendation = {
-    recommendation_id: `REC-AI-${nextIdNum}`,
-    status: 'MENUNGGU_PERSETUJUAN',
-    trip_date: tripDate,
-    batch_ids: Array.from(involvedBatchIds),
-    order_ids: involvedOrderIds,
-    vehicle: {
-      vehicle_id: chosenVehicle.vehicle_id,
-      vendor_name: chosenVehicle.vendor_name,
-      vehicle_type: chosenVehicle.vehicle_type,
-      plate_number: chosenVehicle.plate_number,
-      capacity_kg: chosenVehicle.capacity_kg,
-      has_thermal_box: chosenVehicle.has_thermal_box,
-      base_fee: chosenVehicle.base_fee,
-      per_km_fee: chosenVehicle.per_km_fee,
-    },
-    departure_time: departureTime,
-    estimated_return_time: computed.estimated_return_time,
-    dispatched_at: null,
-    completed_at: null,
-    stops: computed.stops,
-    metrics: computed.metrics,
-    ai_explanation: `Rencana perjalanan dua arah menggunakan ${chosenVehicle.vehicle_type} (${chosenVehicle.plate_number}) untuk ${involvedBatchIds.size} batch dan ${involvedOrderIds.length} pesanan dengan total jarak ${computed.metrics.total_distance_km} km dan estimasi biaya ${formatRupiah(computed.metrics.total_cost)}.`,
-    warnings,
-    unassigned_items: unassignedItems,
-    is_fallback_mode: false,
-    tool_calls: [
-      {
-        step: 1,
-        tool_name: 'get_pending_cargo',
-        summary: `${involvedBatchIds.size} batch dan ${involvedOrderIds.length} pesanan untuk ${tripDate}.`,
-        status: 'OK',
-        duration_ms: 28,
-      },
-      {
-        step: 2,
-        tool_name: 'list_vehicles',
-        summary: `Memilih ${chosenVehicle.vehicle_id} (kapasitas ${chosenVehicle.capacity_kg} kg).`,
-        status: 'OK',
-        duration_ms: 14,
-      },
-      {
-        step: 3,
-        tool_name: 'plan_route',
-        summary: `Rute dua arah ${computed.stops.length} titik, jarak ${computed.metrics.total_distance_km} km.`,
-        status: 'OK',
-        duration_ms: 74,
-      },
-      {
-        step: 4,
-        tool_name: 'check_constraints',
-        summary:
-          warnings.length === 0
-            ? 'Kapasitas dan alokasi FEFO memenuhi syarat.'
-            : `${warnings.length} catatan peringatan terdeteksi.`,
-        status: 'OK',
-        duration_ms: 19,
-      },
-      {
-        step: 5,
-        tool_name: 'compute_cost',
-        summary: `Total ${formatRupiah(computed.metrics.total_cost)}, ${formatRupiah(computed.metrics.cost_per_kg)}/kg.`,
-        status: 'OK',
-        duration_ms: 11,
-      },
-    ],
-    quick_reject_reasons: [...QUICK_REJECT_REASONS],
-    discussion_history: [],
-  }
-
-  mockState.aiRecommendations.unshift(newRecommendation)
-  return cloneData(newRecommendation)
+  mockState.aiRecommendations.unshift(created)
+  return cloneData(created)
 }
 
 export async function approveRecommendation(recommendationId) {
   if (!USE_MOCK_API) {
-    return requestApi(`/api/ai/recommendations/${recommendationId}/approve`, {
-      method: 'POST',
-    })
-  }
-
-  const rec = mockState.aiRecommendations.find(
-    (item) => item.recommendation_id === recommendationId
-  )
-  if (!rec) {
-    throw createApiError(
-      `Rencana pengiriman ${recommendationId} tidak ditemukan.`,
-      404
+    return requestApi(
+      `/api/ai/recommendations/${encodeURIComponent(recommendationId)}/approve`,
+      { method: 'POST' }
     )
   }
 
-  if (['DISETUJUI', 'BERJALAN', 'SELESAI'].includes(rec.status)) {
+  const rec = mockState.aiRecommendations.find(
+    (r) => r.recommendation_id === recommendationId
+  )
+  if (!rec) {
+    throw createApiError(`Rencana ${recommendationId} tidak ditemukan.`, 404)
+  }
+  if (rec.status === 'DISETUJUI' || rec.status === 'BERJALAN' || rec.status === 'SELESAI') {
     throw createApiError('Rencana ini sudah disetujui.', 400)
   }
   if (rec.status === 'DITOLAK') {
@@ -1744,7 +3261,6 @@ export async function approveRecommendation(recommendationId) {
 
   rec.status = 'DISETUJUI'
 
-  // Cadangkan armada
   const vehicle = mockState.vehicles.find(
     (v) => v.vehicle_id === rec.vehicle?.vehicle_id
   )
@@ -1752,69 +3268,63 @@ export async function approveRecommendation(recommendationId) {
     vehicle.is_available = false
   }
 
-  // Perbarui pesanan dalam rencana
+  // §4.2: tautkan pesanan dan batch ke rencana (status pesanan tidak berubah)
   ;(rec.order_ids || []).forEach((orderId) => {
-    const order = mockState.orders.find((o) => o.order_id === orderId)
+    const order = getOrderById(orderId)
     if (!order) {
       return
     }
-
-    const stopForOrder = rec.stops.find((s) =>
-      (s.unloads || []).some((u) => u.order_id === orderId)
-    )
     order.trip_recommendation_id = rec.recommendation_id
-    order.delivery_leg = stopForOrder?.leg || 'OUTBOUND'
-    order.delivery_status = 'DISIAPKAN_DI_HUB'
-    setOrderTrackingStep(
-      order,
-      'DISIAPKAN_DI_HUB',
-      mockState.environment.simulated_now
+    const unloadStop = rec.stops.find(
+      (s) =>
+        s.stop_type === 'PEMBELI' &&
+        (s.unloads || []).some((u) => u.order_id === orderId)
     )
+    order.delivery_leg = unloadStop?.leg || determineOrderDeliveryLeg(order)
   })
 
-  // Perbarui batch dalam rencana & alokasi biaya proporsional berat (BR-14 & BR-09)
   ;(rec.batch_ids || []).forEach((batchId) => {
-    const batch = mockState.batches.find((b) => b.batch_id === batchId)
-    if (!batch) {
-      return
-    }
-    batch.trip_recommendation_id = rec.recommendation_id
-    if (rec.metrics?.cost_per_kg) {
-      batch.estimated_logistics_and_storage_cost_per_kg =
-        rec.metrics.cost_per_kg
-      recalculateBatchFinancials(batch, false)
+    const batch = getBatchById(batchId)
+    if (
+      batch &&
+      ['MENUNGGU_LOGISTIK', 'DIALOKASIKAN_EKSPOR'].includes(batch.status)
+    ) {
+      batch.trip_recommendation_id = rec.recommendation_id
     }
   })
 
   return cloneData(rec)
 }
 
-export async function rejectRecommendation(recommendationId, reason) {
+export async function rejectRecommendation(recommendationId, payload) {
+  const reason =
+    typeof payload === 'string'
+      ? payload.trim()
+      : String(payload?.reason || '').trim()
+
   if (!USE_MOCK_API) {
-    return requestApi(`/api/ai/recommendations/${recommendationId}/reject`, {
-      method: 'POST',
-      body: JSON.stringify({ reason }),
-    })
+    return requestApi(
+      `/api/ai/recommendations/${encodeURIComponent(recommendationId)}/reject`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      }
+    )
   }
 
-  const trimmedReason = String(reason || '').trim()
-  if (trimmedReason.length === 0 || trimmedReason.length > 300) {
+  if (!reason || reason.length > 300) {
     throw createApiError(
-      'Alasan penolakan wajib diisi (1 sampai 300 karakter).',
+      'Alasan penolakan harus diisi (1 hingga 300 karakter).',
       422
     )
   }
 
   const rec = mockState.aiRecommendations.find(
-    (item) => item.recommendation_id === recommendationId
+    (r) => r.recommendation_id === recommendationId
   )
   if (!rec) {
-    throw createApiError(
-      `Rencana pengiriman ${recommendationId} tidak ditemukan.`,
-      404
-    )
+    throw createApiError(`Rencana ${recommendationId} tidak ditemukan.`, 404)
   }
-
   if (!['MENUNGGU_PERSETUJUAN', 'DIREVISI_AI'].includes(rec.status)) {
     throw createApiError(
       'Rencana yang sudah disetujui tidak bisa ditolak.',
@@ -1822,267 +3332,1008 @@ export async function rejectRecommendation(recommendationId, reason) {
     )
   }
 
-  const now = mockState.environment.simulated_now
-  rec.discussion_history.push({
-    role: 'HUB',
-    message: trimmedReason,
-    timestamp: now,
-  })
+  const lowerReason = reason.toLowerCase()
+  const peakLoad = rec.metrics?.peak_load_kg || 0
+  let revised = false
+  let aiReply = ''
 
-  const lower = trimmedReason.toLowerCase()
-  let aiReply
-
-  if (
-    lower.includes('urutan') ||
-    lower.includes('rute') ||
-    lower.includes('pemberhentian') ||
-    lower.includes('jarak')
-  ) {
-    // Arahkan ulang ke alur jarak terdekat (nearest-neighbor)
-    const firstHub = rec.stops[0]
-    const lastHub = rec.stops[rec.stops.length - 1]
-    const middleStops = rec.stops.slice(1, -1)
-
-    const outboundMiddle = middleStops.filter((s) => s.leg === 'OUTBOUND')
-    const returnMiddle = middleStops.filter((s) => s.leg === 'RETURN')
-
-    const reorderedOutbound = reorderLegByNearestDistance(
-      outboundMiddle,
-      firstHub.location_id
-    )
-
-    // Pada RETURN, jaga stop muat COLD_STORAGE tetap sebelum stop PEMBELI
-    const returnCsLoads = returnMiddle.filter(
-      (s) => s.stop_type === 'COLD_STORAGE' && (s.loads || []).length > 0
-    )
-    const returnOthers = returnMiddle.filter(
-      (s) => !(s.stop_type === 'COLD_STORAGE' && (s.loads || []).length > 0)
-    )
-    const returnStartLoc =
-      returnCsLoads[0]?.location_id ||
-      reorderedOutbound[reorderedOutbound.length - 1]?.location_id ||
-      firstHub.location_id
-    const reorderedReturn = [
-      ...returnCsLoads,
-      ...reorderLegByNearestDistance(returnOthers, returnStartLoc),
-    ]
-
-    const newStops = [firstHub, ...reorderedOutbound, ...reorderedReturn, lastHub]
-    const computed = computeTripMetricsAndEtas(
-      newStops,
-      rec.vehicle,
-      rec.departure_time
-    )
-
-    rec.stops = computed.stops
-    rec.estimated_return_time = computed.estimated_return_time
-    rec.metrics = computed.metrics
-    rec.status = 'DIREVISI_AI'
-    aiReply = `Urutan pemberhentian telah disusun ulang mengikuti alur jarak terdekat (${computed.metrics.total_distance_km} km, estimasi biaya ${formatRupiah(computed.metrics.total_cost)}).`
-    rec.ai_explanation = `${aiReply} Seluruh muatan berangkat dan pulang tetap terjaga sesuai aturan FEFO.`
-  } else if (
-    lower.includes('biaya') ||
-    lower.includes('mahal') ||
-    lower.includes('hemat')
-  ) {
-    const peakLoad = rec.metrics?.peak_load_kg || 0
-    const cheaperVehicle = [...mockState.vehicles]
+  // Cadangan deterministik wajib (§6.3)
+  if (lowerReason.includes('biaya') || lowerReason.includes('mahal')) {
+    const cheaper = mockState.vehicles
       .filter(
         (v) =>
-          v.is_available &&
+          v.vehicle_id !== rec.vehicle.vehicle_id &&
           v.capacity_kg >= peakLoad &&
-          v.base_fee < rec.vehicle.base_fee
+          v.base_fee + v.per_km_fee * rec.metrics.total_distance_km <
+            rec.metrics.total_cost
       )
       .sort((a, b) => a.base_fee - b.base_fee)[0]
 
-    if (cheaperVehicle) {
+    if (cheaper) {
       rec.vehicle = {
-        vehicle_id: cheaperVehicle.vehicle_id,
-        vendor_name: cheaperVehicle.vendor_name,
-        vehicle_type: cheaperVehicle.vehicle_type,
-        plate_number: cheaperVehicle.plate_number,
-        capacity_kg: cheaperVehicle.capacity_kg,
-        has_thermal_box: cheaperVehicle.has_thermal_box,
-        base_fee: cheaperVehicle.base_fee,
-        per_km_fee: cheaperVehicle.per_km_fee,
+        vehicle_id: cheaper.vehicle_id,
+        vendor_name: cheaper.vendor_name,
+        vehicle_type: cheaper.vehicle_type,
+        plate_number: cheaper.plate_number,
+        capacity_kg: cheaper.capacity_kg,
+        has_thermal_box: cheaper.has_thermal_box,
+        base_fee: cheaper.base_fee,
+        per_km_fee: cheaper.per_km_fee,
       }
-      const computed = computeTripMetricsAndEtas(
+      const recomputed = computeTripMetricsAndEtas(
         rec.stops,
         rec.vehicle,
         rec.departure_time
       )
-      rec.stops = computed.stops
-      rec.estimated_return_time = computed.estimated_return_time
-      rec.metrics = computed.metrics
-      rec.status = 'DIREVISI_AI'
-      aiReply = `Armada dialihkan ke ${cheaperVehicle.vehicle_type} (${cheaperVehicle.plate_number}) yang lebih hemat dengan total biaya baru ${formatRupiah(computed.metrics.total_cost)}.`
-      rec.ai_explanation = aiReply
-    } else {
-      rec.status = 'DITOLAK'
-      aiReply =
-        'Tidak tersedia armada lebih murah yang mencukupi kapasitas muatan saat ini. Rencana ditandai DITOLAK.'
+      rec.stops = recomputed.stops
+      rec.estimated_return_time = recomputed.estimated_return_time
+      rec.metrics = recomputed.metrics
+      revised = true
+      aiReply = `Armada dialihkan ke ${cheaper.vehicle_type} (${cheaper.plate_number}) yang lebih hemat menjadi ${formatRupiah(
+        rec.metrics.total_cost
+      )}.`
     }
   } else if (
-    lower.includes('jadwal') ||
-    lower.includes('jam') ||
-    lower.includes('berangkat') ||
-    lower.includes('waktu')
+    lowerReason.includes('jadwal') ||
+    lowerReason.includes('jam') ||
+    lowerReason.includes('berangkat')
   ) {
-    const shiftedDeparture = addHoursWitaIso(rec.departure_time, 2)
-    const computed = computeTripMetricsAndEtas(
+    rec.departure_time = addMinutesWitaIso(rec.departure_time, 60)
+    const recomputed = computeTripMetricsAndEtas(
       rec.stops,
       rec.vehicle,
-      shiftedDeparture
+      rec.departure_time
     )
-    rec.departure_time = shiftedDeparture
-    rec.stops = computed.stops
-    rec.estimated_return_time = computed.estimated_return_time
-    rec.metrics = computed.metrics
-    rec.status = 'DIREVISI_AI'
-    aiReply = `Jadwal keberangkatan digeser 2 jam ke ${getWitaClockHHMM(shiftedDeparture)} WITA dan seluruh ETA pemberhentian telah diperbarui.`
-    rec.ai_explanation = aiReply
+    rec.stops = recomputed.stops
+    rec.estimated_return_time = recomputed.estimated_return_time
+    rec.metrics = recomputed.metrics
+    revised = true
+    aiReply = `Jadwal keberangkatan digeser 1 jam menjadi ${getWitaClockHHMM(
+      rec.departure_time
+    )} WITA dan seluruh ETA telah disesuaikan.`
   } else if (
-    lower.includes('kapasitas') ||
-    lower.includes('kendaraan') ||
-    lower.includes('armada') ||
-    lower.includes('jenis')
+    lowerReason.includes('kapasitas') ||
+    lowerReason.includes('kendaraan') ||
+    lowerReason.includes('armada')
   ) {
-    const largerVehicle = [...mockState.vehicles]
+    const bigger = mockState.vehicles
       .filter(
-        (v) => v.is_available && v.capacity_kg > rec.vehicle.capacity_kg
+        (v) =>
+          v.vehicle_id !== rec.vehicle.vehicle_id &&
+          v.capacity_kg > rec.vehicle.capacity_kg
       )
       .sort((a, b) => a.capacity_kg - b.capacity_kg)[0]
 
-    if (largerVehicle) {
+    if (bigger) {
       rec.vehicle = {
-        vehicle_id: largerVehicle.vehicle_id,
-        vendor_name: largerVehicle.vendor_name,
-        vehicle_type: largerVehicle.vehicle_type,
-        plate_number: largerVehicle.plate_number,
-        capacity_kg: largerVehicle.capacity_kg,
-        has_thermal_box: largerVehicle.has_thermal_box,
-        base_fee: largerVehicle.base_fee,
-        per_km_fee: largerVehicle.per_km_fee,
+        vehicle_id: bigger.vehicle_id,
+        vendor_name: bigger.vendor_name,
+        vehicle_type: bigger.vehicle_type,
+        plate_number: bigger.plate_number,
+        capacity_kg: bigger.capacity_kg,
+        has_thermal_box: bigger.has_thermal_box,
+        base_fee: bigger.base_fee,
+        per_km_fee: bigger.per_km_fee,
       }
-      const computed = computeTripMetricsAndEtas(
+      const recomputed = computeTripMetricsAndEtas(
         rec.stops,
         rec.vehicle,
         rec.departure_time
       )
-      rec.stops = computed.stops
-      rec.estimated_return_time = computed.estimated_return_time
-      rec.metrics = computed.metrics
-      rec.status = 'DIREVISI_AI'
-      aiReply = `Armada ditingkatkan ke ${largerVehicle.vehicle_type} (${largerVehicle.plate_number}, kapasitas ${largerVehicle.capacity_kg} kg) dengan estimasi biaya ${formatRupiah(computed.metrics.total_cost)}.`
-      rec.ai_explanation = aiReply
-    } else {
-      rec.status = 'DITOLAK'
-      aiReply =
-        'Tidak ada armada dengan kapasitas lebih besar yang tersedia saat ini. Rencana ditandai DITOLAK.'
+      rec.stops = recomputed.stops
+      rec.estimated_return_time = recomputed.estimated_return_time
+      rec.metrics = recomputed.metrics
+      revised = true
+      aiReply = `Armada ditingkatkan ke ${bigger.vehicle_type} berkapasitas ${bigger.capacity_kg} kg.`
     }
   } else {
-    const shiftedDeparture = addHoursWitaIso(rec.departure_time, 1)
-    const computed = computeTripMetricsAndEtas(
-      rec.stops,
-      rec.vehicle,
-      shiftedDeparture
+    // Urutan pemberhentian alternatif: balik urutan stop outbound antara jika >= 2
+    const outboundMiddle = rec.stops.filter(
+      (s) => s.leg === 'OUTBOUND' && s.stop_type !== 'HUB'
     )
-    rec.departure_time = shiftedDeparture
-    rec.stops = computed.stops
-    rec.estimated_return_time = computed.estimated_return_time
-    rec.metrics = computed.metrics
-    rec.status = 'DIREVISI_AI'
-    aiReply = `Rencana telah disesuaikan berdasarkan catatan Hub (berangkat pukul ${getWitaClockHHMM(shiftedDeparture)} WITA, jarak ${computed.metrics.total_distance_km} km).`
-    rec.ai_explanation = aiReply
+    if (outboundMiddle.length >= 2) {
+      const firstHub = rec.stops[0]
+      const restAfterOutbound = rec.stops.filter((s) => s.leg === 'RETURN')
+      const swapped = [
+        firstHub,
+        ...[...outboundMiddle].reverse(),
+        ...restAfterOutbound,
+      ]
+      const recomputed = computeTripMetricsAndEtas(
+        swapped,
+        rec.vehicle,
+        rec.departure_time
+      )
+      rec.stops = recomputed.stops
+      rec.estimated_return_time = recomputed.estimated_return_time
+      rec.metrics = recomputed.metrics
+      revised = true
+      aiReply = `Urutan pemberhentian leg berangkat telah disesuaikan menjadi rute alternatif (${rec.metrics.total_distance_km} km).`
+    }
   }
 
   rec.discussion_history.push({
-    role: 'AI',
-    message: aiReply,
-    timestamp: now,
+    role: 'HUB',
+    message: reason,
+    timestamp: getSimNow(),
   })
 
-  rec.tool_calls.push({
-    step: rec.tool_calls.length + 1,
-    tool_name: 'revise_trip_plan',
-    summary: aiReply,
-    status: 'OK',
-    duration_ms: 42,
-  })
+  if (revised) {
+    rec.status = 'DIREVISI_AI'
+    rec.is_fallback_mode = true
+    rec.ai_explanation = aiReply
+    rec.discussion_history.push({
+      role: 'AI',
+      message: aiReply,
+      timestamp: getSimNow(),
+    })
+  } else {
+    rec.status = 'DITOLAK'
+    rec.is_fallback_mode = true
+    const noAltMsg =
+      'Tidak tersedia alternatif kendaraan atau rute yang masih memenuhi seluruh batasan kapasitas dan umur simpan.'
+    rec.discussion_history.push({
+      role: 'AI',
+      message: noAltMsg,
+      timestamp: getSimNow(),
+    })
+  }
 
   return cloneData(rec)
 }
 
 export async function dispatchRecommendation(recommendationId) {
   if (!USE_MOCK_API) {
-    return requestApi(`/api/ai/recommendations/${recommendationId}/dispatch`, {
-      method: 'POST',
-    })
-  }
-
-  const rec = mockState.aiRecommendations.find(
-    (item) => item.recommendation_id === recommendationId
-  )
-  if (!rec) {
-    throw createApiError(
-      `Rencana pengiriman ${recommendationId} tidak ditemukan.`,
-      404
+    return requestApi(
+      `/api/ai/recommendations/${encodeURIComponent(
+        recommendationId
+      )}/dispatch`,
+      { method: 'POST' }
     )
   }
 
+  const rec = mockState.aiRecommendations.find(
+    (r) => r.recommendation_id === recommendationId
+  )
+  if (!rec) {
+    throw createApiError(`Rencana ${recommendationId} tidak ditemukan.`, 404)
+  }
   if (rec.status !== 'DISETUJUI') {
     throw createApiError('Rencana belum disetujui.', 400)
   }
 
-  const dispatchedAt = mockState.environment.simulated_now
-  rec.status = 'BERJALAN'
-  rec.dispatched_at = dispatchedAt
-  rec.departure_time = dispatchedAt
-
-  // Hitung ulang ETA seluruh stop dari simulated_now
-  const computed = computeTripMetricsAndEtas(
-    rec.stops,
-    rec.vehicle,
-    dispatchedAt
+  // BR-15 Mode Ketat: periksa pesanan yang memiliki minimal 1 baris LOAD di stop HUB
+  const hubStop = rec.stops.find((s) => s.stop_type === 'HUB' && s.stop_no === 1)
+  const hubOrderIds = Array.from(
+    new Set(
+      (hubStop?.loads || [])
+        .map((cargo) => cargo.order_id)
+        .filter(Boolean)
+    )
   )
-  rec.stops = computed.stops
-  rec.estimated_return_time = computed.estimated_return_time
 
-  // Stop 1 (HUB) langsung SELESAI dan muatan dari HUB mulai dikirim
-  const firstStop = rec.stops[0]
-  if (firstStop) {
-    firstStop.status = 'SELESAI'
-    ;(firstStop.loads || []).forEach((item) => {
-      const batch = mockState.batches.find(
-        (b) => b.batch_id === item.batch_id
-      )
+  const notReadyOrderIds = hubOrderIds.filter((orderId) => {
+    const order = getOrderById(orderId)
+    return order && order.delivery_status !== 'SIAP_DIKIRIM'
+  })
 
-      if (item.cargo_type === 'KE_COLD_STORAGE' && batch) {
-        batch.status = 'DALAM_PENGIRIMAN_KE_COLD_STORAGE'
-        batch.current_location = 'DALAM_PERJALANAN'
-      } else if (item.cargo_type === 'KE_ARMADA_EKSPOR' && batch) {
-        batch.status = 'DALAM_PENGIRIMAN_KE_ARMADA_EKSPOR'
-        batch.current_location = 'DALAM_PERJALANAN'
-      } else if (item.cargo_type === 'KE_PEMBELI') {
-        if (batch && batch.available_kg === 0) {
+  if (notReadyOrderIds.length > 0) {
+    throw createApiError(
+      `Masih ada pesanan muatan hub yang belum berstatus Siap Dikirim: ${notReadyOrderIds.join(
+        ', '
+      )}.`,
+      400
+    )
+  }
+
+  // Mulai perjalanan (§4.2)
+  const nowIso = getSimNow()
+  rec.status = 'BERJALAN'
+  rec.dispatched_at = nowIso
+  rec.departure_time = nowIso
+
+  const recomputed = computeTripMetricsAndEtas(rec.stops, rec.vehicle, nowIso)
+  rec.stops = recomputed.stops
+  rec.estimated_return_time = recomputed.estimated_return_time
+  rec.metrics = recomputed.metrics
+
+  // Stop 1 (HUB) langsung SELESAI
+  if (rec.stops[0]) {
+    rec.stops[0].status = 'SELESAI'
+    ;(rec.stops[0].loads || []).forEach((cargo) => {
+      const batch = getBatchById(cargo.batch_id)
+      if (batch) {
+        if (cargo.cargo_type === 'KE_COLD_STORAGE') {
+          batch.status = 'DALAM_PENGIRIMAN_KE_COLD_STORAGE'
           batch.current_location = 'DALAM_PERJALANAN'
-        }
-        if (item.order_id) {
-          const order = mockState.orders.find(
-            (o) => o.order_id === item.order_id
-          )
-          if (order) {
-            order.delivery_status = 'DIANGKUT_TRUK'
-            setOrderTrackingStep(order, 'DIANGKUT_TRUK', dispatchedAt)
-          }
+        } else if (cargo.cargo_type === 'KE_ARMADA_EKSPOR') {
+          batch.status = 'DALAM_PENGIRIMAN_KE_ARMADA_EKSPOR'
+          batch.current_location = 'DALAM_PERJALANAN'
+        } else if (cargo.cargo_type === 'KE_PEMBELI') {
+          batch.current_location = 'DALAM_PERJALANAN'
         }
       }
     })
   }
 
+  // Pesanan muatan HUB langsung berubah menjadi SEDANG_DIKIRIM
+  hubOrderIds.forEach((orderId) => {
+    const order = getOrderById(orderId)
+    if (order) {
+      order.delivery_status = 'SEDANG_DIKIRIM'
+      order.dispatched_at = nowIso
+      order.tracking_steps = buildTrackingStepsForOrder(order)
+    }
+  })
+
   return cloneData(rec)
 }
 
-export function resetMockState() {
-  mockState = createInitialMockState()
+export async function getOperations(filters = {}) {
+  if (!USE_MOCK_API) {
+    const query = buildQueryString(filters)
+    return requestApi(`/api/operations${query}`)
+  }
+
+  evaluateRunningTrips()
+
+  const tasks = []
+
+  mockState.aiRecommendations.forEach((rec) => {
+    // §6.3: rencana DISETUJUI/BERJALAN, serta rencana SELESAI bila masih ingin menampilkan riwayat Terselesaikan
+    if (!['DISETUJUI', 'BERJALAN', 'SELESAI'].includes(rec.status)) {
+      return
+    }
+    if (filters.trip_date && rec.trip_date !== filters.trip_date) {
+      return
+    }
+    if (
+      filters.trip_recommendation_id &&
+      rec.recommendation_id !== filters.trip_recommendation_id
+    ) {
+      return
+    }
+
+    ;(rec.order_ids || []).forEach((orderId) => {
+      const order = getOrderById(orderId)
+      if (!order) {
+        return
+      }
+      // Untuk rencana SELESAI, tampilkan hanya pesanan SELESAI di sub-menu Terselesaikan
+      if (rec.status === 'SELESAI' && order.delivery_status !== 'SELESAI') {
+        return
+      }
+      if (
+        filters.delivery_status &&
+        order.delivery_status !== filters.delivery_status
+      ) {
+        return
+      }
+
+      const buyerStop = rec.stops.find(
+        (s) =>
+          s.stop_type === 'PEMBELI' &&
+          (s.unloads || []).some((u) => u.order_id === orderId)
+      )
+      const destLoc = getLocationById(order.delivery_location_id)
+
+      const batchItems = []
+      rec.stops.forEach((stop) => {
+        ;(stop.loads || []).forEach((cargo) => {
+          if (cargo.order_id !== orderId) {
+            return
+          }
+          const batch = getBatchById(cargo.batch_id)
+          const hasWeightLog = mockState.weightLogs.some(
+            (log) =>
+              log.trip_stop_cargo_id === cargo.cargo_id ||
+              (log.batch_id === cargo.batch_id && log.order_id === orderId)
+          )
+          batchItems.push({
+            batch_id: cargo.batch_id,
+            trip_stop_id: stop.stop_id,
+            trip_stop_cargo_id: cargo.cargo_id,
+            grade: batch?.grade || 'A',
+            current_location:
+              stop.stop_type === 'COLD_STORAGE' ? 'COLD_STORAGE' : 'HUB',
+            location_detail: stop.location_name,
+            expected_kg: roundKg(cargo.qty_kg),
+            actual_kg:
+              cargo.actual_qty_kg !== null && cargo.actual_qty_kg !== undefined
+                ? roundKg(cargo.actual_qty_kg)
+                : null,
+            is_reweighed:
+              cargo.actual_qty_kg !== null && cargo.actual_qty_kg !== undefined
+                ? true
+                : hasWeightLog,
+          })
+        })
+      })
+
+      tasks.push({
+        trip_recommendation_id: rec.recommendation_id,
+        trip_status: rec.status,
+        trip_date: rec.trip_date,
+        vehicle_id: rec.vehicle?.vehicle_id || null,
+        vehicle_plate_number: rec.vehicle?.plate_number || null,
+        order_id: order.order_id,
+        delivery_status: order.delivery_status,
+        delivery_leg: order.delivery_leg || buyerStop?.leg || 'OUTBOUND',
+        recipient_name: order.recipient_name,
+        recipient_phone: order.recipient_phone,
+        destination_name:
+          buyerStop?.location_name || order.delivery_location_name,
+        destination_area: destLoc?.area || '',
+        eta: buyerStop?.eta || rec.departure_time,
+        batch_items: batchItems,
+      })
+    })
+  })
+
+  return cloneData(tasks)
+}
+
+// ==================== 6.4 KATALOG & PESANAN ====================
+
+export async function getCatalog(filters = {}) {
+  const deliveryDate =
+    typeof filters === 'string' ? filters : filters?.delivery_date
+
+  if (!USE_MOCK_API) {
+    const query = buildQueryString({ delivery_date: deliveryDate })
+    const data = await requestApi(`/api/catalog${query}`)
+    return stripForbiddenCatalogFields(data)
+  }
+
+  evaluateRunningTrips()
+  return buildCatalogFromBatches(deliveryDate)
+}
+
+export async function createOrder(payload) {
+  if (!USE_MOCK_API) {
+    return requestApi('/api/orders', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    })
+  }
+
+  evaluateRunningTrips()
+  mockState.batches.forEach(enrichDynamicBatchFields)
+
+  const buyerName = String(payload?.buyer_name || '').trim()
+  const buyerType = payload?.buyer_type || 'LAINNYA'
+  const recipientName = String(payload?.recipient_name || '').trim()
+  const recipientPhone = String(payload?.recipient_phone || '').trim()
+  const deliveryLocationId = payload?.delivery_location_id
+  const requestedDate = payload?.delivery_date
+  const rawItems = payload?.items
+
+  if (!buyerName) {
+    throw createApiError('Nama pembeli tidak boleh kosong.', 422)
+  }
+  if (
+    !['HOTEL_RITEL', 'KAFE_BAKERY', 'DAPUR_MBG', 'LAINNYA'].includes(buyerType)
+  ) {
+    throw createApiError('Tipe pembeli tidak valid.', 422)
+  }
+  if (!recipientName) {
+    throw createApiError('Nama penerima tidak boleh kosong.', 422)
+  }
+  if (!recipientPhone) {
+    throw createApiError('Nomor telepon penerima tidak boleh kosong.', 422)
+  }
+  if (!isValidDateString(requestedDate)) {
+    throw createApiError(
+      'Tanggal pengiriman harus berformat YYYY-MM-DD.',
+      422
+    )
+  }
+  if (!Array.isArray(rawItems) || rawItems.length === 0) {
+    throw createApiError('Minimal satu item pesanan wajib diisi.', 422)
+  }
+
+  const location = getLocationById(deliveryLocationId)
+  if (!location || location.location_type !== 'PEMBELI') {
+    throw createApiError(
+      `Lokasi pengiriman pembeli ${deliveryLocationId} tidak ditemukan.`,
+      404
+    )
+  }
+
+  // Ambil stok katalog pada tanggal kirim terawal per kategori (BR-26) untuk menentukan REGULER vs PRE_ORDER
+  const defaultCatalog = buildCatalogFromBatches()
+  const parsedItems = rawItems.map((raw) => {
+    const qtyKg = roundKg(raw?.qty_kg)
+    if (!Number.isFinite(qtyKg) || qtyKg <= 0) {
+      throw createApiError('Jumlah pesanan (qty_kg) harus lebih dari 0.', 422)
+    }
+    const product = defaultCatalog.find((p) => p.product_id === raw?.product_id)
+    if (!product) {
+      throw createApiError(`Produk ${raw?.product_id} tidak ditemukan.`, 404)
+    }
+    return { product, qtyKg }
+  })
+
+  // Cek apakah ada item melebihi stok tersedia -> PRE_ORDER atau 400 untuk FLASH_SALE (BR-16)
+  const exceedsStock = parsedItems.some(
+    ({ product, qtyKg }) => qtyKg > product.available_stock_kg
+  )
+
+  const todayStr = getWitaDateOnly(getSimNow())
+  const dateCompact = todayStr.replace(/-/g, '')
+  const orderId = `ORD-${dateCompact}-${String(mockState.nextOrderSeq).padStart(
+    2,
+    '0'
+  )}`
+
+  if (exceedsStock) {
+    const invalidFlash = parsedItems.find(
+      ({ product }) => product.tier === 'FLASH_SALE'
+    )
+    if (invalidFlash) {
+      throw createApiError(
+        `Stok ${invalidFlash.product.title} tidak cukup (tersedia ${invalidFlash.product.available_stock_kg.toFixed(
+          1
+        )} kg); pre-order hanya untuk produk Premium.`,
+        400
+      )
+    }
+
+    // Buat PRE_ORDER (bebas lead time, tanpa alokasi)
+    mockState.nextOrderSeq += 1
+    const items = parsedItems.map(({ product, qtyKg }) => ({
+      product_id: product.product_id,
+      title: product.title,
+      qty_kg: qtyKg,
+      actual_qty_kg: null,
+      price_per_kg: product.price_per_kg,
+      subtotal: roundHalfUp(qtyKg * product.price_per_kg),
+      allocations: [],
+    }))
+    const totalAmount = items.reduce((sum, it) => sum + it.subtotal, 0)
+    const itemSummary = items
+      .map((it) => `${it.title} sebanyak ${it.qty_kg} kg`)
+      .join(', ')
+    const draftMsg = `Halo ${recipientName} (${buyerName}), kami menerima pengajuan Pre-Order ${orderId} untuk ${itemSummary} (target kirim ${requestedDate}). Mari kita diskusikan jumlah, harga, dan jadwal pengirimannya.`
+
+    const newOrder = {
+      order_id: orderId,
+      order_type: 'PRE_ORDER',
+      payment_status: 'MENUNGGU_KESEPAKATAN',
+      buyer_name: buyerName,
+      buyer_type: buyerType,
+      recipient_name: recipientName,
+      recipient_phone: recipientPhone,
+      delivery_location_id: location.location_id,
+      delivery_location_name: location.name,
+      requested_delivery_date: requestedDate,
+      delivery_date: null,
+      created_at: getSimNow(),
+      items,
+      total_amount: totalAmount,
+      delivery_status: 'MENUNGGU_NEGOSIASI',
+      delivery_leg: null,
+      trip_recommendation_id: null,
+      ready_to_ship_at: null,
+      dispatched_at: null,
+      arrived_at: null,
+      received_at: null,
+      receipt_notes: null,
+      negotiation_notes: null,
+      whatsapp_draft_message: draftMsg,
+      whatsapp_url: null,
+      tracking_steps: [],
+    }
+    newOrder.tracking_steps = buildTrackingStepsForOrder(newOrder)
+    mockState.orders.unshift(newOrder)
+    return serializeOrder(newOrder)
+  }
+
+  // REGULER: validasi lead time terlama lintas item (BR-17)
+  const maxLeadDays = Math.max(
+    ...parsedItems.map(
+      ({ product }) => DOMAIN_PARAMS.min_lead_time_days[product.tier]
+    )
+  )
+  const minAllowedDate = addDaysWita(todayStr, maxLeadDays)
+  if (requestedDate < minAllowedDate) {
+    const labelCat = maxLeadDays >= 2 ? 'produk Premium' : 'produk Flash Sale'
+    throw createApiError(
+      `Pengiriman minimal H+${maxLeadDays} dari hari ini untuk ${labelCat}.`,
+      400
+    )
+  }
+
+  // BR-23: pastikan stok layak jual pada requestedDate mencukupi untuk SEMUA item sebelum mutasi
+  const catalogAtDate = buildCatalogFromBatches(requestedDate)
+  parsedItems.forEach(({ product, qtyKg }) => {
+    const atDateProd = catalogAtDate.find(
+      (p) => p.product_id === product.product_id
+    )
+    if (!atDateProd || atDateProd.available_stock_kg < qtyKg) {
+      throw createApiError(
+        'Stok layak jual untuk tanggal kirim tersebut tidak mencukupi.',
+        400
+      )
+    }
+  })
+
+  mockState.nextOrderSeq += 1
+  const orderItems = parsedItems.map(({ product, qtyKg }) => {
+    const atDateProd = catalogAtDate.find(
+      (p) => p.product_id === product.product_id
+    )
+    const item = {
+      product_id: product.product_id,
+      title: product.title,
+      qty_kg: qtyKg,
+      actual_qty_kg: null,
+      price_per_kg: atDateProd.price_per_kg,
+      subtotal: roundHalfUp(qtyKg * atDateProd.price_per_kg),
+      allocations: [],
+    }
+    allocateFefoForOrderItem(
+      item,
+      product.tier,
+      product.grade,
+      requestedDate,
+      qtyKg
+    )
+    return item
+  })
+
+  const totalAmount = orderItems.reduce((sum, it) => sum + it.subtotal, 0)
+  const newOrder = {
+    order_id: orderId,
+    order_type: 'REGULER',
+    payment_status: 'LUNAS',
+    buyer_name: buyerName,
+    buyer_type: buyerType,
+    recipient_name: recipientName,
+    recipient_phone: recipientPhone,
+    delivery_location_id: location.location_id,
+    delivery_location_name: location.name,
+    requested_delivery_date: requestedDate,
+    delivery_date: requestedDate,
+    created_at: getSimNow(),
+    items: orderItems,
+    total_amount: totalAmount,
+    delivery_status: 'SEDANG_DISIAPKAN',
+    delivery_leg: null,
+    trip_recommendation_id: null,
+    ready_to_ship_at: null,
+    dispatched_at: null,
+    arrived_at: null,
+    received_at: null,
+    receipt_notes: null,
+    negotiation_notes: null,
+    whatsapp_draft_message: null,
+    whatsapp_url: null,
+    tracking_steps: [],
+  }
+  newOrder.tracking_steps = buildTrackingStepsForOrder(newOrder)
+  mockState.orders.unshift(newOrder)
+
+  // Picu penyusunan draf rencana otomatis (BR-25)
+  syncAutomaticTripDraft('PESANAN')
+
+  return serializeOrder(newOrder)
+}
+
+export async function getOrders(filters = {}) {
+  if (!USE_MOCK_API) {
+    const query = buildQueryString(filters)
+    return requestApi(`/api/orders${query}`)
+  }
+
+  evaluateRunningTrips()
+
+  let result = [...mockState.orders]
+  if (filters.buyer_name) {
+    const keyword = String(filters.buyer_name).trim().toLowerCase()
+    result = result.filter((o) => o.buyer_name.toLowerCase().includes(keyword))
+  }
+  if (filters.delivery_status) {
+    result = result.filter(
+      (o) => o.delivery_status === filters.delivery_status
+    )
+  }
+  if (filters.order_type) {
+    result = result.filter((o) => o.order_type === filters.order_type)
+  }
+
+  result.sort(
+    (a, b) =>
+      new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+  )
+  return result.map(serializeOrder)
+}
+
+export async function confirmNegotiation(orderId, payload) {
+  if (!USE_MOCK_API) {
+    return requestApi(
+      `/api/orders/${encodeURIComponent(orderId)}/confirm-negotiation`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    )
+  }
+
+  const order = getOrderById(orderId)
+  if (!order) {
+    throw createApiError(`Pesanan ${orderId} tidak ditemukan.`, 404)
+  }
+  if (
+    order.order_type !== 'PRE_ORDER' ||
+    order.delivery_status !== 'MENUNGGU_NEGOSIASI'
+  ) {
+    throw createApiError(
+      'Konfirmasi negosiasi hanya untuk pesanan PRE_ORDER berstatus MENUNGGU_NEGOSIASI.',
+      400
+    )
+  }
+
+  const agreedDate = payload?.agreed_delivery_date
+  const todayStr = getWitaDateOnly(getSimNow())
+  if (!isValidDateString(agreedDate) || agreedDate < todayStr) {
+    throw createApiError(
+      'Tanggal pengiriman kesepakatan tidak valid atau sudah lewat.',
+      422
+    )
+  }
+
+  const agreedItems = payload?.items
+  if (!Array.isArray(agreedItems) || agreedItems.length === 0) {
+    throw createApiError('Item kesepakatan wajib diisi.', 422)
+  }
+
+  // BR-16: seluruh item pesanan wajib tercantum tepat sekali
+  const existingProductIds = order.items.map((it) => it.product_id)
+  const seen = new Set()
+  if (agreedItems.length !== existingProductIds.length) {
+    throw createApiError(
+      'Semua item pesanan wajib dicantumkan tepat sekali dalam konfirmasi negosiasi.',
+      400
+    )
+  }
+
+  mockState.batches.forEach(enrichDynamicBatchFields)
+
+  const validatedItems = agreedItems.map((ag) => {
+    const productId = ag?.product_id
+    if (!existingProductIds.includes(productId) || seen.has(productId)) {
+      throw createApiError(
+        `Item ${productId} tidak cocok atau duplikat dengan pesanan asli.`,
+        400
+      )
+    }
+    seen.add(productId)
+
+    const agreedQty = roundKg(ag?.agreed_qty_kg)
+    const agreedPrice = Number(ag?.agreed_price_per_kg)
+    if (!Number.isFinite(agreedQty) || agreedQty <= 0) {
+      throw createApiError('Jumlah kesepakatan harus lebih dari 0 kg.', 422)
+    }
+    if (!Number.isInteger(agreedPrice) || agreedPrice <= 0) {
+      throw createApiError(
+        'Harga kesepakatan harus berupa angka bulat rupiah.',
+        422
+      )
+    }
+
+    const tpl = CATALOG_TEMPLATES.find((t) => t.product_id === productId)
+    const activeBatchesInCategory = mockState.batches.filter(
+      (b) =>
+        b.storage_route !== 'EKSPOR' &&
+        b.status !== 'HABIS_TERJUAL' &&
+        b.grade === tpl.grade &&
+        (b.category === tpl.tier || b.status === 'TERSEDIA_DI_KATALOG')
+    )
+    const highestFloor = activeBatchesInCategory.reduce(
+      (max, b) => Math.max(max, b.floor_price_per_kg),
+      0
+    )
+    if (highestFloor > 0 && agreedPrice < highestFloor) {
+      throw createApiError(
+        'Harga kesepakatan tidak boleh di bawah harga dasar petani.',
+        400
+      )
+    }
+
+    return { productId, agreedQty, agreedPrice, tpl }
+  })
+
+  // Terapkan kesepakatan dan coba alokasi FEFO (boleh parsial/kosong)
+  validatedItems.forEach(({ productId, agreedQty, agreedPrice, tpl }) => {
+    const orderItem = order.items.find((it) => it.product_id === productId)
+    orderItem.qty_kg = agreedQty
+    orderItem.actual_qty_kg = null
+    orderItem.price_per_kg = agreedPrice
+    orderItem.allocations = []
+    allocateFefoForOrderItem(
+      orderItem,
+      tpl.tier,
+      tpl.grade,
+      agreedDate,
+      agreedQty,
+      agreedPrice
+    )
+  })
+
+  order.payment_status = 'LUNAS'
+  order.delivery_status = 'SEDANG_DISIAPKAN'
+  order.delivery_date = agreedDate
+  order.negotiation_notes = payload?.negotiation_notes || null
+  order.whatsapp_draft_message = null
+  order.whatsapp_url = null
+  recomputeOrderTotals(order)
+  order.tracking_steps = buildTrackingStepsForOrder(order)
+
+  syncAutomaticTripDraft('PESANAN')
+  return serializeOrder(order)
+}
+
+export async function updateOrderStatus(orderId, payload) {
+  const nextStatus =
+    typeof payload === 'string' ? payload : payload?.delivery_status
+
+  if (!USE_MOCK_API) {
+    return requestApi(`/api/orders/${encodeURIComponent(orderId)}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ delivery_status: nextStatus }),
+    })
+  }
+
+  const order = getOrderById(orderId)
+  if (!order) {
+    throw createApiError(`Pesanan ${orderId} tidak ditemukan.`, 404)
+  }
+
+  // §4.1 #4: hanya SEDANG_DISIAPKAN -> SIAP_DIKIRIM
+  if (
+    order.delivery_status !== 'SEDANG_DISIAPKAN' ||
+    nextStatus !== 'SIAP_DIKIRIM'
+  ) {
+    throw createApiError('Transisi status tidak diizinkan.', 400)
+  }
+
+  if (!isOrderFullyAllocated(order)) {
+    throw createApiError(
+      'Pesanan belum memiliki stok teralokasi penuh.',
+      400
+    )
+  }
+
+  order.delivery_status = 'SIAP_DIKIRIM'
+  order.ready_to_ship_at = getSimNow()
+  order.tracking_steps = buildTrackingStepsForOrder(order)
+
+  return serializeOrder(order)
+}
+
+export async function confirmOrderReceipt(orderId, payload = {}) {
+  if (!USE_MOCK_API) {
+    return requestApi(
+      `/api/orders/${encodeURIComponent(orderId)}/confirm-receipt`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    )
+  }
+
+  evaluateRunningTrips()
+
+  const order = getOrderById(orderId)
+  if (!order) {
+    throw createApiError(`Pesanan ${orderId} tidak ditemukan.`, 404)
+  }
+
+  // BR-15 & §4.1 #8: wajib SEDANG_DIKIRIM dan arrived_at != null
+  if (order.delivery_status !== 'SEDANG_DIKIRIM' || !order.arrived_at) {
+    throw createApiError('Pesanan belum tiba, belum bisa dikonfirmasi.', 400)
+  }
+
+  order.delivery_status = 'SELESAI'
+  order.received_at = getSimNow()
+  order.receipt_notes = payload?.receipt_notes || null
+  order.tracking_steps = buildTrackingStepsForOrder(order)
+
+  // §4.2: Batch -> HABIS_TERJUAL jika available_kg = 0 dan seluruh pesanan beralokasi dari batch itu sudah SELESAI
+  const allocatedBatchIds = new Set()
+  order.items.forEach((item) => {
+    ;(item.allocations || []).forEach((al) => {
+      allocatedBatchIds.add(al.batch_id)
+    })
+  })
+
+  allocatedBatchIds.forEach((batchId) => {
+    const batch = getBatchById(batchId)
+    if (!batch || batch.available_kg > 0) {
+      return
+    }
+    if (!batchHasActiveOrderAllocations(batchId)) {
+      batch.status = 'HABIS_TERJUAL'
+      batch.current_location = 'PEMBELI'
+    }
+  })
+
+  return serializeOrder(order)
+}
+
+// ==================== 6.5 NOTA PETANI, KAS KELOMPOK & DAMPAK (BR-27) ====================
+
+function buildFarmerStatementsInternal(farmerNameFilter = null) {
+  const completedOrders = mockState.orders.filter(
+    (o) => o.delivery_status === 'SELESAI'
+  )
+
+  // Hitung kg terjual online per batch dari pesanan SELESAI (alokasi sudah memuat actual_kg pasca-reweigh)
+  const soldKgByBatch = new Map()
+  completedOrders.forEach((order) => {
+    order.items.forEach((item) => {
+      ;(item.allocations || []).forEach((al) => {
+        const prev = soldKgByBatch.get(al.batch_id) || 0
+        soldKgByBatch.set(al.batch_id, roundKg(prev + Number(al.qty_kg || 0)))
+      })
+    })
+  })
+
+  const farmerMap = new Map()
+  mockState.batches.forEach((batch) => {
+    if (!farmerMap.has(batch.farmer_name)) {
+      farmerMap.set(batch.farmer_name, {
+        farmer_name: batch.farmer_name,
+        intake_kg: 0.0,
+        sold_kg: 0.0,
+        total_shrinkage_kg: 0.0,
+        farmer_payable_amount: 0,
+        lines: [],
+        note: 'Estimasi berdasarkan data simulasi. Hanya penjualan online pada pesanan SELESAI.',
+      })
+    }
+
+    const entry = farmerMap.get(batch.farmer_name)
+    entry.intake_kg = roundKg(entry.intake_kg + batch.weight_kg)
+    entry.total_shrinkage_kg = roundKg(
+      entry.total_shrinkage_kg + batch.total_shrinkage_kg
+    )
+
+    const batchSoldKg = soldKgByBatch.get(batch.batch_id) || 0.0
+    if (batchSoldKg > 0) {
+      const amount = roundHalfUp(batchSoldKg * batch.floor_price_per_kg)
+      entry.sold_kg = roundKg(entry.sold_kg + batchSoldKg)
+      entry.farmer_payable_amount += amount
+      entry.lines.push({
+        batch_id: batch.batch_id,
+        grade: batch.grade,
+        sold_kg: batchSoldKg,
+        floor_price_per_kg: batch.floor_price_per_kg,
+        amount,
+      })
+    }
+  })
+
+  let statements = Array.from(farmerMap.values())
+  if (farmerNameFilter) {
+    const keyword = String(farmerNameFilter).trim().toLowerCase()
+    statements = statements.filter((s) =>
+      s.farmer_name.toLowerCase().includes(keyword)
+    )
+  }
+
+  return statements
+}
+
+export async function getFarmerStatements(filters = {}) {
+  const farmerName =
+    typeof filters === 'string' ? filters : filters?.farmer_name
+
+  if (!USE_MOCK_API) {
+    const query = buildQueryString({ farmer_name: farmerName })
+    return requestApi(`/api/farmer-statements${query}`)
+  }
+
+  evaluateRunningTrips()
+  return cloneData(buildFarmerStatementsInternal(farmerName))
+}
+
+export async function getImpactSummary() {
+  if (!USE_MOCK_API) {
+    return requestApi('/api/impact-summary')
+  }
+
+  evaluateRunningTrips()
+
+  const statements = buildFarmerStatementsInternal()
+  const completedOrders = mockState.orders.filter(
+    (o) => o.delivery_status === 'SELESAI'
+  )
+  const completedTrips = mockState.aiRecommendations.filter(
+    (r) => r.status === 'SELESAI'
+  )
+
+  const intakeKg = roundKg(
+    mockState.batches.reduce((sum, b) => sum + b.weight_kg, 0)
+  )
+  const soldKg = roundKg(
+    statements.reduce((sum, s) => sum + s.sold_kg, 0)
+  )
+  const totalShrinkageKg = roundKg(
+    mockState.batches.reduce((sum, b) => sum + b.total_shrinkage_kg, 0)
+  )
+  const totalOfflineSoldKg = roundKg(
+    mockState.batches.reduce((sum, b) => sum + b.total_offline_sold_kg, 0)
+  )
+
+  const foodLossRate =
+    intakeKg > 0 ? round1((totalShrinkageKg / intakeKg) * 100) : 0.0
+  const baselineLossRate = DOMAIN_PARAMS.baseline_food_loss_rate_percent
+  const foodLossAvoidedKg = Math.max(
+    0.0,
+    round1((intakeKg * (baselineLossRate - foodLossRate)) / 100)
+  )
+
+  const grossRevenue = completedOrders.reduce(
+    (sum, o) => sum + o.total_amount,
+    0
+  )
+  const farmerPayableTotal = statements.reduce(
+    (sum, s) => sum + s.farmer_payable_amount,
+    0
+  )
+  const logisticsCostTotal = completedTrips.reduce(
+    (sum, r) => sum + (r.metrics?.total_cost || 0),
+    0
+  )
+  const grossSurplus = grossRevenue - farmerPayableTotal
+  const netKas = grossSurplus - logisticsCostTotal
+
+  const kasPerKgPotential =
+    soldKg > 0 ? roundHalfUp(netKas / soldKg) : null
+  const avgFarmerPrice =
+    soldKg > 0 ? roundHalfUp(farmerPayableTotal / soldKg) : null
+  const baselineFarmerPrice = DOMAIN_PARAMS.baseline_farmer_price_per_kg
+  const farmerPriceUplift =
+    avgFarmerPrice !== null
+      ? round1((avgFarmerPrice / baselineFarmerPrice - 1) * 100)
+      : null
+  const logisticsCostPerKg =
+    soldKg > 0 ? roundHalfUp(logisticsCostTotal / soldKg) : null
+
+  const savingsValues = completedTrips
+    .map((r) => r.metrics?.savings_vs_separate_trips_percent)
+    .filter((v) => v !== null && v !== undefined)
+  const savingsPercent =
+    savingsValues.length > 0
+      ? roundHalfUp(
+          savingsValues.reduce((sum, v) => sum + v, 0) / savingsValues.length
+        )
+      : null
+
+  return {
+    as_of: getSimNow(),
+    intake_kg: intakeKg,
+    sold_kg: soldKg,
+    total_shrinkage_kg: totalShrinkageKg,
+    total_offline_sold_kg: totalOfflineSoldKg,
+    food_loss_rate_percent: foodLossRate,
+    baseline_food_loss_rate_percent: baselineLossRate,
+    food_loss_avoided_kg: foodLossAvoidedKg,
+    gross_revenue: grossRevenue,
+    farmer_payable_total: farmerPayableTotal,
+    kas_kelompok_tani: {
+      gross_surplus: grossSurplus,
+      logistics_cost_total: logisticsCostTotal,
+      net: netKas,
+    },
+    kas_per_kg_potential: kasPerKgPotential,
+    avg_farmer_price_per_kg: avgFarmerPrice,
+    baseline_farmer_price_per_kg: baselineFarmerPrice,
+    farmer_price_uplift_percent: farmerPriceUplift,
+    logistics_cost_per_kg: logisticsCostPerKg,
+    savings_vs_separate_trips_percent: savingsPercent,
+    note: 'Estimasi berdasarkan data simulasi.',
+  }
 }

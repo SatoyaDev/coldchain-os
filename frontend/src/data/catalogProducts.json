@@ -7,14 +7,17 @@
     "grade": "A",
     "price_per_kg": 55000,
     "original_price_per_kg": 55000,
-    "available_stock_kg": 25,
-    "min_remaining_shelf_life_hours": 74,
+    "available_stock_kg": 25.0,
+    "min_remaining_shelf_life_hours": 170.0,
+    "sellable_until": "2026-12-25T20:00:00+08:00",
+    "min_lead_time_days": 2,
+    "preorder_allowed": true,
     "origin_tag": "Cold Storage Terpantau",
     "highlights": [
       "Ukuran besar dan bentuk mulus",
-      "Daya simpan panjang (> 48 jam)"
+      "Daya simpan panjang (> 96 jam)"
     ],
-    "transparency_note": "Disimpan stabil di cold storage mitra. Prediksi sisa kesegaran: 74 jam.",
+    "transparency_note": "Disimpan stabil di cold storage mitra. Prediksi sisa kesegaran: 170 jam.",
     "source_batch_ids": ["BATCH-BDG-001"]
   },
   {
@@ -25,14 +28,17 @@
     "grade": "B",
     "price_per_kg": 45000,
     "original_price_per_kg": 45000,
-    "available_stock_kg": 15,
-    "min_remaining_shelf_life_hours": 62,
+    "available_stock_kg": 15.0,
+    "min_remaining_shelf_life_hours": 158.0,
+    "sellable_until": "2026-12-25T08:00:00+08:00",
+    "min_lead_time_days": 2,
+    "preorder_allowed": true,
     "origin_tag": "Cold Storage Terpantau",
     "highlights": [
       "Rasa manis segar dengan ukuran bervariasi",
-      "Daya simpan panjang (> 48 jam)"
+      "Daya simpan panjang (> 96 jam)"
     ],
-    "transparency_note": "Disimpan stabil di cold storage mitra. Prediksi sisa kesegaran: 62 jam.",
+    "transparency_note": "Disimpan stabil di cold storage mitra. Prediksi sisa kesegaran: 158 jam.",
     "source_batch_ids": ["BATCH-BDG-005"]
   },
   {
@@ -41,13 +47,16 @@
     "title": "Flash Sale — Grade A",
     "tier": "FLASH_SALE",
     "grade": "A",
-    "price_per_kg": 39000,
+    "price_per_kg": 38500,
     "original_price_per_kg": 55000,
-    "available_stock_kg": 0,
+    "available_stock_kg": 0.0,
     "min_remaining_shelf_life_hours": null,
+    "sellable_until": null,
+    "min_lead_time_days": 0,
+    "preorder_allowed": false,
     "origin_tag": "Langsung dari Hub Bedugul",
     "highlights": [
-      "Harga hemat dinamis FEFO (<= 48 jam)",
+      "Harga hemat dinamis FEFO (<= 96 jam)",
       "Cocok untuk olahan jus, pastry, dan dapur hari ini"
     ],
     "transparency_note": "Saat ini seluruh stok Flash Sale Grade A telah teralokasi ke pesanan aktif.",
@@ -59,10 +68,13 @@
     "title": "Flash Sale — Grade B",
     "tier": "FLASH_SALE",
     "grade": "B",
-    "price_per_kg": 32000,
+    "price_per_kg": 36000,
     "original_price_per_kg": 45000,
-    "available_stock_kg": 0,
+    "available_stock_kg": 0.0,
     "min_remaining_shelf_life_hours": null,
+    "sellable_until": null,
+    "min_lead_time_days": 0,
+    "preorder_allowed": false,
     "origin_tag": "Langsung dari Hub Bedugul",
     "highlights": [
       "Harga ekonomis untuk kebutuhan olahan selai dan minuman",

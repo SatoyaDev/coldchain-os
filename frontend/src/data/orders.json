@@ -1,175 +1,181 @@
 [
   {
-    "order_id": "ORD-20261215-01",
-    "buyer_name": "Kafe & Bakery Ubud Segar",
-    "buyer_type": "KAFE_BAKERY",
-    "delivery_location_id": "LOC-PBL-04",
-    "delivery_location_name": "Kafe & Bakery Ubud Segar",
-    "delivery_date": "2026-12-16",
-    "created_at": "2026-12-15T09:15:00+08:00",
-    "items": [
-      {
-        "product_id": "CAT-PREM-B",
-        "title": "Stroberi Premium — Grade B",
-        "qty_kg": 10,
-        "price_per_kg": 45000,
-        "subtotal": 450000,
-        "allocations": [
-          {
-            "batch_id": "BATCH-BDG-005",
-            "qty_kg": 10
-          }
-        ]
-      }
-    ],
-    "total_amount": 450000,
-    "delivery_status": "PESANAN_MASUK",
-    "delivery_leg": null,
-    "trip_recommendation_id": null,
-    "tracking_steps": [
-      {
-        "step": "PESANAN_MASUK",
-        "label": "Pesanan Masuk",
-        "done": true,
-        "time": "09:15"
-      },
-      {
-        "step": "DISIAPKAN_DI_HUB",
-        "label": "Disiapkan di Hub",
-        "done": false,
-        "time": null
-      },
-      {
-        "step": "DIANGKUT_TRUK",
-        "label": "Diangkut Truk",
-        "done": false,
-        "time": null
-      },
-      {
-        "step": "TIBA_DI_PEMBELI",
-        "label": "Tiba di Pembeli",
-        "done": false,
-        "time": null
-      }
-    ],
-    "farmer_receipt_preview_optional": null
-  },
-  {
-    "order_id": "ORD-20261215-02",
+    "order_id": "ORD-20261219-02",
+    "order_type": "REGULER",
+    "payment_status": "LUNAS",
     "buyer_name": "Dapur MBG Denpasar Barat",
     "buyer_type": "DAPUR_MBG",
+    "recipient_name": "Pak Made Santosa",
+    "recipient_phone": "081200000001",
     "delivery_location_id": "LOC-PBL-01",
     "delivery_location_name": "Dapur MBG Denpasar Barat",
-    "delivery_date": "2026-12-16",
-    "created_at": "2026-12-15T10:20:00+08:00",
+    "requested_delivery_date": "2026-12-19",
+    "delivery_date": "2026-12-19",
+    "created_at": "2026-12-19T06:40:00+08:00",
     "items": [
       {
         "product_id": "CAT-FLASH-A",
         "title": "Flash Sale — Grade A",
-        "qty_kg": 18,
-        "price_per_kg": 39000,
-        "subtotal": 702000,
+        "qty_kg": 18.0,
+        "actual_qty_kg": null,
+        "price_per_kg": 38500,
+        "subtotal": 693000,
         "allocations": [
-          {
-            "batch_id": "BATCH-BDG-003",
-            "qty_kg": 18
-          }
+          { "batch_id": "BATCH-BDG-003", "qty_kg": 18.0 }
         ]
       }
     ],
-    "total_amount": 702000,
-    "delivery_status": "DISIAPKAN_DI_HUB",
+    "total_amount": 693000,
+    "delivery_status": "SEDANG_DISIAPKAN",
     "delivery_leg": "OUTBOUND",
     "trip_recommendation_id": "REC-AI-101",
+    "ready_to_ship_at": null,
+    "dispatched_at": null,
+    "arrived_at": null,
+    "received_at": null,
+    "receipt_notes": null,
+    "negotiation_notes": null,
+    "whatsapp_draft_message": null,
+    "whatsapp_url": null,
     "tracking_steps": [
-      {
-        "step": "PESANAN_MASUK",
-        "label": "Pesanan Masuk",
-        "done": true,
-        "time": "10:20"
-      },
-      {
-        "step": "DISIAPKAN_DI_HUB",
-        "label": "Disiapkan di Hub",
-        "done": true,
-        "time": "10:45"
-      },
-      {
-        "step": "DIANGKUT_TRUK",
-        "label": "Diangkut Truk",
-        "done": false,
-        "time": null
-      },
-      {
-        "step": "TIBA_DI_PEMBELI",
-        "label": "Tiba di Pembeli",
-        "done": false,
-        "time": null
-      }
-    ],
-    "farmer_receipt_preview_optional": null
+      { "step": "SEDANG_DISIAPKAN", "label": "Pesanan Sedang Disiapkan", "done": true, "time": "06:40" },
+      { "step": "SIAP_DIKIRIM", "label": "Pesanan Siap Dikirim", "done": false, "time": null },
+      { "step": "SEDANG_DIKIRIM", "label": "Pesanan dalam Proses Pengiriman", "done": false, "time": null },
+      { "step": "SELESAI", "label": "Pesanan Selesai", "done": false, "time": null }
+    ]
   },
   {
-    "order_id": "ORD-20261215-03",
+    "order_id": "ORD-20261219-03",
+    "order_type": "REGULER",
+    "payment_status": "LUNAS",
     "buyer_name": "Hotel Contoh Bedugul",
     "buyer_type": "HOTEL_RITEL",
+    "recipient_name": "Ibu Ni Komang Ayu",
+    "recipient_phone": "081200000002",
     "delivery_location_id": "LOC-PBL-02",
     "delivery_location_name": "Hotel Contoh Bedugul",
-    "delivery_date": "2026-12-16",
-    "created_at": "2026-12-15T11:05:00+08:00",
+    "requested_delivery_date": "2026-12-19",
+    "delivery_date": "2026-12-19",
+    "created_at": "2026-12-18T11:05:00+08:00",
     "items": [
       {
         "product_id": "CAT-PREM-A",
         "title": "Stroberi Premium — Grade A",
-        "qty_kg": 15,
+        "qty_kg": 15.0,
+        "actual_qty_kg": 14.5,
         "price_per_kg": 55000,
-        "subtotal": 825000,
+        "subtotal": 797500,
         "allocations": [
-          {
-            "batch_id": "BATCH-BDG-001",
-            "qty_kg": 15
-          }
+          { "batch_id": "BATCH-BDG-001", "qty_kg": 14.5 }
         ]
       }
     ],
-    "total_amount": 825000,
-    "delivery_status": "DISIAPKAN_DI_HUB",
+    "total_amount": 797500,
+    "delivery_status": "SEDANG_DISIAPKAN",
     "delivery_leg": "RETURN",
     "trip_recommendation_id": "REC-AI-101",
+    "ready_to_ship_at": null,
+    "dispatched_at": null,
+    "arrived_at": null,
+    "received_at": null,
+    "receipt_notes": null,
+    "negotiation_notes": null,
+    "whatsapp_draft_message": null,
+    "whatsapp_url": null,
     "tracking_steps": [
+      { "step": "SEDANG_DISIAPKAN", "label": "Pesanan Sedang Disiapkan", "done": true, "time": "11:05" },
+      { "step": "SIAP_DIKIRIM", "label": "Pesanan Siap Dikirim", "done": false, "time": null },
+      { "step": "SEDANG_DIKIRIM", "label": "Pesanan dalam Proses Pengiriman", "done": false, "time": null },
+      { "step": "SELESAI", "label": "Pesanan Selesai", "done": false, "time": null }
+    ]
+  },
+  {
+    "order_id": "ORD-20261219-04",
+    "order_type": "PRE_ORDER",
+    "payment_status": "MENUNGGU_KESEPAKATAN",
+    "buyer_name": "Hotel Grand Seminyak Resort",
+    "buyer_type": "HOTEL_RITEL",
+    "recipient_name": "Ibu Putu Widyastuti",
+    "recipient_phone": "081200000003",
+    "delivery_location_id": "LOC-PBL-03",
+    "delivery_location_name": "Hotel Grand Seminyak Resort",
+    "requested_delivery_date": "2026-12-23",
+    "delivery_date": null,
+    "created_at": "2026-12-19T07:20:00+08:00",
+    "items": [
       {
-        "step": "PESANAN_MASUK",
-        "label": "Pesanan Masuk",
-        "done": true,
-        "time": "11:05"
-      },
-      {
-        "step": "DISIAPKAN_DI_HUB",
-        "label": "Disiapkan di Hub",
-        "done": true,
-        "time": "11:30"
-      },
-      {
-        "step": "DIANGKUT_TRUK",
-        "label": "Diangkut Truk",
-        "done": false,
-        "time": null
-      },
-      {
-        "step": "TIBA_DI_PEMBELI",
-        "label": "Tiba di Pembeli",
-        "done": false,
-        "time": null
+        "product_id": "CAT-PREM-A",
+        "title": "Stroberi Premium — Grade A",
+        "qty_kg": 50.0,
+        "actual_qty_kg": null,
+        "price_per_kg": 55000,
+        "subtotal": 2750000,
+        "allocations": []
       }
     ],
-    "farmer_receipt_preview_optional": {
-      "farmer_name": "I Wayan Sudarma",
-      "sold_kg": 15,
-      "sold_price_per_kg": 55000,
-      "floor_price_per_kg": 35000,
-      "gross_amount": 825000,
-      "logistics_fee_deduction": 0,
-      "net_to_farmer": 525000
-    }
+    "total_amount": 2750000,
+    "delivery_status": "MENUNGGU_NEGOSIASI",
+    "delivery_leg": null,
+    "trip_recommendation_id": null,
+    "ready_to_ship_at": null,
+    "dispatched_at": null,
+    "arrived_at": null,
+    "received_at": null,
+    "receipt_notes": null,
+    "negotiation_notes": null,
+    "whatsapp_draft_message": "Halo Ibu Putu Widyastuti (Hotel Grand Seminyak Resort), kami menerima pengajuan Pre-Order ORD-20261219-04 untuk Stroberi Premium — Grade A sebanyak 50 kg (target kirim 2026-12-23). Mari kita diskusikan jumlah, harga, dan jadwal pengirimannya.",
+    "whatsapp_url": "https://wa.me/6281200000003?text=Halo%20Ibu%20Putu%20Widyastuti%20(Hotel%20Grand%20Seminyak%20Resort)%2C%20kami%20menerima%20pengajuan%20Pre-Order%20ORD-20261219-04%20untuk%20Stroberi%20Premium%20%E2%80%94%20Grade%20A%20sebanyak%2050%20kg%20(target%20kirim%202026-12-23).%20Mari%20kita%20diskusikan%20jumlah%2C%20harga%2C%20dan%20jadwal%20pengirimannya.",
+    "tracking_steps": [
+      { "step": "MENUNGGU_NEGOSIASI", "label": "Menunggu Negosiasi", "done": true, "time": "07:20" },
+      { "step": "SEDANG_DISIAPKAN", "label": "Pesanan Sedang Disiapkan", "done": false, "time": null },
+      { "step": "SIAP_DIKIRIM", "label": "Pesanan Siap Dikirim", "done": false, "time": null },
+      { "step": "SEDANG_DIKIRIM", "label": "Pesanan dalam Proses Pengiriman", "done": false, "time": null },
+      { "step": "SELESAI", "label": "Pesanan Selesai", "done": false, "time": null }
+    ]
+  },
+  {
+    "order_id": "ORD-20261218-01",
+    "order_type": "REGULER",
+    "payment_status": "LUNAS",
+    "buyer_name": "Hotel Contoh Bedugul",
+    "buyer_type": "HOTEL_RITEL",
+    "recipient_name": "Ibu Ni Komang Ayu",
+    "recipient_phone": "081200000002",
+    "delivery_location_id": "LOC-PBL-02",
+    "delivery_location_name": "Hotel Contoh Bedugul",
+    "requested_delivery_date": "2026-12-18",
+    "delivery_date": "2026-12-18",
+    "created_at": "2026-12-18T08:30:00+08:00",
+    "items": [
+      {
+        "product_id": "CAT-PREM-B",
+        "title": "Stroberi Premium — Grade B",
+        "qty_kg": 10.0,
+        "actual_qty_kg": 10.0,
+        "price_per_kg": 45000,
+        "subtotal": 450000,
+        "allocations": [
+          { "batch_id": "BATCH-BDG-005", "qty_kg": 10.0 }
+        ]
+      }
+    ],
+    "total_amount": 450000,
+    "delivery_status": "SELESAI",
+    "delivery_leg": null,
+    "trip_recommendation_id": null,
+    "ready_to_ship_at": "2026-12-18T11:30:00+08:00",
+    "dispatched_at": "2026-12-18T13:00:00+08:00",
+    "arrived_at": "2026-12-18T14:20:00+08:00",
+    "received_at": "2026-12-18T15:00:00+08:00",
+    "receipt_notes": "Stroberi tiba segar dan sesuai pesanan.",
+    "negotiation_notes": null,
+    "whatsapp_draft_message": null,
+    "whatsapp_url": null,
+    "tracking_steps": [
+      { "step": "SEDANG_DISIAPKAN", "label": "Pesanan Sedang Disiapkan", "done": true, "time": "08:30" },
+      { "step": "SIAP_DIKIRIM", "label": "Pesanan Siap Dikirim", "done": true, "time": "11:30" },
+      { "step": "SEDANG_DIKIRIM", "label": "Pesanan dalam Proses Pengiriman", "done": true, "time": "13:00" },
+      { "step": "SELESAI", "label": "Pesanan Selesai", "done": true, "time": "15:00" }
+    ]
   }
 ]

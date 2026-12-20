@@ -1,0 +1,16 @@
+[
+  {
+    "log_id": 1,
+    "batch_id": "BATCH-BDG-001",
+    "order_id": "ORD-20261219-03",
+    "trip_stop_id": 5,
+    "trip_stop_cargo_id": 17,
+    "recorded_location": "COLD_STORAGE",
+    "expected_kg": 15.0,
+    "actual_kg": 14.5,
+    "shrinkage_kg": 0.5,
+    "reason": "PENYUSUTAN_ALAMI",
+    "notes": "Susut penguapan normal sebelum pengemasan ulang.",
+    "recorded_at": "2026-12-19T07:40:00+08:00"
+  }
+]
