@@ -2,6 +2,7 @@ from logging.config import fileConfig
 
 from sqlalchemy import create_engine, pool
 
+import app.models  # noqa: F401 - daftarkan seluruh 14 model ORM ke Base.metadata
 from alembic import context
 from app.core.config import get_settings
 from app.core.database import Base

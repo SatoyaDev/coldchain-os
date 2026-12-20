@@ -13,7 +13,7 @@ lint:
 check: lint test
 
 seed:
-	@echo "Seed data akan diimplementasikan pada irisan S1."
+	uv run python -m app.seed
 
 openapi:
 	uv run python -c "import json; from pathlib import Path; from app.main import app; Path('openapi.json').write_text(json.dumps(app.openapi(), indent=2), encoding='utf-8')"

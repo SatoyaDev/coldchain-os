@@ -1,11 +1,23 @@
-# Matriks Jarak & Waktu Tempuh Antar Lokasi (Dummy Awal)
-# Digunakan oleh app/domain/routing.py untuk menghitung ETA dan biaya trip (BR-14).
-# Yogi wajib memvalidasi jarak dan durasi tempuh nyata koridor Bedugul - Tabanan - Denpasar.
+# Matriks Jarak & Waktu Tempuh Antar Lokasi v5.0 (Dummy Awal)
+# Dipakai app/domain/routing.py untuk ETA dan biaya trip (BR-14), dan seed.py untuk tabel delivery_locations.
+# Yogi wajib memvalidasi jarak dan durasi nyata koridor Bedugul - Tabanan - Denpasar.
+#
+# Aturan loader:
+#  - Jalur bersifat SIMETRIS: (A,B) dan (B,A) memakai angka yang sama. Cukup tulis satu arah.
+#  - Semua pasangan lokasi harus ada. Jika ada yang hilang, pakai aturan cadangan di bawah.
+#  - ETA stop = jam berangkat stop sebelumnya + duration_minutes;
+#    jam berangkat dari suatu stop = eta + default_stop_dwell_minutes.
 
 metadata:
   source: ""
   status: "dummy"
   default_stop_dwell_minutes: 15
+  # Trip wajib kembali ke HUB (stop terakhir selalu HUB).
+  must_return_to_hub: true
+  # Aturan cadangan bila pasangan tidak ada di matriks:
+  # jarak = haversine(lat, lon) * fallback_circuity_factor; durasi = jarak / kecepatan.
+  fallback_circuity_factor: 1.3
+  fallback_average_speed_kmh: 35
 
 locations:
   - location_id: "LOC-HUB-01"
@@ -45,65 +57,20 @@ locations:
     latitude: -8.6913
     longitude: 115.1682
 
-# Pasangan jarak (km) dan waktu tempuh (menit) dua arah (simetris)
+# Pasangan jarak (km) dan waktu tempuh (menit), dua arah (simetris)
 routes:
-  - from: "LOC-HUB-01"
-    to: "LOC-CS-01"
-    distance_km: 32
-    duration_minutes: 55
-  - from: "LOC-HUB-01"
-    to: "LOC-EXP-01"
-    distance_km: 62
-    duration_minutes: 105
-  - from: "LOC-HUB-01"
-    to: "LOC-PBL-01"
-    distance_km: 50
-    duration_minutes: 85
-  - from: "LOC-HUB-01"
-    to: "LOC-PBL-02"
-    distance_km: 5
-    duration_minutes: 12
-  - from: "LOC-HUB-01"
-    to: "LOC-PBL-03"
-    distance_km: 56
-    duration_minutes: 95
-  - from: "LOC-CS-01"
-    to: "LOC-EXP-01"
-    distance_km: 34
-    duration_minutes: 60
-  - from: "LOC-CS-01"
-    to: "LOC-PBL-01"
-    distance_km: 22
-    duration_minutes: 40
-  - from: "LOC-CS-01"
-    to: "LOC-PBL-02"
-    distance_km: 35
-    duration_minutes: 60
-  - from: "LOC-CS-01"
-    to: "LOC-PBL-03"
-    distance_km: 28
-    duration_minutes: 50
-  - from: "LOC-EXP-01"
-    to: "LOC-PBL-01"
-    distance_km: 14
-    duration_minutes: 30
-  - from: "LOC-EXP-01"
-    to: "LOC-PBL-02"
-    distance_km: 65
-    duration_minutes: 110
-  - from: "LOC-EXP-01"
-    to: "LOC-PBL-03"
-    distance_km: 10
-    duration_minutes: 25
-  - from: "LOC-PBL-01"
-    to: "LOC-PBL-02"
-    distance_km: 53
-    duration_minutes: 90
-  - from: "LOC-PBL-01"
-    to: "LOC-PBL-03"
-    distance_km: 9
-    duration_minutes: 20
-  - from: "LOC-PBL-02"
-    to: "LOC-PBL-03"
-    distance_km: 60
-    duration_minutes: 100
+  - {from: "LOC-HUB-01", to: "LOC-CS-01", distance_km: 32, duration_minutes: 55}
+  - {from: "LOC-HUB-01", to: "LOC-EXP-01", distance_km: 62, duration_minutes: 105}
+  - {from: "LOC-HUB-01", to: "LOC-PBL-01", distance_km: 50, duration_minutes: 85}
+  - {from: "LOC-HUB-01", to: "LOC-PBL-02", distance_km: 5, duration_minutes: 12}
+  - {from: "LOC-HUB-01", to: "LOC-PBL-03", distance_km: 56, duration_minutes: 95}
+  - {from: "LOC-CS-01", to: "LOC-EXP-01", distance_km: 34, duration_minutes: 60}
+  - {from: "LOC-CS-01", to: "LOC-PBL-01", distance_km: 22, duration_minutes: 40}
+  - {from: "LOC-CS-01", to: "LOC-PBL-02", distance_km: 35, duration_minutes: 60}
+  - {from: "LOC-CS-01", to: "LOC-PBL-03", distance_km: 28, duration_minutes: 50}
+  - {from: "LOC-EXP-01", to: "LOC-PBL-01", distance_km: 14, duration_minutes: 30}
+  - {from: "LOC-EXP-01", to: "LOC-PBL-02", distance_km: 65, duration_minutes: 110}
+  - {from: "LOC-EXP-01", to: "LOC-PBL-03", distance_km: 10, duration_minutes: 25}
+  - {from: "LOC-PBL-01", to: "LOC-PBL-02", distance_km: 53, duration_minutes: 90}
+  - {from: "LOC-PBL-01", to: "LOC-PBL-03", distance_km: 9, duration_minutes: 20}
+  - {from: "LOC-PBL-02", to: "LOC-PBL-03", distance_km: 60, duration_minutes: 100}

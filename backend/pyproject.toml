@@ -8,6 +8,7 @@ dependencies = [
     "fastapi>=0.168.1",
     "psycopg[binary]>=3.3.10",
     "pydantic-settings>=2.16.4",
+    "pyyaml>=6.0",
     "sqlalchemy>=2.0",
     "tzdata>=2026.6",
     "uvicorn[standard]>=0.58.0",
@@ -20,6 +21,8 @@ testpaths = ["tests"]
 [tool.ruff]
 target-version = "py312"
 line-length = 100
+# Migrasi hasil autogenerate Alembic tidak dirapikan (jangan diubah setelah diterapkan ke Neon).
+extend-exclude = ["alembic/versions"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM"]

@@ -13,6 +13,14 @@ def _ensure_wita(dt: datetime) -> datetime:
     return dt.astimezone(WITA_TZ)
 
 
+def to_wita(dt: datetime) -> datetime:
+    """Mengembalikan objek datetime dalam zona waktu Asia/Makassar (+08:00).
+
+    Berguna saat membaca DateTime dari SQLite yang mengembalikan datetime naive.
+    """
+    return _ensure_wita(dt)
+
+
 def now() -> datetime:
     """Mengembalikan waktu saat ini dalam zona WITA (atau jam simulasi jika disetel)."""
     if _simulated_now is not None:
