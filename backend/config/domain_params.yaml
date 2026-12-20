@@ -1,82 +1,188 @@
-# Parameter Domain ColdChain OS
-# Aturan: Semua angka di bawah ini adalah DUMMY awal agar sistem dapat berjalan.
-# Yogi (Riset) wajib mengisi field `source` dan mengubah `status` menjadi `validated`.
+# Parameter Domain ColdChain OS v5.0 rev. 4 (sinkron dengan API_CONTRACT v5.0 Final rev. 4)
+# ATURAN:
+#  - Semua angka di bawah ini DUMMY awal agar sistem dapat berjalan.
+#  - Yogi (Riset) wajib mengisi `source` dan mengubah `status` menjadi `validated`.
+#  - Kode TIDAK BOLEH menanam angka domain; semua dibaca dari file ini (dan route_matrix.yaml).
+#  - Loader wajib memvalidasi: 0 <= forecast p_premium <= 1 - p_susut (p_flash = 1 - p_premium - p_susut), dan
+#    max_hours tertinggi di flash_sale_discount_tiers == flash_sale_threshold_hours, dan
+#    semua rute di allocation.allowed_routes termasuk {LANGSUNG_JUAL, COLD_STORAGE, EKSPOR}.
 
+meta:
+  version: "5.0-rev4"
+  updated: "2026-12-20"
+
+# ---------------------------------------------------------------------------
+# 1. UMUR SIMPAN (S2)
+# Semantik: base_shelf_life_hours berlaku pada suhu reference_temp_c.
+# Pada suhu T, tiap 1 jam nyata menguras umur simpan sebanyak
+#   laju = q10_coefficient ^ ((T - reference_temp_c) / 10)   jam umur simpan.
+# sisa = base - sum(jam_fase * laju_fase). Fase 1 = di luar (suhu BMKG/fallback),
+# fase 2 = di dalam cold storage (suhu fasilitas). Lihat BR-06.
+# Tingkat kematangan adalah dasar umur simpan awal, karena umur simpan sebelum
+# masuk sistem tidak diketahui.
+# ---------------------------------------------------------------------------
 shelf_life:
-  q10_coefficient:
-    value: 2.5
-    unit: "ratio"
-    source: ""
-    status: "dummy"
-  reference_temp_c:
-    value: 2.0
-    unit: "celsius"
-    source: ""
-    status: "dummy"
-  reference_humidity_percent:
-    value: 90
-    unit: "percent"
-    source: ""
-    status: "dummy"
+  q10_coefficient: {value: 2.5, unit: "ratio", source: "", status: "dummy"}
+  reference_temp_c: {value: 2.0, unit: "celsius", source: "", status: "dummy"}
   base_shelf_life_hours:
-    SANGAT_MATANG:
-      value: 24.0
-      source: ""
-      status: "dummy"
-    CUKUP_MATANG:
-      value: 96.0
-      source: ""
-      status: "dummy"
-    SIAP_EKSPOR:
-      value: 144.0
-      source: ""
-      status: "dummy"
-  premium_min_remaining_hours:
-    value: 48.0
-    unit: "hours"
-    source: "Kesepakatan batas kategori tim (BR-02)"
-    status: "dummy"
+    SANGAT_MATANG: {value: 72.0, unit: "hours", source: "", status: "dummy"}
+    CUKUP_MATANG: {value: 216.0, unit: "hours", source: "Dummy: stroberi segar cold storage ~5-10 hari", status: "dummy"}
+    SIAP_EKSPOR: {value: 240.0, unit: "hours", source: "", status: "dummy"}
+  # Ambang kategori (BR-02): sisa > ambang = PREMIUM; sisa <= ambang = FLASH_SALE.
+  flash_sale_threshold_hours: {value: 96.0, unit: "hours", source: "Dummy 4 hari, menunggu Yogi", status: "dummy"}
+  # Batas minimum sisa umur saat tiba di pembeli (BR-11). Di bawahnya: beri warnings.
+  min_remaining_on_arrival_hours: {value: 24.0, unit: "hours", source: "", status: "dummy"}
+  # Batas simpan SANGAT_MATANG di hub sejak intake_time (BR-22). Setelah terlewati,
+  # sistem memberi advisory SEGERA_PINDAH_COLD_STORAGE; pengelola yang memutuskan.
+  sangat_matang_max_hours_at_hub: {value: 4.0, unit: "hours", source: "Literatur: penundaan pendinginan di suhu ruang cepat menurunkan kelayakan jual (4 jam ~ -37% pada 25C); angka lokal menunggu Yogi", status: "dummy"}
+  # Batas simpan di hub untuk batch yang akan ke cold storage (dasar pickup_deadline, BR-25).
+  max_hours_before_cold_storage: {value: 6.0, unit: "hours", source: "", status: "dummy"}
+  # Susut umur simpan selama perjalanan ke pembeli (BR-23), dalam jam umur simpan setara suhu referensi.
+  transit_shelf_life_loss_hours: {value: 8.0, unit: "hours", source: "Dummy: kira-kira 1,4 jam perjalanan tanpa box termal pada suhu ruang", status: "dummy"}
 
+# ---------------------------------------------------------------------------
+# 2. HARGA (S3)
+# ---------------------------------------------------------------------------
 pricing:
+  # Harga pasar premium acuan per grade (P_premium pada rumus BR-18).
   normal_price_per_kg:
-    A:
-      value: 55000
-      unit: "IDR"
-      source: ""
-      status: "dummy"
-    B:
-      value: 42000
-      unit: "IDR"
-      source: ""
-      status: "dummy"
-  flash_sale_discount_percent:
-    # Diskon bertingkat berdasarkan sisa jam (tetap ditahan di floor_price sesuai BR-01)
-    under_48h:
-      value: 20
-      source: ""
-      status: "dummy"
-    under_24h:
-      value: 35
-      source: ""
-      status: "dummy"
-  cold_storage_fee_per_kg_per_day:
-    value: 2000
-    unit: "IDR"
+    A: {value: 55000, unit: "IDR", source: "", status: "dummy"}
+    B: {value: 42000, unit: "IDR", source: "", status: "dummy"}
+  # Referensi biaya produksi dan margin petani: hanya default/petunjuk di form dan seed.
+  # Harga dasar (floor) SELALU = production_cost_per_kg + farmer_margin_per_kg (BR-01).
+  farmer_price_reference:
+    A: {production_cost_per_kg: 28000, farmer_margin_per_kg: 7000, source: "", status: "dummy"}
+    B: {production_cost_per_kg: 22000, farmer_margin_per_kg: 5500, source: "", status: "dummy"}
+  # Diskon FLASH_SALE bertingkat. Dipakai saat setoran untuk membuat jadwal harga flash sale
+  # (snapshot per batch, BR-21): harga tier = max(round(final * (1 - diskon/100)), floor).
+  # Saat berjalan, dipilih tier dengan max_hours terkecil yang >= sisa jam.
+  # Tier terbesar harus sama dengan flash_sale_threshold_hours.
+  flash_sale_discount_tiers:
     source: ""
     status: "dummy"
+    tiers:
+      - {max_hours: 24, discount_percent: 40}
+      - {max_hours: 48, discount_percent: 30}
+      - {max_hours: 96, discount_percent: 20}
+  # Harga ekspor acuan per grade, hanya untuk memperkirakan margin rute EKSPOR pada rekomendasi alokasi.
+  export_price_per_kg:
+    A: {value: 48000, unit: "IDR", source: "", status: "dummy"}
+    B: {value: 36000, unit: "IDR", source: "", status: "dummy"}
+  cold_storage_fee_per_kg_per_day: {value: 2000, unit: "IDR", source: "", status: "dummy"}
+  # Rumus harga rekomendasi / batas atas (BR-18). Menunggu mekanisme final Yogi.
+  #   upper_bound = (P_premium*p_premium) + (P_flash*p_flash) - C_logistik - C_operasional
+  #   P_premium = harga pasar stroberi periode sebelumnya = pricing.normal_price_per_kg[grade]
+  #   P_flash   = P_premium * (1 - p_flash_reference_discount_percent/100)
+  #   p_premium = hasil forecast exponential smoothing (bagian sales_forecast di bawah)
+  #   p_flash   = 1 - p_premium - p_susut
+  # Hasil upper_bound = harga rekomendasi premium untuk pengelola.
+  upper_bound_formula:
+    p_susut: {value: 0.10, unit: "fraction", source: "", status: "dummy"}
+    p_flash_reference_discount_percent: {value: 30, unit: "percent", source: "", status: "dummy"}
+    c_logistik_per_kg: {value: 5000, unit: "IDR", source: "", status: "dummy"}
+    c_operasional_per_kg: {value: 1500, unit: "IDR", source: "", status: "dummy"}
+  # Prakiraan persentase produk premium yang terjual pada periode berikutnya.
+  # Simple exponential smoothing: s_1 = x_1; s_t = alpha*x_t + (1-alpha)*s_{t-1}; forecast = s_terakhir.
+  # Riwayat di bawah DUMMY (porsi premium terjual per periode); Yogi mengganti dengan data/asumsi bersumber.
+  sales_forecast:
+    method: "SIMPLE_EXPONENTIAL_SMOOTHING"
+    alpha: {value: 0.3, unit: "fraction", source: "", status: "dummy"}
+    premium_share_history: {values: [0.55, 0.62, 0.58, 0.65, 0.60], period: "mingguan", source: "", status: "dummy"}
+  # Pengecekan floor (BR-18): jika upper_bound < floor, naikkan P_premium (P_flash ikut) bertahap
+  # lalu hitung ulang. Mekanisme yang lebih realistis sedang dicari Yogi; hanya isi fungsi yang berubah.
+  price_escalation:
+    step_percent: {value: 5.0, unit: "percent", source: "Placeholder; menunggu mekanisme Yogi", status: "dummy"}
+    max_iterations: {value: 20, unit: "count", source: "Placeholder; menunggu mekanisme Yogi", status: "dummy"}
+
+# ---------------------------------------------------------------------------
+# 3. PESANAN & LOGISTIK (S6, S7)
+# ---------------------------------------------------------------------------
+orders:
+  # Jam antar default untuk proyeksi umur layak jual dan pickup_deadline (BR-23, BR-25).
+  default_delivery_time: {value: "09:00", unit: "HH:MM WITA", source: "", status: "dummy"}
+  # Lead time per kategori produk (BR-17). Pesanan campuran memakai nilai terbesar.
+  min_lead_time_days:
+    PREMIUM: {value: 2, unit: "days", source: "Keputusan tim (H+2)", status: "dummy"}
+    FLASH_SALE: {value: 0, unit: "days", source: "Stok flash sale berumur pendek (SANGAT_MATANG di suhu ruang ~12 jam pada angka dummy); perlu ditinjau Yogi", status: "dummy"}
+  preorder_allowed_categories: ["PREMIUM"]
+
+routing:
+  max_intermediate_stops: {value: 6, unit: "count", source: "Batas MVP", status: "dummy"}
+  must_return_to_hub: true
+
+# Rekomendasi Alokasi Batch (BR-24). Skor = estimated_net_margin_per_kg * risk_multiplier[risk].
+allocation:
+  allowed_routes:
+    SANGAT_MATANG: ["LANGSUNG_JUAL", "COLD_STORAGE"]
+    CUKUP_MATANG: ["COLD_STORAGE", "LANGSUNG_JUAL"]
+    SIAP_EKSPOR: ["EKSPOR", "COLD_STORAGE"]
+  # LLM hanya boleh memilih di antara rute feasible yang skornya selisih <= nilai ini dari yang terbaik.
+  tie_margin_percent: {value: 5.0, unit: "percent", source: "", status: "dummy"}
+  # Risiko dari sisa umur terproyeksi saat dijual: >= low_min_hours RENDAH; >= medium_min_hours SEDANG; selain itu TINGGI.
+  risk_levels:
+    low_min_hours: {value: 96.0, unit: "hours", source: "", status: "dummy"}
+    medium_min_hours: {value: 48.0, unit: "hours", source: "", status: "dummy"}
+  risk_multiplier:
+    RENDAH: {value: 1.0, source: "", status: "dummy"}
+    SEDANG: {value: 0.8, source: "", status: "dummy"}
+    TINGGI: {value: 0.5, source: "", status: "dummy"}
+
+# Rencana pengiriman otomatis (BR-25).
+planning:
+  planning_horizon_hours: {value: 24, unit: "hours", source: "", status: "dummy"}
+  export_handover:
+    export_default_handover_days: {value: 1, unit: "days", source: "", status: "dummy"}
+    export_handover_time: {value: "10:00", unit: "HH:MM WITA", source: "", status: "dummy"}
+
+# Batas pelaporan timbang ulang (BR-19). Opsional, hanya untuk peringatan susut (bukan TERJUAL_OFFLINE).
+reweigh:
+  expected_natural_shrinkage_percent: {value: 2.0, unit: "percent", source: "", status: "dummy"}
+  high_shrinkage_warning_percent: {value: 5.0, unit: "percent", source: "", status: "dummy"}
+
+# Armada sewa (sumber seed tabel vehicles). Uang integer, kapasitas kg.
+vehicles:
+  source: ""
+  status: "dummy"
+  items:
+    - {vehicle_id: "VEH-01", vendor_name: "Mitra Sewa Bali Fresh Trans", vehicle_type: "Pick-up Bak Terbuka", plate_number: "DK 1234 AB", capacity_kg: 80.0, has_thermal_box: false, base_fee: 100000, per_km_fee: 2000, is_available: true}
+    - {vehicle_id: "VEH-02", vendor_name: "Mitra Sewa Bali Fresh Trans", vehicle_type: "Pick-up Box Termal", plate_number: "DK 9021 FC", capacity_kg: 150.0, has_thermal_box: true, base_fee: 150000, per_km_fee: 2500, is_available: true}
+    - {vehicle_id: "VEH-03", vendor_name: "Mitra Sewa Bali Fresh Trans", vehicle_type: "Truk Box Pendingin", plate_number: "DK 8800 FD", capacity_kg: 400.0, has_thermal_box: true, base_fee: 350000, per_km_fee: 4000, is_available: true}
+
+# Mitra cold storage (sumber seed tabel cold_storages). location_id merujuk route_matrix.yaml.
+cold_storages:
+  source: ""
+  status: "dummy"
+  items:
+    - {cold_storage_id: "CS-01", location_id: "LOC-CS-01", partner_name: "Cold Storage Mitra Tabanan", current_temp_c: 2.0, safe_min_temp_c: 0.0, safe_max_temp_c: 4.0, capacity_total_kg: 200.0, capacity_used_kg_initial: 65.0}
+
+# ---------------------------------------------------------------------------
+# 3b. DAMPAK (BR-27; hanya untuk ringkasan, bukan aturan transaksi)
+# Semua angka DUMMY. Yogi mencari sumber (mis. data susut pascapanen stroberi
+# dan harga tengkulak lokal). Tampilkan sebagai "estimasi berdasarkan data simulasi".
+# ---------------------------------------------------------------------------
+impact:
+  baseline_food_loss_rate_percent: {value: 25.0, unit: "%", source: "", status: "dummy"}
+  baseline_farmer_price_per_kg:
+    A: {value: 30000, unit: "IDR/kg", source: "harga tengkulak lokal (belum ada)", status: "dummy"}
+    B: {value: 24000, unit: "IDR/kg", source: "harga tengkulak lokal (belum ada)", status: "dummy"}
+
+# ---------------------------------------------------------------------------
+# 4. SIMULASI & LAYANAN EKSTERNAL (S5, S8)
+# ---------------------------------------------------------------------------
+simulation:
+  initial_simulated_now: "2026-12-19T12:00:00+08:00"
+  storage_temp_min_c: -5.0
+  storage_temp_max_c: 40.0
+  advance_time_max_hours: 168
+
+external_services:
+  bmkg: {timeout_seconds: 5, max_retries: 2}
+  llm: {timeout_seconds: 20, max_retries: 1}
 
 bmkg_fallback:
   region: "Kecamatan Baturiti (Bedugul), Tabanan, Bali"
-  adm4_code:
-    value: "51.02.07.2001"
-    source: "Kode wilayah administrasi Baturiti/Candikuning"
-    status: "dummy"
-  temperature_c:
-    value: 21.5
-    source: ""
-    status: "dummy"
-  humidity_percent:
-    value: 82
-    source: ""
-    status: "dummy"
-  condition: "Berawan Tebal"
+  # WAJIB diverifikasi Yogi ke kode wilayah BMKG yang sah.
+  adm4_code: {value: "51.02.07.2001", source: "Perlu verifikasi kode wilayah Baturiti/Candikuning", status: "dummy"}
+  temperature_c: {value: 21.5, unit: "celsius", source: "", status: "dummy"}
+  humidity_percent: {value: 82, unit: "percent", source: "", status: "dummy"}
+  condition: {value: "Berawan Tebal", source: "", status: "dummy"}
