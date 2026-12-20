@@ -1,3 +1,4 @@
+import { Suspense, lazy } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AppDataProvider } from './context/AppDataContext'
 import BuyerLayout from './components/layout/BuyerLayout'
@@ -8,6 +9,9 @@ import PlaceholderPage from './pages/PlaceholderPage'
 import HubDashboardPage from './pages/hub/HubDashboardPage'
 import HubSetoranPage from './pages/hub/HubSetoranPage'
 import HubStokPage from './pages/hub/HubStokPage'
+
+const HubRencanaPage = lazy(() => import('./pages/hub/HubRencanaPage'))
+const HubOperasionalPage = lazy(() => import('./pages/hub/HubOperasionalPage'))
 
 function App() {
   return (
@@ -25,23 +29,29 @@ function App() {
             <Route
               path="rencana"
               element={
-                <PlaceholderPage
-                  sectionLabel="Pengelola Hub"
-                  title="Rencana Pengiriman"
-                  sliceTag="UI-3"
-                  description="Tinjau rencana pengiriman dua arah dari AI, log tool calls, setujui/tolak dengan alasan, atau susun ulang dengan instruksi."
-                />
+                <Suspense
+                  fallback={
+                    <div className="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 text-sm text-[var(--text-secondary)]">
+                      Memuat halaman Rencana Pengiriman...
+                    </div>
+                  }
+                >
+                  <HubRencanaPage />
+                </Suspense>
               }
             />
             <Route
               path="operasional"
               element={
-                <PlaceholderPage
-                  sectionLabel="Pengelola Hub"
-                  title="Operasional"
-                  sliceTag="UI-3"
-                  description="Kelola 4 sub-menu operasional (Harus Disiapkan, Menunggu Dikirim, Sedang Dikirim, Terselesaikan), timbang ulang susut, dan berangkatkan armada."
-                />
+                <Suspense
+                  fallback={
+                    <div className="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 text-sm text-[var(--text-secondary)]">
+                      Memuat halaman Pesanan &amp; Operasional...
+                    </div>
+                  }
+                >
+                  <HubOperasionalPage />
+                </Suspense>
               }
             />
             <Route
