@@ -12,6 +12,8 @@ import HubStokPage from './pages/hub/HubStokPage'
 
 const HubRencanaPage = lazy(() => import('./pages/hub/HubRencanaPage'))
 const HubOperasionalPage = lazy(() => import('./pages/hub/HubOperasionalPage'))
+const HubDampakPage = lazy(() => import('./pages/hub/HubDampakPage'))
+const HubNegosiasiPage = lazy(() => import('./pages/hub/HubNegosiasiPage'))
 
 function App() {
   return (
@@ -57,23 +59,29 @@ function App() {
             <Route
               path="dampak"
               element={
-                <PlaceholderPage
-                  sectionLabel="Pengelola Hub"
-                  title="Kas & Dampak"
-                  sliceTag="UI-4"
-                  description="Nota petani per penjualan selesai, pencatatan kas kelompok tani, dan ringkasan dampak pengurangan susut pangan."
-                />
+                <Suspense
+                  fallback={
+                    <div className="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 text-sm text-[var(--text-secondary)]">
+                      Memuat halaman Kas Kelompok &amp; Dampak...
+                    </div>
+                  }
+                >
+                  <HubDampakPage />
+                </Suspense>
               }
             />
             <Route
               path="negosiasi"
               element={
-                <PlaceholderPage
-                  sectionLabel="Pengelola Hub"
-                  title="Negosiasi Pre-Order"
-                  sliceTag="UI-4"
-                  description="Daftar pengajuan pre-order Premium, tautan draf WhatsApp pembeli, dan formulir pencatatan kesepakatan multi-item."
-                />
+                <Suspense
+                  fallback={
+                    <div className="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 text-sm text-[var(--text-secondary)]">
+                      Memuat halaman Negosiasi Pre-Order...
+                    </div>
+                  }
+                >
+                  <HubNegosiasiPage />
+                </Suspense>
               }
             />
           </Route>
