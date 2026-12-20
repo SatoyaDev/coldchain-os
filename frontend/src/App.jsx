@@ -6,6 +6,8 @@ import ErrorToast from './components/ui/ErrorToast'
 import RoleSelectPage from './pages/RoleSelectPage'
 import PlaceholderPage from './pages/PlaceholderPage'
 import HubDashboardPage from './pages/hub/HubDashboardPage'
+import HubSetoranPage from './pages/hub/HubSetoranPage'
+import HubStokPage from './pages/hub/HubStokPage'
 
 function App() {
   return (
@@ -18,28 +20,8 @@ function App() {
           {/* Area Pengelola Hub */}
           <Route path="/hub" element={<HubLayout />}>
             <Route index element={<HubDashboardPage />} />
-            <Route
-              path="setoran"
-              element={
-                <PlaceholderPage
-                  sectionLabel="Pengelola Hub"
-                  title="Input Setoran"
-                  sliceTag="UI-2"
-                  description="Alur input setoran tiga langkah (setoran petani, penentuan harga per grade + persetujuan WA, serta keputusan rekomendasi alokasi AI)."
-                />
-              }
-            />
-            <Route
-              path="stok"
-              element={
-                <PlaceholderPage
-                  sectionLabel="Pengelola Hub"
-                  title="Stok"
-                  sliceTag="UI-2"
-                  description="Pemantauan seluruh batch stroberi, umur simpan dua fase, harga manual/otomatis, advisory batas simpan hub, dan penjualan offline."
-                />
-              }
-            />
+            <Route path="setoran" element={<HubSetoranPage />} />
+            <Route path="stok" element={<HubStokPage />} />
             <Route
               path="rencana"
               element={

@@ -1,0 +1,475 @@
+import { useEffect, useState } from 'react'
+import { X } from 'lucide-react'
+import { getBatchWeightLogs } from '../../../services/api'
+import {
+  MATURITY_LABELS,
+  formatHours,
+  formatRupiah,
+  formatTemp,
+  formatWeight,
+  formatWitaDateTime,
+} from '../../../utils/formatters'
+import Badge from '../../ui/Badge'
+import Button from '../../ui/Button'
+
+const SHRINKAGE_REASON_LABELS = {
+  PENYUSUTAN_ALAMI: 'Penyusutan Alami',
+  RUSAK_SORTIR: 'Rusak Sortir',
+  KOREKSI_TIMBANG: 'Koreksi Timbang',
+}
+
+/**
+ * Modal Detail Batch monokrom:
+ * menampilkan bobot & invarian, pemantauan 2 fase (null-safe),
+ * jadwal flash sale, catatan konfirmasi petani, riwayat timbang ulang,
+ * serta aksi Catat Penjualan Offline bila berada di HUB & available_kg > 0.
+ */
+export default function BatchDetailModal({
+  batch,
+  onClose,
+  onOpenOfflineSale,
+  handleApiError,
+}) {
+  const [weightLogs, setWeightLogs] = useState([])
+  const [loadingLogs, setLoadingLogs] = useState(false)
+
+  useEffect(() => {
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [onClose])
+
+  useEffect(() => {
+    if (!batch?.batch_id) {
+      return undefined
+    }
+    let cancelled = false
+
+    async function loadLogs() {
+      setLoadingLogs(true)
+      try {
+        const logs = await getBatchWeightLogs(batch.batch_id)
+        if (!cancelled) {
+          setWeightLogs(Array.isArray(logs) ? logs : [])
+        }
+      } catch (error) {
+        if (!cancelled) {
+          handleApiError(error, 'Gagal memuat riwayat timbang ulang batch.')
+        }
+      } finally {
+        if (!cancelled) {
+          setLoadingLogs(false)
+        }
+      }
+    }
+
+    loadLogs()
+    return () => {
+      cancelled = true
+    }
+  }, [batch?.batch_id, handleApiError])
+
+  if (!batch) {
+    return null
+  }
+
+  const phase1 = batch.monitoring_phase_1_outside
+  const phase2 = batch.monitoring_phase_2_cold_storage
+  const schedule = Array.isArray(batch.flash_sale_schedule)
+    ? batch.flash_sale_schedule
+    : null
+  const canRecordOfflineSale =
+    batch.current_location === 'HUB' && Number(batch.available_kg || 0) > 0
+  const maturityLabel =
+    MATURITY_LABELS[batch.maturity_level] || batch.maturity_level
+
+  return (
+    <div
+      className="fixed inset-0 z-40 flex items-center justify-center bg-black/30 p-4"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="batch-detail-modal-title"
+    >
+      <div
+        className="w-full max-w-2xl max-h-[88vh] rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] flex flex-col overflow-hidden"
+        onClick={(event) => event.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex items-start justify-between gap-3 border-b border-[var(--border-default)] px-6 py-4">
+          <div>
+            <p className="text-xs font-medium text-[var(--text-secondary)]">
+              Detail Batch · {batch.farmer_name} ({batch.farmer_phone || '-'})
+            </p>
+            <div className="mt-0.5 flex flex-wrap items-center gap-2">
+              <h2
+                id="batch-detail-modal-title"
+                className="text-lg font-bold text-[var(--text-primary)]"
+              >
+                {batch.batch_id}
+              </h2>
+              <Badge uppercase>{batch.status.replace(/_/g, ' ')}</Badge>
+              <Badge uppercase variant="outline">
+                {maturityLabel} · Grade {batch.grade}
+              </Badge>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Tutup detail batch"
+            className="rounded-[var(--radius-md)] border border-[var(--border-default)] p-1.5 text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Isi Scrollable */}
+        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+          {/* Ringkasan Bobot & Stok */}
+          <section className="space-y-2.5">
+            <h3 className="text-xs font-bold uppercase tracking-wide text-[var(--text-secondary)]">
+              Ringkasan Bobot &amp; Stok
+            </h3>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <div className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-subtle)] px-3 py-2.5">
+                <p className="text-[11px] text-[var(--text-secondary)]">
+                  Bobot awal
+                </p>
+                <p className="mt-0.5 text-sm font-bold text-[var(--text-primary)]">
+                  {formatWeight(batch.weight_kg)}
+                </p>
+              </div>
+              <div className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-subtle)] px-3 py-2.5">
+                <p className="text-[11px] text-[var(--text-secondary)]">
+                  Stok bebas
+                </p>
+                <p className="mt-0.5 text-sm font-bold text-[var(--text-primary)]">
+                  {formatWeight(batch.available_kg)}
+                </p>
+              </div>
+              <div className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-subtle)] px-3 py-2.5">
+                <p className="text-[11px] text-[var(--text-secondary)]">
+                  Total susut
+                </p>
+                <p className="mt-0.5 text-sm font-bold text-[var(--text-primary)]">
+                  {formatWeight(batch.total_shrinkage_kg)}
+                </p>
+              </div>
+              <div className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-subtle)] px-3 py-2.5">
+                <p className="text-[11px] text-[var(--text-secondary)]">
+                  Terjual offline
+                </p>
+                <p className="mt-0.5 text-sm font-bold text-[var(--text-primary)]">
+                  {formatWeight(batch.total_offline_sold_kg)}
+                </p>
+              </div>
+            </div>
+
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 pt-1 text-xs">
+              <div className="flex justify-between gap-2">
+                <dt className="text-[var(--text-secondary)]">Waktu setor</dt>
+                <dd className="font-medium text-[var(--text-primary)]">
+                  {formatWitaDateTime(batch.intake_time)}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-2">
+                <dt className="text-[var(--text-secondary)]">Lokasi saat ini</dt>
+                <dd className="font-medium text-[var(--text-primary)]">
+                  {String(batch.current_location || '-').replace(/_/g, ' ')}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-2">
+                <dt className="text-[var(--text-secondary)]">Rute alokasi</dt>
+                <dd className="font-medium text-[var(--text-primary)]">
+                  {batch.storage_route
+                    ? batch.storage_route.replace(/_/g, ' ')
+                    : 'Belum diputuskan'}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-2">
+                <dt className="text-[var(--text-secondary)]">Layak jual s.d.</dt>
+                <dd className="font-medium text-[var(--text-primary)]">
+                  {batch.sellable_until
+                    ? formatWitaDateTime(batch.sellable_until)
+                    : '—'}
+                </dd>
+              </div>
+            </dl>
+          </section>
+
+          {/* Pemantauan Dua Fase (Null-Safe) */}
+          <section className="space-y-2.5 pt-4 border-t border-[var(--border-default)]">
+            <h3 className="text-xs font-bold uppercase tracking-wide text-[var(--text-secondary)]">
+              Pemantauan Umur Simpan Dua Fase
+            </h3>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* Fase 1 */}
+              <div className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-[var(--text-primary)]">
+                    Fase 1: Di Luar Cold Storage
+                  </p>
+                  {phase1?.source ? (
+                    <Badge variant="outline" className="text-[10px]">
+                      {phase1.source === 'STATIC_FALLBACK'
+                        ? 'Fallback Statis'
+                        : 'BMKG API'}
+                    </Badge>
+                  ) : null}
+                </div>
+                {phase1 ? (
+                  <dl className="space-y-1 text-xs">
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-[var(--text-secondary)]">Suhu ruang</dt>
+                      <dd className="font-medium text-[var(--text-primary)]">
+                        {formatTemp(phase1.ambient_temp_c)} (lembap{' '}
+                        {phase1.humidity_percent}%)
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-[var(--text-secondary)]">
+                        Durasi di luar
+                      </dt>
+                      <dd className="font-medium text-[var(--text-primary)]">
+                        {formatHours(phase1.hours_outside)}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-[var(--text-secondary)]">
+                        Estimasi sisa pasca fase 1
+                      </dt>
+                      <dd className="font-medium text-[var(--text-primary)]">
+                        {formatHours(
+                          phase1.estimated_shelf_life_after_phase_1_hours
+                        )}
+                      </dd>
+                    </div>
+                  </dl>
+                ) : (
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    Tidak berlaku atau belum tercatat untuk batch ini.
+                  </p>
+                )}
+              </div>
+
+              {/* Fase 2 */}
+              <div className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-[var(--text-primary)]">
+                    Fase 2: Di Cold Storage
+                  </p>
+                  {phase2?.prediction_method ? (
+                    <Badge variant="outline" className="text-[10px]">
+                      {phase2.prediction_method}
+                    </Badge>
+                  ) : null}
+                </div>
+                {phase2 ? (
+                  <dl className="space-y-1 text-xs">
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-[var(--text-secondary)]">Mitra</dt>
+                      <dd className="font-medium text-[var(--text-primary)] text-right">
+                        {phase2.cold_storage_partner}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-[var(--text-secondary)]">
+                        Suhu fasilitas
+                      </dt>
+                      <dd className="font-medium text-[var(--text-primary)]">
+                        {formatTemp(phase2.storage_temp_c)}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-[var(--text-secondary)]">
+                        Durasi simpan
+                      </dt>
+                      <dd className="font-medium text-[var(--text-primary)]">
+                        {formatHours(phase2.hours_in_storage)}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-2">
+                      <dt className="text-[var(--text-secondary)]">
+                        Sisa umur simpan
+                      </dt>
+                      <dd className="font-medium text-[var(--text-primary)]">
+                        {formatHours(phase2.remaining_shelf_life_hours)}
+                      </dd>
+                    </div>
+                  </dl>
+                ) : (
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    Batch belum masuk ke fasilitas cold storage.
+                  </p>
+                )}
+              </div>
+            </div>
+          </section>
+
+          {/* Harga & Konfirmasi Petani */}
+          <section className="space-y-2.5 pt-4 border-t border-[var(--border-default)]">
+            <h3 className="text-xs font-bold uppercase tracking-wide text-[var(--text-secondary)]">
+              Harga &amp; Konfirmasi Petani
+            </h3>
+            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-xs">
+              <div className="flex justify-between gap-2">
+                <dt className="text-[var(--text-secondary)]">
+                  Biaya produksi + margin
+                </dt>
+                <dd className="font-medium text-[var(--text-primary)]">
+                  {formatRupiah(batch.production_cost_per_kg)} +{' '}
+                  {formatRupiah(batch.farmer_margin_per_kg)}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-2">
+                <dt className="text-[var(--text-secondary)]">
+                  Harga dasar (floor)
+                </dt>
+                <dd className="font-bold text-[var(--text-primary)]">
+                  {formatRupiah(batch.floor_price_per_kg)} / kg
+                </dd>
+              </div>
+              <div className="flex justify-between gap-2">
+                <dt className="text-[var(--text-secondary)]">
+                  Harga jual aktif ({batch.price_source})
+                </dt>
+                <dd className="font-bold text-[var(--text-primary)]">
+                  {formatRupiah(batch.recommended_price_per_kg)} / kg
+                </dd>
+              </div>
+              <div className="flex justify-between gap-2">
+                <dt className="text-[var(--text-secondary)]">
+                  Margin kas hub / kg
+                </dt>
+                <dd className="font-medium text-[var(--text-primary)]">
+                  {formatRupiah(batch.hub_net_margin_per_kg)} / kg
+                </dd>
+              </div>
+              <div className="flex justify-between gap-2">
+                <dt className="text-[var(--text-secondary)]">
+                  Dikonfirmasi petani pada
+                </dt>
+                <dd className="font-medium text-[var(--text-primary)]">
+                  {batch.farmer_price_confirmed_at
+                    ? formatWitaDateTime(batch.farmer_price_confirmed_at)
+                    : '—'}
+                </dd>
+              </div>
+              <div className="flex justify-between gap-2">
+                <dt className="text-[var(--text-secondary)]">
+                  Catatan konfirmasi
+                </dt>
+                <dd className="font-medium text-[var(--text-primary)] text-right">
+                  {batch.farmer_price_confirmation_notes || '—'}
+                </dd>
+              </div>
+            </dl>
+          </section>
+
+          {/* Jadwal Diskon Flash Sale (jika tidak null) */}
+          {schedule && schedule.length > 0 ? (
+            <section className="space-y-2.5 pt-4 border-t border-[var(--border-default)]">
+              <h3 className="text-xs font-bold uppercase tracking-wide text-[var(--text-secondary)]">
+                Jadwal Diskon Flash Sale (Disetujui di Muka)
+              </h3>
+              <div className="overflow-x-auto rounded-[var(--radius-md)] border border-[var(--border-default)]">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-[var(--bg-subtle)] border-b border-[var(--border-default)] text-[var(--text-primary)]">
+                      <th className="px-3 py-2 font-semibold">Sisa umur ≤</th>
+                      <th className="px-3 py-2 font-semibold">Diskon</th>
+                      <th className="px-3 py-2 font-semibold">Harga / kg</th>
+                      <th className="px-3 py-2 font-semibold">Keterangan</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-default)]">
+                    {schedule.map((tier) => (
+                      <tr key={tier.max_hours} className="bg-[var(--bg-surface)]">
+                        <td className="px-3 py-2">{tier.max_hours} jam</td>
+                        <td className="px-3 py-2">{tier.discount_percent}%</td>
+                        <td className="px-3 py-2 font-medium">
+                          {formatRupiah(tier.price_per_kg)}
+                        </td>
+                        <td className="px-3 py-2 text-[var(--text-secondary)]">
+                          {tier.is_at_floor_price ? 'Di harga dasar' : '—'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          ) : null}
+
+          {/* Riwayat Timbang Ulang */}
+          <section className="space-y-2.5 pt-4 border-t border-[var(--border-default)]">
+            <h3 className="text-xs font-bold uppercase tracking-wide text-[var(--text-secondary)]">
+              Riwayat Timbang Ulang
+            </h3>
+            {loadingLogs ? (
+              <p className="text-xs text-[var(--text-secondary)]">
+                Memuat riwayat timbang ulang...
+              </p>
+            ) : weightLogs.length === 0 ? (
+              <p className="text-xs text-[var(--text-secondary)]">
+                Belum ada catatan timbang ulang atau penyusutan pada batch ini.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {weightLogs.map((log) => (
+                  <div
+                    key={log.log_id}
+                    className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-subtle)] px-3.5 py-2.5 text-xs space-y-1"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-[var(--text-primary)]">
+                        {SHRINKAGE_REASON_LABELS[log.reason] || log.reason} ·{' '}
+                        Susut {formatWeight(log.shrinkage_kg)}
+                      </span>
+                      <span className="text-[var(--text-secondary)]">
+                        {formatWitaDateTime(log.recorded_at)}
+                      </span>
+                    </div>
+                    <p className="text-[var(--text-secondary)]">
+                      Tercatat {formatWeight(log.expected_kg)} → Aktual{' '}
+                      {formatWeight(log.actual_kg)} · Lokasi:{' '}
+                      {String(log.recorded_location || '-').replace(/_/g, ' ')}
+                      {log.order_id ? ` · Pesanan ${log.order_id}` : ' · Stok bebas'}
+                    </p>
+                    {log.notes ? (
+                      <p className="text-[var(--text-primary)]">{log.notes}</p>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+
+        {/* Footer Modal */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-default)] px-6 py-4 bg-[var(--bg-surface)]">
+          <div>
+            {canRecordOfflineSale ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => onOpenOfflineSale(batch)}
+              >
+                Catat Penjualan Offline
+              </Button>
+            ) : null}
+          </div>
+          <Button variant="primary" size="sm" onClick={onClose}>
+            Tutup
+          </Button>
+        </div>
+      </div>
+    </div>
+  )
+}

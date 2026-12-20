@@ -13,6 +13,10 @@
   --btn-primary-text: #FFFFFF;
   --badge-bg: #F5F5F5;
   --badge-text: #525252;
+  --bg-warning-subtle: #F5F5F5;
+  --border-warning: #737373;
+  --progress-track: #E5E5E5;
+  --progress-fill: #262626;
 
   /* Radius semantik */
   --radius-sm: 6px;
