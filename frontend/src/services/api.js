@@ -423,6 +423,60 @@ function getOrderById(orderId) {
   return mockState.orders.find((o) => o.order_id === orderId)
 }
 
+// §7: stok fisik di cold storage = Σ(available_kg + alokasi pesanan yang belum SELESAI & belum diangkut keluar CS)
+function isOrderCargoLoadedFromColdStorage(orderId, batchId) {
+  return mockState.aiRecommendations.some((rec) => {
+    if (!['BERJALAN', 'SELESAI'].includes(rec.status)) {
+      return false
+    }
+    return (rec.stops || []).some(
+      (stop) =>
+        stop.stop_type === 'COLD_STORAGE' &&
+        stop.status === 'SELESAI' &&
+        (stop.loads || []).some(
+          (cargo) =>
+            cargo.cargo_type === 'DARI_COLD_STORAGE_KE_PEMBELI' &&
+            cargo.order_id === orderId &&
+            cargo.batch_id === batchId
+        )
+    )
+  })
+}
+
+function computeColdStoragePhysicalUsedKg() {
+  let total = 0
+  mockState.batches.forEach((batch) => {
+    if (batch.current_location !== 'COLD_STORAGE') {
+      return
+    }
+    total += Number(batch.available_kg || 0)
+    mockState.orders.forEach((order) => {
+      if (order.delivery_status === 'SELESAI') {
+        return
+      }
+      ;(order.items || []).forEach((item) => {
+        ;(item.allocations || []).forEach((al) => {
+          if (
+            al.batch_id === batch.batch_id &&
+            !isOrderCargoLoadedFromColdStorage(order.order_id, batch.batch_id)
+          ) {
+            total += Number(al.qty_kg || 0)
+          }
+        })
+      })
+    })
+  })
+  return roundKg(total)
+}
+
+function syncColdStorageCapacityUsed() {
+  mockState.environment.cold_storage_simulator.capacity_used_kg =
+    computeColdStoragePhysicalUsedKg()
+  return mockState.environment.cold_storage_simulator.capacity_used_kg
+}
+
+syncColdStorageCapacityUsed()
+
 // ==================== MESIN UMUR SIMPAN, HARGA & KELAYAKAN ====================
 
 function getShelfLifeDrainRate(tempC) {
@@ -798,9 +852,9 @@ function buildRoutingRecommendation(batch) {
     DOMAIN_PARAMS.allowed_routes[batch.maturity_level] || ['COLD_STORAGE']
   const ambientTemp = mockState.environment.weather_bmkg.temperature_c
   const csTemp = mockState.environment.cold_storage_simulator.current_temp_c
+  const csUsed = syncColdStorageCapacityUsed()
   const csFree = roundKg(
-    mockState.environment.cold_storage_simulator.capacity_total_kg -
-      mockState.environment.cold_storage_simulator.capacity_used_kg
+    mockState.environment.cold_storage_simulator.capacity_total_kg - csUsed
   )
   const baseHours =
     batch.remaining_shelf_life_hours ??
@@ -2104,10 +2158,6 @@ function evaluateRunningTrips() {
         if (item.cargo_type === 'KE_COLD_STORAGE' && batch) {
           batch.status = 'TERSEDIA_DI_KATALOG'
           batch.current_location = 'COLD_STORAGE'
-          mockState.environment.cold_storage_simulator.capacity_used_kg = roundKg(
-            mockState.environment.cold_storage_simulator.capacity_used_kg +
-              item.qty_kg
-          )
 
           if (!batch.monitoring_phase_2_cold_storage) {
             batch.monitoring_phase_2_cold_storage = {
@@ -2149,15 +2199,6 @@ function evaluateRunningTrips() {
       // Proses muat (loads) pada stop COLD_STORAGE (RETURN)
       ;(stop.loads || []).forEach((item) => {
         if (item.cargo_type === 'DARI_COLD_STORAGE_KE_PEMBELI') {
-          const loadQty = Number(item.actual_qty_kg ?? item.qty_kg)
-          mockState.environment.cold_storage_simulator.capacity_used_kg = roundKg(
-            Math.max(
-              0,
-              mockState.environment.cold_storage_simulator.capacity_used_kg -
-                loadQty
-            )
-          )
-
           if (item.order_id) {
             const order = getOrderById(item.order_id)
             // §4.1 #6: pesanan RETURN murni langsung menjadi SEDANG_DIKIRIM saat stop CS muat selesai
@@ -2196,6 +2237,7 @@ function evaluateRunningTrips() {
   if (shouldBackfill) {
     runPreOrderBackfill()
   }
+  syncColdStorageCapacityUsed()
 }
 
 // ==================== 6.1 SISTEM & SIMULASI ====================
@@ -2219,6 +2261,7 @@ export async function getEnvironment() {
     return requestApi('/api/environment')
   }
   evaluateRunningTrips()
+  syncColdStorageCapacityUsed()
   return cloneData(mockState.environment)
 }
 
@@ -2353,6 +2396,7 @@ export async function resetDemo() {
   }
 
   mockState = createInitialMockState()
+  syncColdStorageCapacityUsed()
   return {
     status: 'ok',
     message: 'Data demo dikembalikan ke kondisi awal.',
@@ -3024,6 +3068,7 @@ export async function reweighBatch(batchId, payload) {
   mockState.weightLogs.unshift(log)
 
   enrichDynamicBatchFields(batch)
+  syncColdStorageCapacityUsed()
 
   return {
     log: cloneData(log),
@@ -4158,6 +4203,7 @@ export async function confirmOrderReceipt(orderId, payload = {}) {
     }
   })
 
+  syncColdStorageCapacityUsed()
   return serializeOrder(order)
 }
 
