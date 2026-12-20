@@ -470,7 +470,8 @@ Permintaan: `{ "delivery_status": "DISIAPKAN_DI_HUB" }`.
 Hanya satu transisi manual yang diizinkan: `PESANAN_MASUK` → `DISIAPKAN_DI_HUB` (tombol "Proses Pesanan"). Nilai `DIANGKUT_TRUK`/`TIBA_DI_PEMBELI` ditolak `400`: `"Status pengiriman diatur otomatis oleh perjalanan truk."`. Transisi lain `400`: `"Status pesanan tidak boleh melompat atau mundur."`. Respons `200`: `Order`.
 
 ### 5.18 `GET /api/health`
-Respons `200`: `{ "status": "ok", "database": "ok", "llm": "ok" | "unavailable", "bmkg": "ok" | "fallback" }`.
+Respons `200`: `{ "status": "ok" | "degraded", "database": "ok" | "unavailable", "llm": "ok" | "unavailable", "bmkg": "ok" | "fallback" }`.
+- Jika koneksi database (`SELECT 1`) gagal/belum terhubung, endpoint tetap mengembalikan `200` dengan `"status": "degraded"` dan `"database": "unavailable"`.
 
 ---
 
