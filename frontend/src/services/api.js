@@ -2699,6 +2699,7 @@ export async function submitRoutingDecisions(payload) {
       batch.status = 'DIALOKASIKAN_EKSPOR'
       batch.current_location = 'HUB'
       batch.category = null
+      batch.flash_sale_schedule = null
       batch.remaining_shelf_life_hours = null
       batch.available_kg = 0.0
       batch.monitoring_phase_1_outside = null
@@ -3599,10 +3600,6 @@ export async function getOperations(filters = {}) {
       if (!order) {
         return
       }
-      // Untuk rencana SELESAI, tampilkan hanya pesanan SELESAI di sub-menu Terselesaikan
-      if (rec.status === 'SELESAI' && order.delivery_status !== 'SELESAI') {
-        return
-      }
       if (
         filters.delivery_status &&
         order.delivery_status !== filters.delivery_status
@@ -3665,6 +3662,8 @@ export async function getOperations(filters = {}) {
           buyerStop?.location_name || order.delivery_location_name,
         destination_area: destLoc?.area || '',
         eta: buyerStop?.eta || rec.departure_time,
+        arrived_at: order.arrived_at ?? null,
+        received_at: order.received_at ?? null,
         batch_items: batchItems,
       })
     })
