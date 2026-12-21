@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { ChevronRight } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
 import {
   getOperations,
@@ -499,8 +501,226 @@ export default function HubDashboardPage() {
   const isFirstBatchAnalyzing =
     firstPendingBatch?.routing_recommendation?.analysis_status === 'MENUNGGU'
 
+  const shortBatchId = (batchId) => String(batchId || '').replace(/^BATCH-/, '')
+
+  const mobileDecisionCards = useMemo(() => {
+    const planSubtitle = loading
+      ? 'Memuat rencana...'
+      : firstPendingPlan
+        ? `${firstPendingPlan.recommendation_id} · ${formatShortWitaDate(firstPendingPlan.trip_date)} · ${formatRupiah(firstPendingPlan.metrics?.total_cost)}`
+        : 'Semua rencana sudah diproses'
+
+    const preOrderTotalKg = (firstPreOrder?.items || []).reduce(
+      (sum, item) => sum + Number(item.qty_kg || 0),
+      0
+    )
+    const preOrderSubtitle = loading
+      ? 'Memuat pre-order...'
+      : firstPreOrder
+        ? `${firstPreOrder.buyer_name} · ${formatWeight(preOrderTotalKg)}`
+        : 'Belum ada pre-order menunggu'
+
+    const allocSubtitle = loading
+      ? 'Memuat alokasi...'
+      : firstPendingBatch
+        ? `${shortBatchId(firstPendingBatch.batch_id)} · saran: ${
+            isFirstBatchAnalyzing
+              ? 'Menganalisis...'
+              : ROUTE_LABELS[firstPendingRecRoute] || firstPendingRecRoute || '-'
+          }`
+        : 'Semua batch sudah dialokasikan'
+
+    let advisoryHoursAtHub = 4
+    if (
+      firstAdvisoryBatch?.intake_time &&
+      environment?.simulated_now
+    ) {
+      const diffMs =
+        new Date(environment.simulated_now).getTime() -
+        new Date(firstAdvisoryBatch.intake_time).getTime()
+      const computedHours = Math.round(diffMs / (60 * 60 * 1000))
+      if (Number.isFinite(computedHours) && computedHours > 0) {
+        advisoryHoursAtHub = computedHours
+      }
+    }
+    const advisorySubtitle = loading
+      ? 'Memeriksa batas simpan...'
+      : firstAdvisoryBatch
+        ? `${shortBatchId(firstAdvisoryBatch.batch_id)} · ${formatWeight(firstAdvisoryBatch.available_kg)} · ${advisoryHoursAtHub} jam di hub`
+        : 'Belum ada stok melewati batas simpan'
+
+    const preparingClock = firstPreparingOrder?.departure_time
+      ? ` ${formatWitaClockDot(firstPreparingOrder.departure_time)}`
+      : ''
+    const preparingSubtitle = loading
+      ? 'Memuat pesanan...'
+      : firstPreparingOrder
+        ? `${preparingQueue.length} pesanan · berangkat ${formatShortWitaDate(firstPreparingOrder.departure_time || firstPreparingOrder.trip_date)}${preparingClock}`
+        : 'Semua pesanan sudah siap dikirim'
+
+    return [
+      {
+        num: 1,
+        isAi: true,
+        title: 'Rencana pengiriman menunggu persetujuan',
+        subtitle: planSubtitle,
+        to: '/hub/rencana',
+      },
+      {
+        num: 2,
+        isAi: false,
+        title: 'Pre-order menunggu negosiasi',
+        subtitle: preOrderSubtitle,
+        to: '/hub/negosiasi',
+      },
+      {
+        num: 3,
+        isAi: true,
+        title: 'Batch menunggu keputusan alokasi',
+        subtitle: allocSubtitle,
+        to: '/hub/input-setoran?step=3',
+      },
+      {
+        num: 4,
+        isAi: true,
+        title: 'Advisory stok: batas simpan',
+        subtitle: advisorySubtitle,
+        to: '/hub/stok',
+      },
+      {
+        num: 5,
+        isAi: false,
+        title: 'Pesanan menunggu "Siap Dikirim"',
+        subtitle: preparingSubtitle,
+        to: '/hub/operasional',
+      },
+    ]
+  }, [
+    loading,
+    firstPendingPlan,
+    firstPreOrder,
+    firstPendingBatch,
+    isFirstBatchAnalyzing,
+    firstPendingRecRoute,
+    firstAdvisoryBatch,
+    environment?.simulated_now,
+    firstPreparingOrder,
+    preparingQueue.length,
+  ])
+
   return (
-    <div className="space-y-7">
+    <>
+      {/* Tampilan Mobile (< md) persis wireframe Beranda */}
+      <div className="md:hidden space-y-4">
+        {/* Grid 2x2 KPI Ringkas */}
+        <section
+          aria-label="Ringkasan Stok dan Lingkungan Mobile"
+          className="grid grid-cols-2 gap-3"
+        >
+          <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3.5 py-3">
+            <p className="text-[11px] text-[var(--text-secondary)]">
+              Total stok
+            </p>
+            <p className="mt-1 text-xl font-bold tracking-tight text-[var(--text-primary)] leading-tight">
+              {loading ? '...' : formatWeight(stockMetrics.totalKg)}
+            </p>
+          </div>
+          <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3.5 py-3">
+            <p className="text-[11px] text-[var(--text-secondary)]">
+              Batch kritis
+            </p>
+            <p className="mt-1 text-xl font-bold tracking-tight text-[var(--text-primary)] leading-tight">
+              {loading ? '...' : stockMetrics.criticalCount}
+            </p>
+          </div>
+          <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3.5 py-3">
+            <p className="text-[11px] text-[var(--text-secondary)]">
+              Cuaca BMKG
+            </p>
+            <p className="mt-1 text-xl font-bold tracking-tight text-[var(--text-primary)] leading-tight">
+              {loading || !weather
+                ? '...'
+                : formatTempWithSpace(weather.temperature_c)}
+            </p>
+          </div>
+          <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3.5 py-3">
+            <p className="text-[11px] text-[var(--text-secondary)]">Suhu CS</p>
+            <p className="mt-1 text-xl font-bold tracking-tight text-[var(--text-primary)] leading-tight">
+              {loading || !csSim
+                ? '...'
+                : formatTempWithSpace(csSim.current_temp_c)}
+            </p>
+          </div>
+        </section>
+
+        {/* Tombol Primer + Input Setoran */}
+        <Button
+          variant="primary"
+          fullWidth
+          to="/hub/input-setoran"
+          className="rounded-xl py-3 text-sm font-semibold"
+        >
+          + Input Setoran
+        </Button>
+
+        {/* Seksi Keputusan Menunggu */}
+        <section aria-label="Keputusan menunggu Anda" className="space-y-2.5">
+          <div className="flex items-center justify-between gap-3 pt-1">
+            <h2 className="text-base font-bold text-[var(--text-primary)]">
+              Keputusan menunggu Anda
+            </h2>
+            <span className="inline-flex items-center justify-center min-w-[28px] h-6 px-2 rounded-[var(--radius-pill)] border border-[var(--border-default)] bg-[var(--badge-bg)] text-xs font-bold text-[var(--text-primary)]">
+              {totalWaitingCount}
+            </span>
+          </div>
+
+          <div className="space-y-2.5">
+            {mobileDecisionCards.map((card) => (
+              <Link
+                key={card.num}
+                to={card.to}
+                className={[
+                  'flex items-center gap-3 rounded-2xl bg-[var(--bg-surface)] p-3.5 transition-colors active:bg-[var(--bg-subtle)]',
+                  card.isAi
+                    ? 'border border-dashed border-[var(--border-dashed)]'
+                    : 'border border-[var(--border-default)]',
+                ].join(' ')}
+              >
+                <span className="w-8 h-8 rounded-full bg-[var(--btn-primary-bg)] text-[var(--btn-primary-text)] text-xs font-bold flex items-center justify-center shrink-0">
+                  {card.num}
+                </span>
+
+                <div className="min-w-0 flex-1 space-y-1">
+                  <p className="text-[13px] font-bold text-[var(--text-primary)] leading-snug">
+                    {card.title}
+                  </p>
+                  <div className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)] min-w-0">
+                    {card.isAi ? (
+                      <span className="inline-flex items-center justify-center rounded-[var(--radius-sm)] bg-[var(--btn-primary-bg)] px-1.5 py-0.5 text-[10px] font-bold tracking-wider text-[var(--btn-primary-text)] leading-none shrink-0">
+                        AI
+                      </span>
+                    ) : null}
+                    <span className="truncate">{card.subtitle}</span>
+                  </div>
+                </div>
+
+                <ChevronRight
+                  aria-hidden="true"
+                  className="w-4 h-4 text-[var(--text-secondary)] shrink-0"
+                />
+              </Link>
+            ))}
+          </div>
+
+          <p className="pt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+            Garis putus-putus + AI = rekomendasi AI. Keputusan akhir ada di
+            Anda.
+          </p>
+        </section>
+      </div>
+
+      {/* Tampilan Desktop (>= md) — identik tanpa perubahan */}
+      <div className="hidden md:block space-y-7">
       {/* Header Halaman */}
       <header>
         <p className="text-xs font-medium text-[var(--text-secondary)]">
@@ -746,6 +966,7 @@ export default function HubDashboardPage() {
           memutuskan. Semua angka adalah data simulasi.
         </p>
       </footer>
-    </div>
+      </div>
+    </>
   )
 }

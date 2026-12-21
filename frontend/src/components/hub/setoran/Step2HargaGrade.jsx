@@ -43,6 +43,19 @@ function buildBreakdownSummary(preview) {
   return `Dihitung dari harga pasar acuan ${marketRef}, prakiraan penjualan premium ${pPremPct}% (exponential smoothing), flash sale ${pFlashPct}%, susut ${pSusutPct}%, dikurangi biaya logistik ${cLog} dan operasional ${cOps}. Kenaikan bertahap: ${escSteps} langkah${escSuffix}.`
 }
 
+function buildMobileBreakdownSummary(preview) {
+  if (!preview?.breakdown) {
+    return 'Alasan AI: menghitung rekomendasi harga dari harga pasar acuan...'
+  }
+  const b = preview.breakdown
+  const marketRef = formatRupiah(preview.market_reference_price_per_kg)
+  const pPremPct = Math.round(Number(b.p_premium || 0) * 100)
+  const pFlashPct = Math.round(Number(b.p_flash || 0) * 100)
+  const pSusutPct = Math.round(Number(b.p_susut || 0) * 100)
+
+  return `Alasan AI: dari harga acuan ${marketRef}, prakiraan premium ${pPremPct}%, flash sale ${pFlashPct}%, susut ${pSusutPct}%, dikurangi logistik dan operasional.`
+}
+
 /**
  * Input angka rupiah monokrom dengan prefix "Rp" menyatu di dalam kotak input.
  */
@@ -101,11 +114,34 @@ export default function Step2HargaGrade({
   onContinue,
   showToast,
   handleApiError,
+  mobileSubStep = 1,
+  onChangeMobileSubStep,
 }) {
   const [loadingPreviewGrade, setLoadingPreviewGrade] = useState(null)
   const [selectedFarmerKeyByGrade, setSelectedFarmerKeyByGrade] = useState({})
+  const [isMobileViewport, setIsMobileViewport] = useState(
+    () =>
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(max-width: 767px)').matches
+  )
   const finalPriceDebounceRef = useRef(null)
+  const mobileAutoPreviewTimerRef = useRef(null)
+  const runPricePreviewRef = useRef(null)
   const requestSeqRef = useRef(0)
+
+  useEffect(() => {
+    if (
+      typeof window === 'undefined' ||
+      typeof window.matchMedia !== 'function'
+    ) {
+      return undefined
+    }
+    const mq = window.matchMedia('(max-width: 767px)')
+    const onChange = (event) => setIsMobileViewport(event.matches)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
 
   const currentPricing = pricingByGrade[activeGrade]
   const prodCost = parseRupiahDigits(currentPricing?.production_cost_per_kg)
@@ -149,6 +185,9 @@ export default function Step2HargaGrade({
     return () => {
       if (finalPriceDebounceRef.current) {
         window.clearTimeout(finalPriceDebounceRef.current)
+      }
+      if (mobileAutoPreviewTimerRef.current) {
+        window.clearTimeout(mobileAutoPreviewTimerRef.current)
       }
     }
   }, [])
@@ -226,6 +265,51 @@ export default function Step2HargaGrade({
       }
     }
   }
+
+  useEffect(() => {
+    runPricePreviewRef.current = runPricePreview
+  })
+
+  // Auto price-preview khusus mobile saat masuk Langkah 2 / ganti grade / ubah biaya & margin
+  useEffect(() => {
+    if (!isMobileViewport) {
+      return undefined
+    }
+    if (!prodCost || prodCost <= 0 || !farmerMargin || farmerMargin <= 0) {
+      return undefined
+    }
+    const expectedFloorKey = `${prodCost}|${farmerMargin}`
+    if (
+      currentPricing?.preview &&
+      currentPricing?.previewFloorKey === expectedFloorKey
+    ) {
+      return undefined
+    }
+
+    const delayMs = currentPricing?.preview ? 350 : 50
+    mobileAutoPreviewTimerRef.current = window.setTimeout(() => {
+      if (runPricePreviewRef.current) {
+        runPricePreviewRef.current(activeGrade, {
+          productionCost: prodCost,
+          margin: farmerMargin,
+          resetFinalToRecommended: true,
+        })
+      }
+    }, delayMs)
+
+    return () => {
+      if (mobileAutoPreviewTimerRef.current) {
+        window.clearTimeout(mobileAutoPreviewTimerRef.current)
+      }
+    }
+  }, [
+    isMobileViewport,
+    activeGrade,
+    prodCost,
+    farmerMargin,
+    currentPricing?.preview,
+    currentPricing?.previewFloorKey,
+  ])
 
   const handleCalculatePreview = () => {
     if (!prodCost || prodCost <= 0 || !farmerMargin || farmerMargin <= 0) {
@@ -349,8 +433,547 @@ export default function Step2HargaGrade({
     ? activePreview.flash_sale_schedule
     : []
 
+  const floorClampedTiers = flashSaleSchedule.filter(
+    (tier) => tier.is_at_floor_price
+  )
+  const isActiveGradeReady = isGradeReady(activeGrade)
+  const nextUnreadyGrade = grades.find(
+    (grade) => grade !== activeGrade && !isGradeReady(grade)
+  )
+
+  const handleMobileGoTo2b = () => {
+    if (!prodCost || prodCost <= 0 || !farmerMargin || farmerMargin <= 0) {
+      showToast(
+        'Biaya produksi dan margin petani per kg harus berupa angka bulat lebih dari 0.',
+        'error'
+      )
+      return
+    }
+    if (!activePreview || isActivePreviewStale) {
+      runPricePreview(activeGrade, {
+        productionCost: prodCost,
+        margin: farmerMargin,
+        resetFinalToRecommended: true,
+      })
+      return
+    }
+    if (onChangeMobileSubStep) {
+      onChangeMobileSubStep(2)
+    }
+  }
+
+  const handleMobileGoTo2c = () => {
+    if (isFinalBelowFloor && floorPrice !== null) {
+      showToast(
+        `Harga jual tidak boleh di bawah harga dasar petani (${formatRupiah(floorPrice)}).`,
+        'error'
+      )
+      return
+    }
+    if (!finalPrice || finalPrice <= 0) {
+      showToast('Masukkan harga final per kg terlebih dahulu.', 'error')
+      return
+    }
+    if (onChangeMobileSubStep) {
+      onChangeMobileSubStep(3)
+    }
+  }
+
   return (
-    <div className="space-y-5">
+    <>
+      {/* Tampilan Mobile (< md) — 3 Sub-Langkah (2a, 2b, 2c) */}
+      <div className="md:hidden space-y-3.5 pb-28">
+        {/* Sub-langkah 2a: Harga Dasar & Rekomendasi */}
+        {mobileSubStep === 1 ? (
+          <>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Tentukan harga dasar, lihat rekomendasi AI.
+            </p>
+
+            {/* Tab Switcher Grade A | Grade B */}
+            <div
+              className={[
+                'grid border border-[var(--border-default)] bg-[var(--bg-surface)]',
+                grades.length > 1 ? 'grid-cols-2' : 'grid-cols-1',
+              ].join(' ')}
+            >
+              {grades.map((grade) => {
+                const isActive = grade === activeGrade
+                const isConfirmed = isGradeReady(grade)
+                return (
+                  <button
+                    key={grade}
+                    type="button"
+                    onClick={() => onSelectGrade(grade)}
+                    className={[
+                      'py-2.5 px-3 text-sm inline-flex items-center justify-center gap-1.5 transition-colors',
+                      isActive
+                        ? 'bg-[var(--bg-subtle)] text-[var(--text-primary)] font-bold shadow-[inset_0_0_0_1.5px_var(--text-primary)]'
+                        : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] font-medium',
+                    ].join(' ')}
+                  >
+                    <span>Grade {grade}</span>
+                    {isConfirmed ? (
+                      <span
+                        title="Sudah dikonfirmasi petani"
+                        className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-[var(--btn-primary-bg)] text-[var(--btn-primary-text)]"
+                      >
+                        <Check className="w-2.5 h-2.5" />
+                      </span>
+                    ) : null}
+                  </button>
+                )
+              })}
+            </div>
+
+            {/* Kartu 1: Harga dasar petani */}
+            <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-[var(--text-primary)]">
+                  Harga dasar petani
+                </h2>
+                <Badge uppercase variant="outline" className="bg-[var(--badge-bg)] shrink-0">
+                  HARD FLOOR
+                </Badge>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label
+                    htmlFor={`mobile-prod-cost-${activeGrade}`}
+                    className="block text-xs text-[var(--text-secondary)]"
+                  >
+                    Biaya produksi / kg
+                  </label>
+                  <RupiahInput
+                    id={`mobile-prod-cost-${activeGrade}`}
+                    value={currentPricing?.production_cost_per_kg ?? ''}
+                    onChange={(val) =>
+                      handleFloorFieldChange('production_cost_per_kg', val)
+                    }
+                    placeholder="28.000"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor={`mobile-farmer-margin-${activeGrade}`}
+                    className="block text-xs text-[var(--text-secondary)]"
+                  >
+                    Margin petani / kg
+                  </label>
+                  <RupiahInput
+                    id={`mobile-farmer-margin-${activeGrade}`}
+                    value={currentPricing?.farmer_margin_per_kg ?? ''}
+                    onChange={(val) =>
+                      handleFloorFieldChange('farmer_margin_per_kg', val)
+                    }
+                    placeholder="7.000"
+                  />
+                </div>
+              </div>
+
+              <div className="rounded-xl bg-[var(--bg-subtle)] px-3.5 py-3">
+                <p className="text-xs text-[var(--text-secondary)]">
+                  Harga dasar (biaya + margin)
+                </p>
+                <p className="mt-0.5 text-xl font-bold tracking-tight text-[var(--text-primary)]">
+                  {floorPrice !== null ? `${formatRupiah(floorPrice)} / kg` : '—'}
+                </p>
+              </div>
+
+              <div>
+                <Badge
+                  uppercase
+                  variant="outline"
+                  className="bg-[var(--badge-bg)] text-[10px] tracking-wider"
+                >
+                  HARGA DASAR PETANI TERLINDUNGI
+                </Badge>
+              </div>
+            </section>
+
+            {/* Kartu 2: Rekomendasi harga (dashed AI) */}
+            <section className="rounded-2xl border border-dashed border-[var(--border-dashed)] bg-[var(--bg-surface)] p-4 space-y-3.5">
+              <AiBadge />
+
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-[var(--text-primary)]">
+                  Rekomendasi harga
+                </h2>
+                <Badge uppercase variant="outline" className="bg-[var(--badge-bg)] shrink-0">
+                  {loadingPreviewGrade === activeGrade
+                    ? 'MENGHITUNG...'
+                    : activePreview
+                      ? activePreview.is_feasible
+                        ? 'FEASIBLE'
+                        : 'TIDAK FEASIBLE'
+                      : 'BELUM DIHITUNG'}
+                </Badge>
+              </div>
+
+              <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3.5 py-3 flex items-center justify-between gap-2">
+                <span className="text-xs text-[var(--text-secondary)]">
+                  Harga premium
+                </span>
+                <span className="text-lg font-bold tracking-tight text-[var(--text-primary)]">
+                  {activePreview
+                    ? `${formatRupiah(activePreview.recommended_price_per_kg)} / kg`
+                    : '—'}
+                </span>
+              </div>
+
+              <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                {buildMobileBreakdownSummary(activePreview)}
+              </p>
+            </section>
+
+            {/* Sticky Bottom CTA 2a */}
+            <div className="fixed bottom-0 inset-x-0 z-30 md:hidden border-t border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-3">
+              <Button
+                variant="primary"
+                fullWidth
+                loading={loadingPreviewGrade === activeGrade}
+                disabled={
+                  submitting ||
+                  !prodCost ||
+                  prodCost <= 0 ||
+                  !farmerMargin ||
+                  farmerMargin <= 0
+                }
+                onClick={handleMobileGoTo2b}
+                className="rounded-xl py-3 text-sm font-semibold"
+              >
+                Lanjut: Harga Final
+              </Button>
+            </div>
+          </>
+        ) : null}
+
+        {/* Sub-langkah 2b: Harga Final & Diskon */}
+        {mobileSubStep === 2 ? (
+          <>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Anda yang menetapkan harga final.
+            </p>
+
+            {/* Kartu 1: Harga final */}
+            <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-[var(--text-primary)]">
+                  Harga final · Grade {activeGrade}
+                </h2>
+                <Badge
+                  uppercase
+                  variant="outline"
+                  className="bg-[var(--badge-bg)] text-[10px] shrink-0"
+                >
+                  PENGELOLA MEMUTUSKAN
+                </Badge>
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor={`mobile-final-price-${activeGrade}`}
+                  className="block text-xs text-[var(--text-secondary)]"
+                >
+                  Harga final / kg (min.{' '}
+                  {floorPrice !== null ? formatRupiah(floorPrice) : 'Rp0'})
+                </label>
+                <RupiahInput
+                  id={`mobile-final-price-${activeGrade}`}
+                  value={currentPricing?.final_price_per_kg ?? ''}
+                  onChange={handleFinalPriceChange}
+                  onBlur={handleFinalPriceBlur}
+                  placeholder="55.000"
+                  hasError={isFinalBelowFloor}
+                  disabled={!activePreview}
+                />
+              </div>
+
+              {isFinalBelowFloor || warningsList.length > 0 ? (
+                <div className="rounded-xl border border-[var(--border-warning)] bg-[var(--bg-warning-subtle)] px-3 py-2.5 space-y-1.5">
+                  {isFinalBelowFloor ? (
+                    <div className="flex items-center gap-2.5 text-xs text-[var(--text-primary)]">
+                      <Badge
+                        uppercase
+                        variant="outline"
+                        className="bg-[var(--bg-surface)] text-[10px] shrink-0"
+                      >
+                        PERINGATAN
+                      </Badge>
+                      <span className="leading-snug">
+                        Harga jual tidak boleh di bawah harga dasar petani (
+                        {formatRupiah(floorPrice)}).
+                      </span>
+                    </div>
+                  ) : (
+                    warningsList.map((warningText, idx) => (
+                      <div
+                        key={idx}
+                        className="flex items-center gap-2.5 text-xs text-[var(--text-primary)]"
+                      >
+                        <Badge
+                          uppercase
+                          variant="outline"
+                          className="bg-[var(--bg-surface)] text-[10px] shrink-0"
+                        >
+                          PERINGATAN
+                        </Badge>
+                        <span className="leading-snug">{warningText}</span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              ) : null}
+            </section>
+
+            {/* Kartu 2: Jadwal diskon flash sale */}
+            <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 space-y-3">
+              <div>
+                <h2 className="text-sm font-bold text-[var(--text-primary)]">
+                  Jadwal diskon flash sale
+                </h2>
+                <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+                  Disetujui petani di muka; tidak pernah di bawah harga dasar.
+                </p>
+              </div>
+
+              <div className="overflow-hidden rounded-xl border border-[var(--border-default)]">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="bg-[var(--bg-subtle)] text-[var(--text-primary)] border-b border-[var(--border-default)]">
+                      <th className="px-3 py-2.5 font-bold">Sisa umur</th>
+                      <th className="px-3 py-2.5 font-bold">Diskon</th>
+                      <th className="px-3 py-2.5 font-bold">Harga / kg</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border-default)]">
+                    {flashSaleSchedule.length === 0 ? (
+                      <tr>
+                        <td
+                          colSpan={3}
+                          className="px-3 py-4 text-center text-[var(--text-secondary)]"
+                        >
+                          Menyiapkan jadwal diskon flash sale...
+                        </td>
+                      </tr>
+                    ) : (
+                      flashSaleSchedule.map((tier) => (
+                        <tr
+                          key={tier.max_hours}
+                          className="bg-[var(--bg-surface)] text-[var(--text-primary)]"
+                        >
+                          <td className="px-3 py-2.5">
+                            ≤ {tier.max_hours} jam
+                          </td>
+                          <td className="px-3 py-2.5">
+                            {tier.discount_percent}%
+                          </td>
+                          <td className="px-3 py-2.5 font-medium">
+                            {formatRupiah(tier.price_per_kg)}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {floorClampedTiers.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {floorClampedTiers.map((tier) => (
+                    <Badge
+                      key={tier.max_hours}
+                      uppercase
+                      variant="outline"
+                      className="bg-[var(--badge-bg)] text-[10px]"
+                    >
+                      {`${tier.max_hours} JAM: DI HARGA DASAR`}
+                    </Badge>
+                  ))}
+                </div>
+              ) : null}
+            </section>
+
+            {/* Sticky Bottom CTA 2b */}
+            <div className="fixed bottom-0 inset-x-0 z-30 md:hidden border-t border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-3">
+              <Button
+                variant="primary"
+                fullWidth
+                disabled={
+                  submitting ||
+                  isFinalBelowFloor ||
+                  !finalPrice ||
+                  loadingPreviewGrade === activeGrade
+                }
+                onClick={handleMobileGoTo2c}
+                className="rounded-xl py-3 text-sm font-semibold"
+              >
+                Lanjut: Persetujuan Petani
+              </Button>
+            </div>
+          </>
+        ) : null}
+
+        {/* Sub-langkah 2c: Persetujuan Petani */}
+        {mobileSubStep === 3 ? (
+          <>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Harga dan diskon perlu disetujui petani.
+            </p>
+
+            <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-[var(--text-primary)]">
+                  Persetujuan petani
+                </h2>
+                <Badge uppercase variant="outline" className="bg-[var(--badge-bg)] shrink-0">
+                  WAJIB
+                </Badge>
+              </div>
+
+              {uniqueFarmersForActiveGrade.length > 1 ? (
+                <div className="flex flex-wrap gap-1.5">
+                  {uniqueFarmersForActiveGrade.map((farmer) => {
+                    const isSelected = farmer.key === selectedFarmerKey
+                    return (
+                      <button
+                        key={farmer.key}
+                        type="button"
+                        onClick={() =>
+                          setSelectedFarmerKeyByGrade((prev) => ({
+                            ...prev,
+                            [activeGrade]: farmer.key,
+                          }))
+                        }
+                        className={[
+                          'rounded-[var(--radius-pill)] px-3 py-1 text-xs font-medium border transition-colors',
+                          isSelected
+                            ? 'bg-[var(--btn-primary-bg)] text-[var(--btn-primary-text)] border-[var(--btn-primary-bg)]'
+                            : 'bg-[var(--bg-surface)] text-[var(--text-primary)] border-[var(--border-default)]',
+                        ].join(' ')}
+                      >
+                        {farmer.farmer_name}
+                      </button>
+                    )
+                  })}
+                </div>
+              ) : null}
+
+              <div className="rounded-xl bg-[var(--bg-subtle)] px-3.5 py-3 space-y-1">
+                <p className="text-xs font-bold text-[var(--text-primary)]">
+                  Pratinjau pesan WhatsApp
+                </p>
+                <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                  {activeFarmerPreview?.draft_message ||
+                    'Menyiapkan draf pesan WhatsApp ke petani...'}
+                </p>
+              </div>
+
+              <Button
+                variant="secondary"
+                fullWidth
+                href={
+                  !isFinalBelowFloor && activeFarmerPreview?.whatsapp_url
+                    ? activeFarmerPreview.whatsapp_url
+                    : undefined
+                }
+                target="_blank"
+                disabled={
+                  isFinalBelowFloor || !activeFarmerPreview?.whatsapp_url
+                }
+                className="rounded-xl py-3 text-sm font-semibold"
+              >
+                {uniqueFarmersForActiveGrade.length > 1 && activeFarmerPreview
+                  ? `Kirim ke ${activeFarmerPreview.farmer_name} via WhatsApp`
+                  : 'Kirim ke petani via WhatsApp'}
+              </Button>
+
+              <label className="flex items-start gap-2.5 cursor-pointer select-none pt-0.5">
+                <input
+                  type="checkbox"
+                  checked={Boolean(currentPricing?.confirmed)}
+                  disabled={
+                    !activePreview || isActivePreviewStale || isFinalBelowFloor
+                  }
+                  onChange={(event) =>
+                    onUpdateGradePricing(activeGrade, (prev) => ({
+                      ...prev,
+                      confirmed: event.target.checked,
+                    }))
+                  }
+                  className="mt-0.5 h-5 w-5 rounded-md border border-[var(--border-default)] accent-[var(--text-primary)] cursor-pointer disabled:opacity-50 shrink-0"
+                />
+                <span className="text-xs font-semibold leading-snug text-[var(--text-primary)]">
+                  Petani sudah menyetujui harga dan jadwal diskon
+                </span>
+              </label>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor={`mobile-confirm-notes-${activeGrade}`}
+                  className="block text-xs text-[var(--text-secondary)]"
+                >
+                  Catatan persetujuan (opsional)
+                </label>
+                <input
+                  id={`mobile-confirm-notes-${activeGrade}`}
+                  type="text"
+                  value={currentPricing?.confirmation_notes ?? ''}
+                  placeholder="Disetujui petani via WA."
+                  onChange={(event) =>
+                    onUpdateGradePricing(activeGrade, (prev) => ({
+                      ...prev,
+                      confirmation_notes: event.target.value,
+                    }))
+                  }
+                  className="w-full h-[42px] rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/60 focus:outline-none focus:border-[var(--text-primary)]"
+                />
+              </div>
+            </section>
+
+            <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+              &ldquo;Lanjutkan&rdquo; aktif setelah petani menyetujui. Setoran
+              lalu tersimpan dan AI menganalisis alokasi.
+            </p>
+
+            {/* Sticky Bottom CTA 2c */}
+            <div className="fixed bottom-0 inset-x-0 z-30 md:hidden border-t border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-3">
+              {isActiveGradeReady && nextUnreadyGrade ? (
+                <Button
+                  variant="primary"
+                  fullWidth
+                  disabled={submitting}
+                  onClick={() => {
+                    onSelectGrade(nextUnreadyGrade)
+                    if (onChangeMobileSubStep) {
+                      onChangeMobileSubStep(1)
+                    }
+                  }}
+                  className="rounded-xl py-3 text-sm font-semibold"
+                >
+                  Lanjut ke Grade {nextUnreadyGrade}
+                </Button>
+              ) : (
+                <Button
+                  variant="primary"
+                  fullWidth
+                  loading={submitting}
+                  disabled={!allGradesReady || submitting}
+                  onClick={onContinue}
+                  className="rounded-xl py-3 text-sm font-semibold"
+                >
+                  Lanjutkan ke Alokasi
+                </Button>
+              )}
+            </div>
+          </>
+        ) : null}
+      </div>
+
+      {/* Tampilan Desktop (>= md) — identik tanpa perubahan */}
+      <div className="hidden md:block space-y-5">
       {/* Tab Segmen per Grade */}
       <div className="inline-flex flex-wrap rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] overflow-hidden">
         {grades.map((grade) => {
@@ -771,6 +1394,7 @@ export default function Step2HargaGrade({
           ditekan, setoran tersimpan dan AI mulai menganalisis alokasi.
         </p>
       </div>
-    </div>
+      </div>
+    </>
   )
 }

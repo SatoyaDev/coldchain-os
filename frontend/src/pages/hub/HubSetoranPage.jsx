@@ -1,11 +1,19 @@
-import { useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
+import { ChevronLeft } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
 import { createBatch } from '../../services/api'
 import { addDaysWita } from '../../utils/formatters'
-import Step1SetoranForm from '../../components/hub/setoran/Step1SetoranForm'
-import Step2HargaGrade from '../../components/hub/setoran/Step2HargaGrade'
-import Step3AlokasiBatch from '../../components/hub/setoran/Step3AlokasiBatch'
+
+const Step1SetoranForm = lazy(
+  () => import('../../components/hub/setoran/Step1SetoranForm')
+)
+const Step2HargaGrade = lazy(
+  () => import('../../components/hub/setoran/Step2HargaGrade')
+)
+const Step3AlokasiBatch = lazy(
+  () => import('../../components/hub/setoran/Step3AlokasiBatch')
+)
 
 const KNOWN_FARMER_PHONES = {
   'i wayan sudarma': '081200000101',
@@ -130,8 +138,31 @@ export default function HubSetoranPage() {
     createInitialPricingState
   )
   const [activeGrade, setActiveGrade] = useState('A')
+  const [mobileStep2Sub, setMobileStep2Sub] = useState(1)
+  const [mobileActiveBatchIndex, setMobileActiveBatchIndex] = useState(0)
   const [submittingBatches, setSubmittingBatches] = useState(false)
   const [hasSubmittedDraft, setHasSubmittedDraft] = useState(false)
+
+  const pendingAllocationBatches = useMemo(
+    () =>
+      (batches || []).filter(
+        (batch) => batch.status === 'MENUNGGU_KEPUTUSAN_ALOKASI'
+      ),
+    [batches]
+  )
+
+  const hasAnalyzingAllocationBatch = useMemo(
+    () =>
+      pendingAllocationBatches.some(
+        (batch) => batch.routing_recommendation?.analysis_status === 'MENUNGGU'
+      ),
+    [pendingAllocationBatches]
+  )
+
+  const safeMobileBatchIndex = Math.min(
+    mobileActiveBatchIndex,
+    Math.max(0, pendingAllocationBatches.length - 1)
+  )
 
   // Gabungkan daftar nomor telepon petani dari data seed + daftar tetap
   const farmerPhoneLookup = useMemo(() => {
@@ -206,6 +237,7 @@ export default function HubSetoranPage() {
   const handleAddRow = () => {
     const nextId = nextRowIdRef.current++
     setDraftRows((prev) => [...prev, createDraftRow(nextId)])
+    return nextId
   }
 
   const handleRemoveRow = (rowId) => {
@@ -277,6 +309,7 @@ export default function HubSetoranPage() {
       setActiveGrade(gradesPresent[0])
     }
     setHasSubmittedDraft(false)
+    setMobileStep2Sub(1)
     setDraftStep(2)
     if (searchParams.get('step')) {
       setSearchParams({}, { replace: true })
@@ -330,6 +363,8 @@ export default function HubSetoranPage() {
         'success'
       )
       setDraftStep(1)
+      setMobileStep2Sub(1)
+      setMobileActiveBatchIndex(0)
       setSearchParams({ step: '3' }, { replace: true })
     } catch (error) {
       handleApiError(error)
@@ -345,6 +380,8 @@ export default function HubSetoranPage() {
     setPricingByGrade(createInitialPricingState())
     setActiveGrade('A')
     setHasSubmittedDraft(false)
+    setMobileStep2Sub(1)
+    setMobileActiveBatchIndex(0)
     setDraftStep(1)
     setSearchParams({}, { replace: true })
   }
@@ -360,10 +397,105 @@ export default function HubSetoranPage() {
   const currentStepMeta =
     STEP_META.find((item) => item.number === step) || STEP_META[0]
 
+  const mobileStepSubtitle =
+    step === 1
+      ? 'Langkah 1 dari 3 · Setoran'
+      : step === 2
+        ? `Langkah 2 dari 3 · Harga (${mobileStep2Sub}/3)`
+        : 'Langkah 3 dari 3 · Alokasi'
+
+  const handleMobileBack = () => {
+    if (step === 1) {
+      navigate('/hub')
+      return
+    }
+    if (step === 2) {
+      if (mobileStep2Sub > 1) {
+        setMobileStep2Sub((prev) => prev - 1)
+      } else {
+        setDraftStep(1)
+      }
+      return
+    }
+    handleStep3Back()
+  }
+
   return (
-    <div className="space-y-6">
-      {/* Header Halaman + Stepper 3 Langkah */}
-      <header className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+    <div className="md:space-y-6">
+      {/* Header Fokus Mobile (< md) */}
+      <div className="md:hidden sticky top-0 z-30 border-b border-[var(--border-default)] bg-[var(--bg-surface)]">
+        <div className="flex h-16 items-center justify-between gap-2 px-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={handleMobileBack}
+              aria-label="Kembali"
+              className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] shrink-0"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <div className="min-w-0 leading-tight">
+              <h1 className="text-base font-bold tracking-tight text-[var(--text-primary)] truncate">
+                Input Setoran
+              </h1>
+              <p className="mt-0.5 text-xs text-[var(--text-secondary)] truncate">
+                {mobileStepSubtitle}
+              </p>
+            </div>
+          </div>
+
+          {step === 3 &&
+          pendingAllocationBatches.length > 0 &&
+          !hasAnalyzingAllocationBatch ? (
+            <div
+              role="tablist"
+              aria-label="Pilih batch alokasi"
+              className="flex items-center gap-1.5 shrink-0"
+            >
+              {pendingAllocationBatches.map((batch, idx) => {
+                const isActive = idx === safeMobileBatchIndex
+                return (
+                  <button
+                    key={batch.batch_id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => setMobileActiveBatchIndex(idx)}
+                    className={[
+                      'w-9 h-9 rounded-lg text-sm font-bold inline-flex items-center justify-center transition-colors',
+                      isActive
+                        ? 'bg-[var(--btn-primary-bg)] text-[var(--btn-primary-text)] border border-[var(--btn-primary-bg)]'
+                        : 'bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-default)]',
+                    ].join(' ')}
+                  >
+                    {idx + 1}
+                  </button>
+                )
+              })}
+            </div>
+          ) : null}
+        </div>
+      </div>
+
+      {/* Garis Progres 3 Segmen Mobile (< md) */}
+      <div className="md:hidden px-4 pt-3" aria-hidden="true">
+        <div className="grid grid-cols-3 gap-2">
+          {[1, 2, 3].map((seg) => (
+            <div
+              key={seg}
+              className={[
+                'h-1 rounded-[var(--radius-pill)] transition-colors',
+                seg <= step
+                  ? 'bg-[var(--progress-fill)]'
+                  : 'bg-[var(--progress-track)]',
+              ].join(' ')}
+            />
+          ))}
+        </div>
+      </div>
+
+      {/* Header Halaman + Stepper 3 Langkah Desktop (>= md) — identik tanpa perubahan */}
+      <header className="hidden md:flex md:items-end justify-between gap-4">
         <div>
           <p className="text-xs font-medium text-[var(--text-secondary)]">
             Input Setoran
@@ -423,46 +555,60 @@ export default function HubSetoranPage() {
       </header>
 
       {/* Konten Langkah Aktif */}
-      {step === 1 ? (
-        <Step1SetoranForm
-          rows={draftRows}
-          rowErrors={rowErrors}
-          todayWita={todayWita}
-          onUpdateRow={handleUpdateRow}
-          onAddRow={handleAddRow}
-          onRemoveRow={handleRemoveRow}
-          onCancel={() => navigate('/hub')}
-          onNext={handleStep1Next}
-        />
-      ) : null}
+      <div className="px-4 pt-2.5 md:px-0 md:pt-0">
+        <Suspense
+          fallback={
+            <div className="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 text-sm text-[var(--text-secondary)]">
+              Memuat langkah input setoran...
+            </div>
+          }
+        >
+          {step === 1 ? (
+            <Step1SetoranForm
+              rows={draftRows}
+              rowErrors={rowErrors}
+              todayWita={todayWita}
+              onUpdateRow={handleUpdateRow}
+              onAddRow={handleAddRow}
+              onRemoveRow={handleRemoveRow}
+              onCancel={() => navigate('/hub')}
+              onNext={handleStep1Next}
+            />
+          ) : null}
 
-      {step === 2 ? (
-        <Step2HargaGrade
-          grades={uniqueGrades}
-          activeGrade={effectiveActiveGrade}
-          onSelectGrade={setActiveGrade}
-          draftRows={draftRows}
-          pricingByGrade={pricingByGrade}
-          onUpdateGradePricing={handleUpdateGradePricing}
-          submitting={submittingBatches}
-          onBack={() => setDraftStep(1)}
-          onContinue={handleStep2Continue}
-          showToast={showToast}
-          handleApiError={handleApiError}
-        />
-      ) : null}
+          {step === 2 ? (
+            <Step2HargaGrade
+              grades={uniqueGrades}
+              activeGrade={effectiveActiveGrade}
+              onSelectGrade={setActiveGrade}
+              draftRows={draftRows}
+              pricingByGrade={pricingByGrade}
+              onUpdateGradePricing={handleUpdateGradePricing}
+              submitting={submittingBatches}
+              onBack={() => setDraftStep(1)}
+              onContinue={handleStep2Continue}
+              showToast={showToast}
+              handleApiError={handleApiError}
+              mobileSubStep={mobileStep2Sub}
+              onChangeMobileSubStep={setMobileStep2Sub}
+            />
+          ) : null}
 
-      {step === 3 ? (
-        <Step3AlokasiBatch
-          batches={batches}
-          loading={loading}
-          triggerRefresh={triggerRefresh}
-          showToast={showToast}
-          handleApiError={handleApiError}
-          onBack={handleStep3Back}
-          onGoToStep1={handleGoToStep1Fresh}
-        />
-      ) : null}
+          {step === 3 ? (
+            <Step3AlokasiBatch
+              batches={batches}
+              loading={loading}
+              triggerRefresh={triggerRefresh}
+              showToast={showToast}
+              handleApiError={handleApiError}
+              onBack={handleStep3Back}
+              onGoToStep1={handleGoToStep1Fresh}
+              activeBatchIndex={safeMobileBatchIndex}
+              onSelectBatchIndex={setMobileActiveBatchIndex}
+            />
+          ) : null}
+        </Suspense>
+      </div>
     </div>
   )
 }

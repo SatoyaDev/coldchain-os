@@ -185,14 +185,182 @@ export default function DemoControlModal() {
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-[var(--text-primary)]/45 p-4 sm:p-6 overflow-y-auto"
+      className="fixed inset-0 z-40 flex items-end md:items-center justify-center bg-[var(--text-primary)]/45 p-0 md:p-6 overflow-y-auto"
       onClick={handleClose}
       role="dialog"
       aria-modal="true"
       aria-labelledby="demo-control-title"
     >
+      {/* Bottom Sheet Mobile (< md) persis wireframe Kontrol Demo (sheet) */}
       <div
-        className="w-full max-w-5xl rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-default)] p-6 sm:p-8 shadow-xl my-auto"
+        className="md:hidden w-full max-h-[90vh] overflow-y-auto rounded-t-3xl border-t border-x border-[var(--border-default)] bg-[var(--bg-surface)] px-4 pt-3 pb-5 shadow-xl"
+        onClick={(event) => event.stopPropagation()}
+      >
+        {/* Drag handle */}
+        <div
+          aria-hidden="true"
+          className="mx-auto mb-3 h-1 w-10 rounded-[var(--radius-pill)] bg-[var(--border-default)]"
+        />
+
+        {/* Header Sheet */}
+        <header>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-xl font-bold tracking-tight text-[var(--text-primary)]">
+              Kontrol Demo
+            </h2>
+            <Badge uppercase variant="outline" className="bg-[var(--badge-bg)]">
+              DEMO
+            </Badge>
+          </div>
+          <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
+            Kontrol demo berfungsi hanya untuk simulasi saat penilaian oleh
+            juri.
+          </p>
+        </header>
+
+        {/* 3 Kartu Bertumpuk Vertikal */}
+        <div className="mt-4 space-y-3.5">
+          {/* Kartu 1: Simulasi suhu cold storage */}
+          <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4">
+            <h3 className="text-sm font-bold text-[var(--text-primary)]">
+              Simulasi suhu cold storage
+            </h3>
+            <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+              Ubah suhu fasilitas untuk melihat kategori dan sisa umur batch
+              berubah.
+            </p>
+
+            {/* Kotak Suhu Saat Ini */}
+            <div className="mt-3 rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)]/55 px-3.5 py-3">
+              <p className="text-xs text-[var(--text-secondary)]">
+                Suhu saat ini
+              </p>
+              <div className="mt-1 flex flex-wrap items-center gap-2.5">
+                <span className="text-[28px] font-bold tracking-tight text-[var(--text-primary)] leading-none">
+                  {formatTempDisplay(displayedTemp)}
+                </span>
+                <Badge uppercase variant="outline" className="bg-[var(--badge-bg)]">
+                  {tempStatus}
+                </Badge>
+              </div>
+            </div>
+
+            {/* Slider 0°C - 15°C */}
+            <div className="mt-3.5">
+              <input
+                aria-label="Slider suhu cold storage mobile"
+                type="range"
+                min={0}
+                max={15}
+                step={0.5}
+                value={sliderValue}
+                disabled={isBusy}
+                onChange={(event) => setTempDraft(event.target.value)}
+                onPointerUp={handleSliderCommit}
+                onKeyUp={handleSliderCommit}
+                className="w-full accent-[var(--text-primary)] cursor-pointer"
+              />
+              <div className="mt-1 flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
+                <span>0°C</span>
+                <span>15°C</span>
+              </div>
+            </div>
+
+            {/* 3 Tombol Preset */}
+            <div className="mt-3 grid grid-cols-3 gap-2">
+              {TEMP_PRESETS.map((preset) => (
+                <Button
+                  key={preset.label}
+                  variant="secondary"
+                  size="sm"
+                  disabled={isBusy}
+                  onClick={() => {
+                    setTempDraft(String(preset.value))
+                    commitTemperature(preset.value)
+                  }}
+                  className="px-2 py-2.5 rounded-xl font-semibold whitespace-nowrap"
+                >
+                  {preset.label}
+                </Button>
+              ))}
+            </div>
+          </section>
+
+          {/* Kartu 2: Simulasi waktu (time-warp) */}
+          <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4">
+            <h3 className="text-sm font-bold text-[var(--text-primary)]">
+              Simulasi waktu (time-warp)
+            </h3>
+            <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+              Majukan jam sistem untuk melihat umur simpan dan perjalanan
+              berjalan.
+            </p>
+
+            <div className="mt-3 grid grid-cols-2 gap-2.5">
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={busyAction === 'time-12'}
+                disabled={isBusy}
+                onClick={() => handleAdvanceTime(12)}
+                className="py-2.5 rounded-xl font-semibold"
+              >
+                +12 jam
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={busyAction === 'time-24'}
+                disabled={isBusy}
+                onClick={() => handleAdvanceTime(24)}
+                className="py-2.5 rounded-xl font-semibold"
+              >
+                +24 jam
+              </Button>
+            </div>
+          </section>
+
+          {/* Kartu 3: Reset Data Demo */}
+          <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4">
+            <h3 className="text-sm font-bold text-[var(--text-primary)]">
+              Reset Data Demo
+            </h3>
+            <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+              Mengembalikan semua data ke kondisi awal demo.
+            </p>
+
+            <div className="mt-3">
+              <Button
+                variant="secondary"
+                size="sm"
+                fullWidth
+                loading={busyAction === 'reset'}
+                disabled={isBusy}
+                onClick={handleResetDemo}
+                className="py-2.5 rounded-xl font-semibold"
+              >
+                Reset Data Demo
+              </Button>
+            </div>
+          </section>
+        </div>
+
+        {/* Tombol Tutup Lebar Penuh */}
+        <div className="mt-4">
+          <Button
+            variant="primary"
+            fullWidth
+            onClick={handleClose}
+            className="rounded-xl py-3 text-sm font-semibold"
+          >
+            Tutup
+          </Button>
+        </div>
+      </div>
+
+      {/* Modal Tengah 3 Kolom Desktop (>= md) — identik tanpa perubahan */}
+      <div
+        className="hidden md:block w-full max-w-5xl rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-default)] p-6 sm:p-8 shadow-xl my-auto"
         onClick={(event) => event.stopPropagation()}
       >
         {/* Header Modal */}
