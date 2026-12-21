@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { X } from 'lucide-react'
 import { rejectRecommendation } from '../../../services/api'
 import Button from '../../ui/Button'
 
@@ -106,7 +105,7 @@ export default function RejectRecommendationModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--text-primary)]/45 p-4"
       onClick={() => {
         if (!submitting) {
           onClose()
@@ -117,34 +116,23 @@ export default function RejectRecommendationModal({
       aria-labelledby="reject-plan-modal-title"
     >
       <div
-        className="w-full max-w-lg rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] overflow-hidden"
+        className="w-full max-w-xl rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] shadow-xl overflow-hidden"
         onClick={(event) => event.stopPropagation()}
       >
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+        <form onSubmit={handleSubmit} className="p-6 sm:p-7 space-y-4">
           {/* Header */}
-          <div className="flex items-start justify-between gap-3">
-            <div className="space-y-1">
-              <h2
-                id="reject-plan-modal-title"
-                className="text-lg font-bold text-[var(--text-primary)]"
-              >
-                Tolak rencana {recommendation.recommendation_id}
-              </h2>
-              <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-                Pilih alasan cepat atau tulis sendiri. AI akan menyusun ulang
-                rencana sesuai alasan Anda, dan alasan ini tercatat di riwayat
-                diskusi.
-              </p>
-            </div>
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={onClose}
-              aria-label="Tutup modal penolakan rencana"
-              className="rounded-[var(--radius-md)] border border-[var(--border-default)] p-1.5 text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] shrink-0"
+          <div className="space-y-1.5">
+            <h2
+              id="reject-plan-modal-title"
+              className="text-xl font-bold tracking-tight text-[var(--text-primary)]"
             >
-              <X className="w-4 h-4" />
-            </button>
+              Tolak rencana {recommendation.recommendation_id}
+            </h2>
+            <p className="text-xs sm:text-sm leading-relaxed text-[var(--text-secondary)]">
+              Pilih alasan cepat atau tulis sendiri. AI akan menyusun ulang
+              rencana sesuai alasan Anda, dan alasan ini tercatat di riwayat
+              diskusi.
+            </p>
           </div>
 
           {/* 4 Pilihan Kartu Radio */}

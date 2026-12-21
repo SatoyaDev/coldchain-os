@@ -180,7 +180,7 @@ export default function HubRencanaPage() {
     orders: contextOrders,
     loading: contextLoading,
     refreshTrigger,
-    refreshAllData,
+    triggerRefresh,
     showToast,
     handleApiError,
   } = useAppData()
@@ -364,7 +364,7 @@ export default function HubRencanaPage() {
     try {
       const updated = await approveRecommendation(selectedRec.recommendation_id)
       clearReplanParam()
-      await refreshAllData()
+      await triggerRefresh()
       setUserSelectedTab('MENUNGGU')
       setUserSelectedRecId(updated.recommendation_id)
       showToast(
@@ -388,7 +388,7 @@ export default function HubRencanaPage() {
         selectedRec.recommendation_id
       )
       clearReplanParam()
-      await refreshAllData()
+      await triggerRefresh()
       setUserSelectedTab('BERJALAN')
       setUserSelectedRecId(updated.recommendation_id)
       showToast(
@@ -421,7 +421,7 @@ export default function HubRencanaPage() {
       })
       setInstruction('')
       clearReplanParam()
-      await refreshAllData()
+      await triggerRefresh()
       setUserSelectedTab('MENUNGGU')
       setUserSelectedRecId(generated.recommendation_id)
       showToast(
@@ -437,7 +437,7 @@ export default function HubRencanaPage() {
 
   const handleRejected = async (updatedRec) => {
     clearReplanParam()
-    await refreshAllData()
+    await triggerRefresh()
     if (updatedRec?.recommendation_id) {
       setUserSelectedTab(getTabForStatus(updatedRec.status))
       setUserSelectedRecId(updatedRec.recommendation_id)
@@ -664,10 +664,10 @@ export default function HubRencanaPage() {
         </div>
       ) : (
         <>
-          {/* Grid 2 Kolom Utama (~62% kiri, ~38% kanan) */}
-          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,62fr)_minmax(0,38fr)] gap-5 items-start">
+          {/* Grid 2 Kolom Utama (12 kolom: 7 kiri, 5 kanan) */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             {/* KOLOM KIRI */}
-            <div className="space-y-5">
+            <div className="lg:col-span-7 space-y-5">
               {/* A. Kartu Ringkasan Rencana (dashed + AiBadge) */}
               <section
                 aria-label="Ringkasan rencana pengiriman"
@@ -689,7 +689,7 @@ export default function HubRencanaPage() {
                   <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                     {selectedRec.created_by === 'SISTEM'
                       ? 'Dibuat otomatis oleh sistem'
-                      : 'Disusun oleh pengelola'}{' '}
+                      : 'Disusun ulang pengelola'}{' '}
                     · pemicu:{' '}
                     {TRIGGER_LABELS[selectedRec.trigger] ||
                       selectedRec.trigger ||
@@ -812,8 +812,8 @@ export default function HubRencanaPage() {
               </section>
             </div>
 
-            {/* KOLOM KANAN (4 kartu bertumpuk) */}
-            <div className="space-y-4">
+            {/* KOLOM KANAN (5 blok bertumpuk vertikal sesuai wireframe) */}
+            <div className="lg:col-span-5 space-y-4">
               {/* 1. Kartu Kendaraan sewa */}
               <section
                 aria-label="Kendaraan sewa"
@@ -862,7 +862,7 @@ export default function HubRencanaPage() {
                 ) : null}
               </section>
 
-              {/* 3. Kartu Jejak keputusan AI (tool calls) + Peringatan */}
+              {/* 3. Kartu Jejak keputusan AI (tool calls) */}
               <section
                 aria-label="Jejak keputusan AI"
                 className="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-4"
@@ -906,47 +906,52 @@ export default function HubRencanaPage() {
                     Belum ada catatan pemanggilan tool.
                   </p>
                 )}
+              </section>
 
-                {/* Kotak PERINGATAN monokrom */}
-                <div className="rounded-[var(--radius-md)] border border-[var(--border-warning)] bg-[var(--bg-warning-subtle)] p-3 flex items-start gap-2.5">
-                  <Badge variant="outline" uppercase className="shrink-0 mt-0.5">
-                    PERINGATAN
-                  </Badge>
-                  <div className="text-xs leading-relaxed text-[var(--text-primary)] space-y-1">
-                    {Array.isArray(selectedRec.warnings) &&
-                    selectedRec.warnings.length > 0 ? (
-                      <ul className="list-disc pl-4 space-y-1">
-                        {selectedRec.warnings.map((warning, idx) => (
-                          <li key={idx}>{warning}</li>
+              {/* 4. Kotak PERINGATAN mandiri (monokrom subtle) */}
+              <section
+                aria-label="Peringatan rencana pengiriman"
+                className="rounded-[var(--radius-lg)] border border-[var(--border-warning)] bg-[var(--bg-warning-subtle)] px-4 py-3.5 flex items-start gap-2.5"
+              >
+                <Badge variant="outline" uppercase className="shrink-0 mt-0.5">
+                  PERINGATAN
+                </Badge>
+                <div className="text-xs leading-relaxed text-[var(--text-primary)] space-y-1">
+                  {Array.isArray(selectedRec.warnings) &&
+                  selectedRec.warnings.length > 0 ? (
+                    <ul className="list-disc pl-4 space-y-1">
+                      {selectedRec.warnings.map((warning, idx) => (
+                        <li key={idx}>{warning}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-[var(--text-secondary)]">
+                      Tidak ada peringatan.
+                    </p>
+                  )}
+
+                  {Array.isArray(selectedRec.unassigned_items) &&
+                  selectedRec.unassigned_items.length > 0 ? (
+                    <div className="pt-1.5 mt-1.5 border-t border-[var(--border-default)] space-y-1">
+                      <p className="font-semibold">
+                        Item belum tertampung ({selectedRec.unassigned_items.length}):
+                      </p>
+                      <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-[var(--text-secondary)]">
+                        {selectedRec.unassigned_items.map((item, idx) => (
+                          <li key={`${item.type}-${item.id}-${idx}`}>
+                            <span className="font-semibold text-[var(--text-primary)]">
+                              {item.id}
+                            </span>{' '}
+                            ({item.type}): {item.reason}
+                          </li>
                         ))}
                       </ul>
-                    ) : (
-                      <p>Tidak ada peringatan.</p>
-                    )}
-
-                    {Array.isArray(selectedRec.unassigned_items) &&
-                    selectedRec.unassigned_items.length > 0 ? (
-                      <div className="pt-1.5 mt-1.5 border-t border-[var(--border-default)] space-y-1">
-                        <p className="font-semibold">
-                          Item belum tertampung ({selectedRec.unassigned_items.length}):
-                        </p>
-                        <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-[var(--text-secondary)]">
-                          {selectedRec.unassigned_items.map((item, idx) => (
-                            <li key={`${item.type}-${item.id}-${idx}`}>
-                              <span className="font-semibold text-[var(--text-primary)]">
-                                {item.id}
-                              </span>{' '}
-                              ({item.type}): {item.reason}
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    ) : null}
-                  </div>
+                    </div>
+                  ) : null}
                 </div>
               </section>
 
-              {/* 4. Kartu Riwayat diskusi dengan AI */}
+              {/* 5. Kartu Riwayat diskusi dengan AI */}
               <section
                 aria-label="Riwayat diskusi dengan AI"
                 className="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-3"

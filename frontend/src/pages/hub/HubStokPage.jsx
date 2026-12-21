@@ -72,6 +72,9 @@ function getLocationPillLabel(batch) {
   if (batch.status === 'DIALOKASIKAN_EKSPOR') {
     return 'DIALOKASIKAN EKSPOR'
   }
+  if (batch.status === 'DALAM_PENGIRIMAN_KE_ARMADA_EKSPOR') {
+    return 'KE ARMADA EKSPOR'
+  }
   if (batch.status === 'DISERAHKAN_KE_ARMADA_EKSPOR') {
     return 'ARMADA EKSPOR'
   }
@@ -97,8 +100,8 @@ function getLocationPillLabel(batch) {
 }
 
 /**
- * Format ringkas sellable_until menggunakan formatWitaDateTime (mis. "25 Des 06:00 WITA")
- * agar tetap muat rapi di pill kartu 3 kolom.
+ * Format ringkas sellable_until menggunakan formatWitaDateTime (mis. "25 Des 06.00")
+ * agar muat rapi di pill kartu 3 kolom persis wireframe.
  */
 function formatSellableUntilCompact(isoString) {
   if (!isoString) {
@@ -108,8 +111,10 @@ function formatSellableUntilCompact(isoString) {
   if (full === '-') {
     return '—'
   }
-  // Hilangkan tahun 4 digit dan akhiran WITA agar ringkas seperti wireframe ("25 Des 06:00")
-  return full.replace(/\s+\d{4},/, '').replace(/\s+WITA$/, '')
+  return full
+    .replace(/\s+\d{4},/, '')
+    .replace(/\s+WITA$/, '')
+    .replace(':', '.')
 }
 
 function getSellabilityPillLabel(batch) {
@@ -132,7 +137,7 @@ export default function HubStokPage() {
   const {
     batches,
     loading,
-    refreshAllData,
+    triggerRefresh,
     showToast,
     handleApiError,
   } = useAppData()
@@ -204,16 +209,14 @@ export default function HubStokPage() {
   const handleMoveAdvisoryToColdStorage = async (batch) => {
     setBusyAdvisoryBatchId(batch.batch_id)
     try {
-      await submitRoutingDecisions({
-        decisions: [
-          {
-            batch_id: batch.batch_id,
-            route: 'COLD_STORAGE',
-            reason: 'Dipindahkan dari advisory batas simpan hub',
-          },
-        ],
-      })
-      await refreshAllData()
+      await submitRoutingDecisions([
+        {
+          batch_id: batch.batch_id,
+          route: 'COLD_STORAGE',
+          reason: 'Mengikuti advisory batas simpan hub',
+        },
+      ])
+      await triggerRefresh()
       showToast(
         `${batch.batch_id} dijadwalkan pindah ke Cold Storage.`,
         'success'
@@ -285,11 +288,11 @@ export default function HubStokPage() {
             return (
               <article
                 key={`advisory-${batch.batch_id}`}
-                className="rounded-[var(--radius-lg)] border border-dashed border-[var(--border-dashed)] bg-[var(--bg-subtle)]/35 p-5 space-y-3.5"
+                className="rounded-[var(--radius-lg)] border border-dashed border-[var(--border-dashed)] bg-[var(--bg-surface)] p-5 space-y-3.5"
               >
                 <AiBadge />
 
-                <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
                   <h2 className="text-base font-bold text-[var(--text-primary)]">
                     Advisory: {batch.batch_id} melewati batas simpan di hub
                   </h2>
@@ -298,9 +301,9 @@ export default function HubStokPage() {
                   </Badge>
                 </div>
 
-                <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
+                <p className="text-xs sm:text-sm leading-relaxed text-[var(--text-secondary)]">
                   {batch.hub_advisory_message ||
-                    `Stok ${MATURITY_LABELS[batch.maturity_level] || batch.maturity_level} ${formatWeight(batch.available_kg)} sudah melewati batas simpan di hub. AI menyarankan memindahkannya ke Cold Storage agar tetap layak jual. Anda yang memutuskan; sistem tidak memindahkan otomatis.`}
+                    `Stok ${MATURITY_LABELS[batch.maturity_level] || batch.maturity_level} ${formatWeight(batch.available_kg)} sudah 4 jam di hub. AI menyarankan memindahkannya ke Cold Storage agar tetap layak jual. Anda yang memutuskan; sistem tidak memindahkan otomatis.`}
                 </p>
 
                 <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
@@ -366,7 +369,15 @@ export default function HubStokPage() {
             const showPricingSection = !isExport && !isPendingAlloc
 
             const displayKg =
-              isExport || isPendingAlloc ? batch.weight_kg : batch.available_kg
+              isExport ||
+              isPendingAlloc ||
+              batch.status === 'MENUNGGU_LOGISTIK'
+                ? batch.weight_kg
+                : Number(batch.available_kg || 0) > 0
+                  ? batch.available_kg
+                  : batch.status === 'HABIS_TERJUAL'
+                    ? 0
+                    : batch.weight_kg
 
             const hours =
               isExport ||
@@ -394,15 +405,15 @@ export default function HubStokPage() {
                 <div className="space-y-3.5">
                   {/* Baris Atas: ID Batch + 2 Pill */}
                   <div className="space-y-1">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h2 className="text-base font-bold text-[var(--text-primary)]">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <h2 className="text-[15px] font-bold text-[var(--text-primary)] whitespace-nowrap">
                         {batch.batch_id}
                       </h2>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Badge uppercase className="text-[10px]">
+                      <div className="flex flex-wrap items-center gap-1">
+                        <Badge uppercase className="text-[10px] px-2 py-0.5">
                           {getStatusPillLabel(batch)}
                         </Badge>
-                        <Badge uppercase className="text-[10px]">
+                        <Badge uppercase className="text-[10px] px-2 py-0.5">
                           {getCompactMaturityPill(
                             batch.maturity_level,
                             batch.grade
@@ -433,7 +444,7 @@ export default function HubStokPage() {
                       aria-valuenow={hours === null ? 0 : Math.round(hours)}
                       aria-valuemin={0}
                       aria-valuemax={MAX_SHELF_LIFE_HOURS}
-                      className="h-2 w-full rounded-[var(--radius-pill)] bg-[var(--progress-track)] overflow-hidden"
+                      className="h-1.5 w-full rounded-[var(--radius-pill)] bg-[var(--progress-track)] overflow-hidden"
                     >
                       <div
                         className="h-full rounded-[var(--radius-pill)] bg-[var(--progress-fill)] transition-all"
@@ -503,7 +514,7 @@ export default function HubStokPage() {
                     <Button
                       variant="primary"
                       size="sm"
-                      to="/hub/setoran?step=3"
+                      to="/hub/input-setoran?step=3"
                     >
                       Tinjau Alokasi
                     </Button>
@@ -541,7 +552,7 @@ export default function HubStokPage() {
       )}
 
       {/* Footer Keterangan */}
-      <footer className="pt-2 border-t border-[var(--border-default)]">
+      <footer className="pt-1">
         <p className="text-xs text-[var(--text-secondary)]">
           Batch yang belum diputuskan alokasinya tidak tampil di katalog dan
           belum masuk rencana pengiriman. Harga dasar hanya terlihat oleh
@@ -554,7 +565,7 @@ export default function HubStokPage() {
         <UpdatePriceModal
           batch={priceModalBatch}
           onClose={() => setPriceModalBatchId(null)}
-          onSaved={refreshAllData}
+          onSaved={triggerRefresh}
           showToast={showToast}
           handleApiError={handleApiError}
         />
@@ -578,7 +589,7 @@ export default function HubStokPage() {
         <OfflineSaleModal
           batch={offlineModalBatch}
           onClose={() => setOfflineModalBatchId(null)}
-          onSaved={refreshAllData}
+          onSaved={triggerRefresh}
           showToast={showToast}
           handleApiError={handleApiError}
         />
