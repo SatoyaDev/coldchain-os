@@ -20,22 +20,22 @@ const PRODUCT_CATEGORY_META = {
   'CAT-PREM-A': {
     tier: 'PREMIUM',
     grade: 'A',
-    shortLabel: 'Premium Grade A',
+    shortLabel: 'Premium A',
   },
   'CAT-PREM-B': {
     tier: 'PREMIUM',
     grade: 'B',
-    shortLabel: 'Premium Grade B',
+    shortLabel: 'Premium B',
   },
   'CAT-FLASH-A': {
     tier: 'FLASH_SALE',
     grade: 'A',
-    shortLabel: 'Flash Sale Grade A',
+    shortLabel: 'Flash Sale A',
   },
   'CAT-FLASH-B': {
     tier: 'FLASH_SALE',
     grade: 'B',
-    shortLabel: 'Flash Sale Grade B',
+    shortLabel: 'Flash Sale B',
   },
 }
 
@@ -154,7 +154,6 @@ function NegotiationOrderWorkspace({
     return minDeliveryDate || requested || ''
   })
 
-  const [negotiationNotes, setNegotiationNotes] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
   const floorWarningText = useMemo(
@@ -201,9 +200,9 @@ function NegotiationOrderWorkspace({
 
   const handleRejectClick = () => {
     showToast(
-      'Pembatalan atau penolakan pre-order tidak termasuk cakupan API MVP. Pengajuan tetap berstatus Menunggu Negosiasi dan tidak memblokir rencana pengiriman.',
+      'Penolakan pre-order disampaikan langsung ke pembeli via WhatsApp (tidak ada endpoint penolakan di MVP).',
       'info',
-      6500
+      6000
     )
   }
 
@@ -255,7 +254,7 @@ function NegotiationOrderWorkspace({
       const updatedOrder = await confirmNegotiation(order.order_id, {
         items: parsedItems,
         agreed_delivery_date: agreedDeliveryDate,
-        negotiation_notes: negotiationNotes.trim() || null,
+        negotiation_notes: 'Sepakat via WA.',
       })
 
       const totalAgreedKg = (updatedOrder?.items || []).reduce(
@@ -355,34 +354,34 @@ function NegotiationOrderWorkspace({
           aria-label="Pesan pengajuan WhatsApp"
           className="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-4"
         >
-          <h2 className="text-base font-bold text-[var(--text-primary)]">
-            Pesan pengajuan (WhatsApp)
-          </h2>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-base font-bold text-[var(--text-primary)]">
+              Pesan pengajuan (WhatsApp)
+            </h2>
+            <button
+              type="button"
+              onClick={handleCopyMessage}
+              disabled={!order.whatsapp_draft_message}
+              className="text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline underline-offset-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+            >
+              Salin pesan
+            </button>
+          </div>
 
           <p className="text-sm leading-relaxed text-[var(--text-secondary)] whitespace-pre-wrap">
             {order.whatsapp_draft_message ||
               'Draf pesan WhatsApp belum tersedia untuk pengajuan ini.'}
           </p>
 
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-            <Button
-              variant="secondary"
-              href={order.whatsapp_url || undefined}
-              target="_blank"
-              disabled={!order.whatsapp_url}
-              className="flex-1"
-            >
-              Buka WhatsApp
-            </Button>
-            <Button
-              variant="outline"
-              onClick={handleCopyMessage}
-              disabled={!order.whatsapp_draft_message}
-              className="shrink-0"
-            >
-              Salin Pesan
-            </Button>
-          </div>
+          <Button
+            variant="secondary"
+            fullWidth
+            href={order.whatsapp_url || undefined}
+            target="_blank"
+            disabled={!order.whatsapp_url}
+          >
+            Buka WhatsApp
+          </Button>
         </section>
       </div>
 
@@ -406,7 +405,7 @@ function NegotiationOrderWorkspace({
           {itemInputs.map((row) => (
             <div
               key={row.product_id}
-              className="rounded-[var(--radius-md)] bg-[var(--bg-subtle)] p-4 space-y-3"
+              className="rounded-xl bg-[var(--bg-subtle)] p-4 space-y-3"
             >
               <p className="text-sm font-bold text-[var(--text-primary)]">
                 {row.title}
@@ -482,32 +481,16 @@ function NegotiationOrderWorkspace({
           />
         </div>
 
-        {/* Input Catatan negosiasi (opsional) */}
-        <div>
-          <label
-            htmlFor="negotiation-notes"
-            className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5"
-          >
-            Catatan negosiasi (opsional)
-          </label>
-          <input
-            id="negotiation-notes"
-            type="text"
-            maxLength={300}
-            value={negotiationNotes}
-            disabled={submitting}
-            placeholder="Mis. Sepakat via WA."
-            onChange={(event) => setNegotiationNotes(event.target.value)}
-            className="w-full h-[42px] rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)] focus:outline-none focus:border-[var(--text-primary)] disabled:opacity-60"
-          />
-        </div>
-
         {/* Kotak PERINGATAN monokrom (BR-01 & BR-16) */}
         <div
           role="note"
-          className="rounded-[var(--radius-md)] border border-[var(--border-warning)] bg-[var(--bg-warning-subtle)] px-3.5 py-3 flex items-start gap-2.5"
+          className="rounded-lg border border-[var(--border-warning)] bg-[var(--bg-warning-subtle)] px-3.5 py-3 flex items-start sm:items-center gap-2.5"
         >
-          <Badge variant="outline" uppercase className="shrink-0 mt-0.5">
+          <Badge
+            variant="outline"
+            uppercase
+            className="shrink-0 text-[var(--text-primary)]"
+          >
             PERINGATAN
           </Badge>
           <p className="text-xs leading-relaxed text-[var(--text-primary)]">
@@ -516,7 +499,7 @@ function NegotiationOrderWorkspace({
         </div>
 
         {/* Baris tombol kanan bawah */}
-        <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
+        <div className="flex flex-wrap items-center justify-end gap-2.5 pt-1">
           <Button
             variant="secondary"
             type="button"
@@ -539,7 +522,7 @@ function NegotiationOrderWorkspace({
  * Menampilkan detail pengajuan pre-order, draf WhatsApp, dan form konfirmasi kesepakatan multi-item (BR-16).
  */
 export default function HubNegosiasiPage() {
-  const { refreshTrigger, refreshAllData, showToast, handleApiError } =
+  const { refreshTrigger, triggerRefresh, showToast, handleApiError } =
     useAppData()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -618,7 +601,7 @@ export default function HubNegosiasiPage() {
   }
 
   const handleConfirmed = async (hasOtherPendingOrders) => {
-    await refreshAllData()
+    await triggerRefresh()
     if (hasOtherPendingOrders) {
       setSearchParams({})
     } else {

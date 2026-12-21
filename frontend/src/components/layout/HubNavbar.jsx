@@ -5,7 +5,12 @@ import { useAppData } from '../../context/AppDataContext'
 import Button from '../ui/Button'
 
 const HUB_NAV_ITEMS = [
-  { label: 'Beranda', to: '/hub', end: true },
+  {
+    label: 'Beranda',
+    to: '/hub',
+    end: true,
+    extraPaths: ['/hub/negosiasi'],
+  },
   {
     label: 'Input Setoran',
     to: '/hub/input-setoran',
@@ -42,6 +47,16 @@ export default function HubNavbar() {
           location.pathname === prefix ||
           location.pathname.startsWith(`${prefix}/`)
       )
+    }
+    if (Array.isArray(item.extraPaths)) {
+      const matchedExtra = item.extraPaths.some(
+        (prefix) =>
+          location.pathname === prefix ||
+          location.pathname.startsWith(`${prefix}/`)
+      )
+      if (matchedExtra) {
+        return true
+      }
     }
     return routerIsActive
   }

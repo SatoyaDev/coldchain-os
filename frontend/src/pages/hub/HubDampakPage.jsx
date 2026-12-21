@@ -64,26 +64,30 @@ export default function HubDampakPage() {
   }, [handleApiError, refreshTrigger])
 
   // KPI 1: Kas kelompok tani (mendukung nilai 0 / negatif, null-safe)
+  const kasNetRaw = summary?.kas_kelompok_tani?.net
+  const hasKasNet =
+    kasNetRaw !== null &&
+    kasNetRaw !== undefined &&
+    Number.isFinite(Number(kasNetRaw))
   const kasNetValue = pageLoading
     ? '...'
-    : formatRupiah(summary?.kas_kelompok_tani?.net ?? 0)
+    : formatRupiah(hasKasNet ? kasNetRaw : 0)
   const kasSubtext = pageLoading
     ? 'Memuat kas kelompok...'
     : 'Margin hub dari pesanan selesai'
-  const kasPotentialAlert =
-    !pageLoading &&
-    summary?.kas_per_kg_potential !== null &&
-    summary?.kas_per_kg_potential !== undefined
-      ? `potensi ${formatRupiah(summary.kas_per_kg_potential)}/kg`
-      : null
 
   // KPI 2: Susut pangan terhindar
+  const foodLossAvoidedRaw = summary?.food_loss_avoided_kg
+  const hasFoodLossAvoided =
+    foodLossAvoidedRaw !== null &&
+    foodLossAvoidedRaw !== undefined &&
+    Number.isFinite(Number(foodLossAvoidedRaw))
   const foodLossAvoidedValue = pageLoading
     ? '...'
-    : formatWeight(summary?.food_loss_avoided_kg ?? 0)
+    : formatWeight(hasFoodLossAvoided ? foodLossAvoidedRaw : 0)
   const foodLossSubtext = pageLoading
     ? 'Memuat data susut pangan...'
-    : `Dibanding baseline susut ${formatPercentNumber(summary?.baseline_food_loss_rate_percent ?? 0)}% · aktual ${formatPercentNumber(summary?.food_loss_rate_percent ?? 0)}%`
+    : `Dibanding baseline susut ${formatPercentNumber(summary?.baseline_food_loss_rate_percent ?? 0)}%`
 
   // KPI 3: Harga petani vs baseline (nullable saat sold_kg = 0)
   const hasPriceUplift =
@@ -100,7 +104,8 @@ export default function HubDampakPage() {
 
   const hasAvgFarmerPrice =
     summary?.avg_farmer_price_per_kg !== null &&
-    summary?.avg_farmer_price_per_kg !== undefined
+    summary?.avg_farmer_price_per_kg !== undefined &&
+    Number.isFinite(Number(summary.avg_farmer_price_per_kg))
   const farmerPriceSubtext = pageLoading
     ? 'Memuat harga petani...'
     : !hasAvgFarmerPrice
@@ -110,21 +115,17 @@ export default function HubDampakPage() {
   // KPI 4: Biaya logistik per kg (nullable saat sold_kg = 0)
   const hasLogisticsCostPerKg =
     summary?.logistics_cost_per_kg !== null &&
-    summary?.logistics_cost_per_kg !== undefined
+    summary?.logistics_cost_per_kg !== undefined &&
+    Number.isFinite(Number(summary.logistics_cost_per_kg))
   const logisticsCostValue = pageLoading
     ? '...'
     : !hasLogisticsCostPerKg
       ? '—'
       : formatRupiah(summary.logistics_cost_per_kg)
 
-  const hasSavingsPercent =
-    summary?.savings_vs_separate_trips_percent !== null &&
-    summary?.savings_vs_separate_trips_percent !== undefined
   const logisticsSubtext = pageLoading
     ? 'Memuat biaya logistik...'
-    : hasSavingsPercent
-      ? `Rata-rata rencana selesai · hemat ${formatPercentNumber(summary.savings_vs_separate_trips_percent)}%`
-      : 'Rata-rata rencana selesai'
+    : 'Rata-rata rencana selesai'
 
   const asOfDateLabel = summary?.as_of ? formatWitaDate(summary.as_of) : null
 
@@ -132,7 +133,7 @@ export default function HubDampakPage() {
     <div className="space-y-7">
       {/* Header Halaman */}
       <header className="space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
           <div>
             <p className="text-xs font-medium text-[var(--text-secondary)]">
               Pengelola Hub
@@ -142,7 +143,7 @@ export default function HubDampakPage() {
             </h1>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 sm:pt-1">
+          <div className="flex flex-wrap items-center gap-2 sm:pb-1">
             <Badge uppercase>HANYA BACA</Badge>
             <Badge uppercase>ESTIMASI BERDASARKAN DATA SIMULASI</Badge>
           </div>
@@ -164,7 +165,6 @@ export default function HubDampakPage() {
           label="Kas kelompok tani"
           value={kasNetValue}
           subtext={kasSubtext}
-          alertText={kasPotentialAlert}
         />
         <StatCard
           label="Susut pangan terhindar"
@@ -221,7 +221,7 @@ export default function HubDampakPage() {
                     </h3>
                     <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
                       {asOfDateLabel
-                        ? `Per ${asOfDateLabel} · dari pesanan Terselesaikan`
+                        ? `Periode s.d. ${asOfDateLabel} · dari pesanan Terselesaikan`
                         : 'Dari pesanan Terselesaikan'}
                     </p>
                   </div>
@@ -244,8 +244,7 @@ export default function HubDampakPage() {
                               colSpan={4}
                               className="px-4 py-4 text-xs text-[var(--text-secondary)]"
                             >
-                              Belum ada penjualan online pada pesanan
-                              Terselesaikan.
+                              Belum ada penjualan selesai.
                             </td>
                           </tr>
                         ) : (
@@ -271,7 +270,7 @@ export default function HubDampakPage() {
                   </div>
 
                   {/* Kotak sorotan Total hak petani */}
-                  <div className="rounded-[var(--radius-md)] bg-[var(--bg-subtle)] px-4 py-3.5 flex items-center justify-between gap-3">
+                  <div className="rounded-lg bg-[var(--bg-subtle)] px-4 py-3 flex items-center justify-between gap-3">
                     <span className="text-sm font-bold text-[var(--text-primary)]">
                       Total hak petani
                     </span>
