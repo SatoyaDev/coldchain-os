@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Check } from 'lucide-react'
+import { Check, ChevronLeft } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
 import {
   approveRecommendation,
@@ -92,6 +92,100 @@ function formatTripHeaderDate(tripDate) {
     timeZone: 'Asia/Makassar',
   }).format(parsed)
   return `${weekday}, ${formatWitaDate(tripDate)}`
+}
+
+/**
+ * Format tanggal ringkas mobile dengan nama hari singkat (mis. "Sab, 21 Des 2026").
+ */
+function formatTripHeaderDateShort(tripDate) {
+  if (!tripDate) {
+    return '-'
+  }
+  const raw = String(tripDate).trim()
+  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(raw)
+    ? new Date(`${raw}T00:00:00+08:00`)
+    : new Date(raw)
+  if (Number.isNaN(parsed.getTime())) {
+    return formatWitaDate(tripDate)
+  }
+  const weekday = new Intl.DateTimeFormat('id-ID', {
+    weekday: 'short',
+    timeZone: 'Asia/Makassar',
+  }).format(parsed)
+  return `${weekday}, ${formatWitaDate(tripDate)}`
+}
+
+function formatShortBatchId(batchId) {
+  return String(batchId || '').replace(/^BATCH-/, '')
+}
+
+function formatShortOrderId(orderId) {
+  const str = String(orderId || '')
+  const match = str.match(/^ORD-\d{8}-(\d+)$/)
+  if (match) {
+    return `ORD-${match[1]}`
+  }
+  return str
+}
+
+function formatKgNumber(kg) {
+  const num = Number(kg)
+  if (!Number.isFinite(num)) {
+    return '0'
+  }
+  const normalized = Math.round(num * 100) / 100
+  return normalized.toLocaleString('id-ID', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  })
+}
+
+/**
+ * Ringkasan muatan ringkas khusus kartu stop mobile (persis wireframe Linimasa).
+ */
+function formatMobileStopSummary(stop) {
+  const loads = Array.isArray(stop.loads) ? stop.loads : []
+  const unloads = Array.isArray(stop.unloads) ? stop.unloads : []
+  const isFinalReturnHub =
+    stop.leg === 'RETURN' &&
+    stop.stop_type === 'HUB' &&
+    loads.length === 0 &&
+    unloads.length === 0
+
+  if (isFinalReturnHub) {
+    return ['Kembali · rencana selesai']
+  }
+
+  const lines = []
+  if (loads.length > 0) {
+    if (stop.stop_type === 'HUB' && loads.length > 1) {
+      const weights = loads
+        .map((c) => formatKgNumber(c.actual_qty_kg ?? c.qty_kg))
+        .join(' + ')
+      lines.push(`Muat ${weights} kg`)
+    } else {
+      const parts = loads.map((c) => {
+        const qty = formatWeight(c.actual_qty_kg ?? c.qty_kg)
+        const batchShort = formatShortBatchId(c.batch_id)
+        const orderPart = c.order_id
+          ? ` (${formatShortOrderId(c.order_id)})`
+          : ''
+        return `${qty} ${batchShort}${orderPart}`
+      })
+      lines.push(`Muat ${parts.join(' · ')}`)
+    }
+  }
+  if (unloads.length > 0) {
+    const parts = unloads.map((c) => {
+      const qty = formatWeight(c.actual_qty_kg ?? c.qty_kg)
+      const target = c.order_id
+        ? formatShortOrderId(c.order_id)
+        : formatShortBatchId(c.batch_id)
+      return `${qty} ${target}`
+    })
+    lines.push(`Bongkar ${parts.join(' · ')}`)
+  }
+  return lines
 }
 
 /**
@@ -199,9 +293,23 @@ export default function HubRencanaPage() {
   const [instruction, setInstruction] = useState('')
   const [busyAction, setBusyAction] = useState(null)
   const [isRejectModalOpen, setIsRejectModalOpen] = useState(false)
+  const [mobileSubView, setMobileSubView] = useState(null)
 
   const instructionInputRef = useRef(null)
   const focusedReplanRef = useRef(null)
+
+  useEffect(() => {
+    if (!mobileSubView || isRejectModalOpen) {
+      return undefined
+    }
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setMobileSubView(null)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [mobileSubView, isRejectModalOpen])
 
   useEffect(() => {
     let cancelled = false
@@ -303,6 +411,10 @@ export default function HubRencanaPage() {
     focusedReplanRef.current = replanParam
 
     const timer = window.setTimeout(() => {
+      if (window.innerWidth < 768) {
+        setMobileSubView('jejak')
+        return
+      }
       if (instructionInputRef.current) {
         instructionInputRef.current.focus()
         instructionInputRef.current.scrollIntoView({
@@ -420,6 +532,7 @@ export default function HubRencanaPage() {
         replace_recommendation_id: selectedRec.recommendation_id,
       })
       setInstruction('')
+      setMobileSubView(null)
       clearReplanParam()
       await triggerRefresh()
       setUserSelectedTab('MENUNGGU')
@@ -566,9 +679,642 @@ export default function HubRencanaPage() {
     )
   }
 
+  const renderMobileStopCard = (stop) => {
+    const isCompleted = stop.status === 'SELESAI'
+    const summaryLines = formatMobileStopSummary(stop)
+
+    return (
+      <div
+        key={`mobile-stop-${stop.stop_id ?? `${stop.leg}-${stop.stop_no}`}`}
+        className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-3.5 flex items-start gap-3"
+      >
+        <div className="flex items-center gap-2.5 shrink-0 pt-0.5">
+          <span
+            aria-label={`Stop ${stop.stop_no}${isCompleted ? ' selesai' : ''}`}
+            className={[
+              'w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0',
+              isCompleted
+                ? 'bg-[var(--bg-subtle)] text-[var(--text-primary)] border border-[var(--text-primary)]'
+                : 'bg-[var(--btn-primary-bg)] text-[var(--btn-primary-text)]',
+            ].join(' ')}
+          >
+            {isCompleted ? <Check className="w-3.5 h-3.5" /> : stop.stop_no}
+          </span>
+
+          <div className="w-11 shrink-0">
+            <p className="text-sm font-bold text-[var(--text-primary)] leading-tight tabular-nums">
+              {formatClockDot(stop.eta)}
+            </p>
+            <p className="text-[10px] font-medium uppercase tracking-wide text-[var(--text-secondary)]">
+              ETA
+            </p>
+          </div>
+        </div>
+
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge
+              uppercase
+              variant="outline"
+              className="bg-[var(--badge-bg)] text-[10px] font-bold text-[var(--text-primary)] px-2.5 py-0.5"
+            >
+              {STOP_TYPE_LABELS[stop.stop_type] || stop.stop_type}
+            </Badge>
+            {isCompleted ? (
+              <Badge uppercase variant="outline" className="text-[10px]">
+                SELESAI
+              </Badge>
+            ) : null}
+          </div>
+
+          <p className="text-sm font-bold text-[var(--text-primary)] leading-snug">
+            {stop.location_name}
+          </p>
+
+          {summaryLines.map((line, index) => (
+            <p
+              key={index}
+              className="text-xs text-[var(--text-secondary)] leading-snug"
+            >
+              {line}
+            </p>
+          ))}
+        </div>
+      </div>
+    )
+  }
+
   return (
-    <div className="space-y-6">
-      {/* Header Halaman + 3 Pill Filter */}
+    <div>
+      {/* Tampilan Mobile (< md) persis wireframe Rencana – Ringkasan */}
+      <div className="md:hidden space-y-4">
+        {/* Header Ringkas Mobile */}
+        <header className="space-y-0.5">
+          <h1 className="text-[22px] font-bold tracking-tight text-[var(--text-primary)] leading-tight">
+            Rencana Pengiriman
+          </h1>
+          <p className="text-xs text-[var(--text-secondary)]">
+            {selectedRec
+              ? `${selectedRec.recommendation_id} · ${formatTripHeaderDateShort(selectedRec.trip_date)}`
+              : 'Hub Stroberi Bedugul'}
+          </p>
+        </header>
+
+        {/* Tab Status Ringkas Mobile */}
+        <div
+          className="flex items-center gap-2 overflow-x-auto pb-0.5 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]"
+          role="tablist"
+          aria-label="Filter status rencana pengiriman"
+        >
+          {filterPills.map((pill) => {
+            const isActive = activeTab === pill.id
+            return (
+              <button
+                key={`mobile-tab-${pill.id}`}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => handleSelectTab(pill.id)}
+                className={[
+                  'shrink-0 whitespace-nowrap rounded-[var(--radius-pill)] border px-3.5 py-1.5 text-xs font-semibold transition-colors',
+                  isActive
+                    ? 'border-[var(--btn-primary-bg)] bg-[var(--btn-primary-bg)] text-[var(--btn-primary-text)]'
+                    : 'border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-primary)]',
+                ].join(' ')}
+              >
+                {pill.label}
+              </button>
+            )
+          })}
+        </div>
+
+        {/* Pemilih Rencana Mobile jika > 1 rencana di tab aktif */}
+        {activeTabList.length > 1 ? (
+          <div
+            className="flex items-center gap-2 overflow-x-auto pb-0.5 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]"
+            aria-label="Pilih rencana pengiriman"
+          >
+            {activeTabList.map((rec) => {
+              const isSelected =
+                selectedRec?.recommendation_id === rec.recommendation_id
+              return (
+                <button
+                  key={`mobile-rec-${rec.recommendation_id}`}
+                  type="button"
+                  onClick={() => {
+                    clearReplanParam()
+                    setUserSelectedRecId(rec.recommendation_id)
+                  }}
+                  className={[
+                    'shrink-0 whitespace-nowrap rounded-[var(--radius-pill)] border px-3 py-1 text-xs transition-colors',
+                    isSelected
+                      ? 'border-[var(--text-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)] font-semibold'
+                      : 'border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)]',
+                  ].join(' ')}
+                >
+                  {rec.recommendation_id} · {formatWitaDate(rec.trip_date)}
+                </button>
+              )
+            })}
+          </div>
+        ) : null}
+
+        {isLoading ? (
+          <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 text-sm text-[var(--text-secondary)]">
+            Memuat rencana pengiriman...
+          </div>
+        ) : !selectedRec ? (
+          <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-1.5">
+            <h2 className="text-sm font-bold text-[var(--text-primary)]">
+              Belum ada rencana pada tab ini
+            </h2>
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+              {activeTab === 'MENUNGGU'
+                ? 'Semua rencana pengiriman sudah diproses atau belum ada draf baru dari sistem.'
+                : activeTab === 'BERJALAN'
+                  ? 'Belum ada perjalanan truk yang sedang berlangsung. Setujui rencana dan tandai pesanan muatan hub Siap Dikirim untuk memberangkatkan armada.'
+                  : activeTab === 'SELESAI'
+                    ? 'Belum ada perjalanan yang selesai. Majukan waktu simulasi di Kontrol Demo setelah truk berangkat.'
+                    : 'Tidak ada rencana yang ditolak.'}
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3.5 pb-24">
+            {/* Baris Status + Pemicu */}
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge
+                uppercase
+                variant="outline"
+                className="bg-[var(--badge-bg)] text-[10px] font-bold text-[var(--text-primary)] px-2.5 py-1"
+              >
+                {STATUS_BADGE_LABELS[selectedRec.status] || selectedRec.status}
+              </Badge>
+              <span className="text-xs text-[var(--text-secondary)]">
+                {selectedRec.created_by === 'SISTEM'
+                  ? `Dibuat otomatis · pemicu ${TRIGGER_LABELS[selectedRec.trigger] || selectedRec.trigger || '-'}`
+                  : 'Disusun ulang pengelola'}
+              </span>
+            </div>
+
+            {/* Grid 6 Kartu Metrik 3x2 */}
+            <div className="grid grid-cols-3 gap-2">
+              <div className="rounded-xl bg-[var(--bg-subtle)] px-2.5 py-2.5">
+                <p className="text-[11px] text-[var(--text-secondary)] leading-tight">
+                  Biaya
+                </p>
+                <p className="mt-1 text-sm font-bold text-[var(--text-primary)] tabular-nums truncate">
+                  {formatRupiah(selectedRec.metrics?.total_cost)}
+                </p>
+              </div>
+              <div className="rounded-xl bg-[var(--bg-subtle)] px-2.5 py-2.5">
+                <p className="text-[11px] text-[var(--text-secondary)] leading-tight">
+                  Per kg
+                </p>
+                <p className="mt-1 text-sm font-bold text-[var(--text-primary)] tabular-nums truncate">
+                  {formatRupiah(selectedRec.metrics?.cost_per_kg)}
+                </p>
+              </div>
+              <div className="rounded-xl bg-[var(--bg-subtle)] px-2.5 py-2.5">
+                <p className="text-[11px] text-[var(--text-secondary)] leading-tight">
+                  Jarak
+                </p>
+                <p className="mt-1 text-sm font-bold text-[var(--text-primary)] tabular-nums">
+                  {selectedRec.metrics?.total_distance_km ?? 0} km
+                </p>
+              </div>
+              <div className="rounded-xl bg-[var(--bg-subtle)] px-2.5 py-2.5">
+                <p className="text-[11px] text-[var(--text-secondary)] leading-tight">
+                  Utilisasi berangkat
+                </p>
+                <p className="mt-1 text-sm font-bold text-[var(--text-primary)] tabular-nums">
+                  {selectedRec.metrics?.outbound_load_utilization_percent ?? 0}%
+                </p>
+              </div>
+              <div className="rounded-xl bg-[var(--bg-subtle)] px-2.5 py-2.5">
+                <p className="text-[11px] text-[var(--text-secondary)] leading-tight">
+                  Utilisasi pulang
+                </p>
+                <p className="mt-1 text-sm font-bold text-[var(--text-primary)] tabular-nums">
+                  {selectedRec.metrics?.return_load_utilization_percent ?? 0}%
+                </p>
+              </div>
+              <div className="rounded-xl bg-[var(--bg-subtle)] px-2.5 py-2.5">
+                <p className="text-[11px] text-[var(--text-secondary)] leading-tight">
+                  Hemat vs terpisah
+                </p>
+                <p className="mt-1 text-sm font-bold text-[var(--text-primary)] tabular-nums">
+                  {selectedRec.metrics?.savings_vs_separate_trips_percent !==
+                    null &&
+                  selectedRec.metrics?.savings_vs_separate_trips_percent !==
+                    undefined
+                    ? `${selectedRec.metrics.savings_vs_separate_trips_percent}%`
+                    : '—'}
+                </p>
+              </div>
+            </div>
+
+            {/* Kartu Alasan AI (dashed) */}
+            <section className="rounded-2xl border border-dashed border-[var(--border-dashed)] bg-[var(--bg-surface)] p-4 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <AiBadge />
+                {selectedRec.is_fallback_mode ? (
+                  <Badge variant="outline" uppercase className="text-[10px]">
+                    MODE CADANGAN
+                  </Badge>
+                ) : null}
+              </div>
+              <h2 className="text-[15px] font-bold text-[var(--text-primary)]">
+                Alasan AI
+              </h2>
+              <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                {selectedRec.ai_explanation ||
+                  'Rute, biaya, dan kapasitas dihitung secara deterministik oleh sistem.'}
+              </p>
+            </section>
+
+            {/* 2 Tombol Outline Sejajar: Linimasa & Jejak AI */}
+            <div className="grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setMobileSubView('linimasa')}
+                className="rounded-xl border border-[var(--text-primary)] bg-[var(--bg-surface)] px-3 py-2.5 text-sm font-semibold text-[var(--text-primary)] flex items-center justify-center gap-1 active:bg-[var(--bg-subtle)]"
+              >
+                <span>
+                  Linimasa ({(selectedRec.stops || []).length} stop)
+                </span>
+                <span aria-hidden="true">›</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileSubView('jejak')}
+                className="rounded-xl border border-[var(--text-primary)] bg-[var(--bg-surface)] px-3 py-2.5 text-sm font-semibold text-[var(--text-primary)] flex items-center justify-center gap-1 active:bg-[var(--bg-subtle)]"
+              >
+                <span>Jejak AI</span>
+                <span aria-hidden="true">›</span>
+              </button>
+            </div>
+
+            {/* Kotak PERINGATAN (monokrom penuh) */}
+            <section
+              aria-label="Peringatan rencana pengiriman"
+              className="rounded-2xl border border-[var(--border-warning)] bg-[var(--bg-warning-subtle)] p-3.5 flex items-start gap-2.5"
+            >
+              <Badge
+                variant="outline"
+                uppercase
+                className="bg-[var(--bg-surface)] text-[10px] font-bold text-[var(--text-primary)] shrink-0 mt-0.5"
+              >
+                PERINGATAN
+              </Badge>
+              <div className="text-xs leading-relaxed text-[var(--text-primary)] space-y-1">
+                {Array.isArray(selectedRec.warnings) &&
+                selectedRec.warnings.length > 0 ? (
+                  <ul className="list-disc pl-4 space-y-1">
+                    {selectedRec.warnings.map((warning, idx) => (
+                      <li key={idx}>{warning}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-[var(--text-secondary)]">
+                    Tidak ada peringatan.
+                  </p>
+                )}
+
+                {Array.isArray(selectedRec.unassigned_items) &&
+                selectedRec.unassigned_items.length > 0 ? (
+                  <div className="pt-1 mt-1 border-t border-[var(--border-default)] space-y-1">
+                    <p className="font-semibold">
+                      Item belum tertampung (
+                      {selectedRec.unassigned_items.length}):
+                    </p>
+                    <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-[var(--text-secondary)]">
+                      {selectedRec.unassigned_items.map((item, idx) => (
+                        <li key={`mobile-unassigned-${item.type}-${item.id}-${idx}`}>
+                          <span className="font-semibold text-[var(--text-primary)]">
+                            {item.id}
+                          </span>
+                          : {item.reason}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+              </div>
+            </section>
+
+            {/* Blok Aksi Keputusan di Bawah Halaman */}
+            <section
+              aria-label="Keputusan Anda"
+              className="pt-4 mt-2 border-t border-[var(--border-default)] space-y-2.5"
+            >
+              <div className="grid grid-cols-3 gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={!isEditableDraft || Boolean(busyAction)}
+                  onClick={() => setIsRejectModalOpen(true)}
+                  className="rounded-xl py-2.5 text-sm font-semibold"
+                >
+                  Tolak
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  loading={busyAction === 'replan'}
+                  disabled={!isEditableDraft || Boolean(busyAction)}
+                  onClick={handleReplan}
+                  className="rounded-xl py-2.5 text-sm font-semibold px-2"
+                >
+                  Susun Ulang
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  loading={busyAction === 'approve'}
+                  disabled={!isEditableDraft || Boolean(busyAction)}
+                  onClick={handleApprove}
+                  className="rounded-xl py-2.5 text-sm font-semibold"
+                >
+                  Setujui
+                </Button>
+              </div>
+
+              {hubDispatchCheck.canDispatch ? (
+                <Button
+                  variant="primary"
+                  fullWidth
+                  loading={busyAction === 'dispatch'}
+                  disabled={Boolean(busyAction)}
+                  onClick={handleDispatch}
+                  className="rounded-xl py-3 text-sm font-semibold"
+                >
+                  Berangkat
+                </Button>
+              ) : (
+                <Button
+                  variant="outline"
+                  fullWidth
+                  disabled
+                  className="rounded-xl py-3 text-xs font-semibold text-[var(--text-secondary)]"
+                >
+                  Berangkat (aktif setelah disetujui &amp; Siap Dikirim)
+                </Button>
+              )}
+            </section>
+          </div>
+        )}
+      </div>
+
+      {/* Sub-layar Penuh Mobile: Linimasa Dua Arah */}
+      {mobileSubView === 'linimasa' && selectedRec ? (
+        <div
+          className="fixed inset-0 z-40 bg-[var(--bg-surface)] flex flex-col md:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="mobile-linimasa-title"
+        >
+          <header className="sticky top-0 z-10 flex items-center gap-3 border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-3">
+            <button
+              type="button"
+              onClick={() => setMobileSubView(null)}
+              aria-label="Kembali ke ringkasan rencana"
+              className="w-10 h-10 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] flex items-center justify-center text-[var(--text-primary)] shrink-0"
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </button>
+            <div className="min-w-0">
+              <h2
+                id="mobile-linimasa-title"
+                className="text-lg font-bold tracking-tight text-[var(--text-primary)] leading-tight"
+              >
+                Linimasa
+              </h2>
+              <p className="text-xs text-[var(--text-secondary)] truncate">
+                {selectedRec.recommendation_id} · berangkat{' '}
+                {formatClockDot(
+                  selectedRec.dispatched_at || selectedRec.departure_time
+                )}{' '}
+                · kembali {formatClockDot(selectedRec.estimated_return_time)}
+              </p>
+            </div>
+          </header>
+
+          <div className="flex-1 overflow-y-auto px-4 py-4 space-y-5 pb-10">
+            {/* Grup BERANGKAT */}
+            <div className="space-y-2.5">
+              <div className="flex items-center gap-2">
+                <span
+                  aria-hidden="true"
+                  className="w-4 h-0.5 bg-[var(--text-primary)]"
+                />
+                <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">
+                  BERANGKAT
+                </span>
+              </div>
+              <div className="space-y-2.5">
+                {outboundStops.map(renderMobileStopCard)}
+              </div>
+            </div>
+
+            {/* Grup PULANG */}
+            <div className="space-y-2.5">
+              <div className="flex items-center gap-2">
+                <span
+                  aria-hidden="true"
+                  className="w-4 h-0.5 bg-[var(--text-primary)]"
+                />
+                <span className="text-xs font-bold uppercase tracking-wider text-[var(--text-primary)]">
+                  PULANG
+                </span>
+              </div>
+              <div className="space-y-2.5">
+                {returnStops.map(renderMobileStopCard)}
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Sub-layar Penuh Mobile: Jejak Keputusan AI & Diskusi */}
+      {mobileSubView === 'jejak' && selectedRec ? (
+        <div
+          className="fixed inset-0 z-40 bg-[var(--bg-surface)] flex flex-col md:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="mobile-jejak-ai-title"
+        >
+          <header className="sticky top-0 z-10 flex items-center gap-3 border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-3">
+            <button
+              type="button"
+              onClick={() => setMobileSubView(null)}
+              aria-label="Kembali ke ringkasan rencana"
+              className="w-10 h-10 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] flex items-center justify-center text-[var(--text-primary)] shrink-0"
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </button>
+            <div className="min-w-0">
+              <h2
+                id="mobile-jejak-ai-title"
+                className="text-lg font-bold tracking-tight text-[var(--text-primary)] leading-tight"
+              >
+                Jejak Keputusan AI
+              </h2>
+              <p className="text-xs text-[var(--text-secondary)] truncate">
+                {selectedRec.recommendation_id}
+              </p>
+            </div>
+          </header>
+
+          <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4 pb-28">
+            {/* 1. Kartu Tool calls */}
+            <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-[15px] font-bold text-[var(--text-primary)]">
+                  Tool calls
+                </h3>
+                <Badge
+                  uppercase
+                  variant="outline"
+                  className="bg-[var(--badge-bg)] text-[10px] font-bold text-[var(--text-primary)] shrink-0"
+                >
+                  {`${(selectedRec.tool_calls || []).length} LANGKAH`}
+                </Badge>
+              </div>
+
+              {Array.isArray(selectedRec.tool_calls) &&
+              selectedRec.tool_calls.length > 0 ? (
+                <ol className="space-y-3">
+                  {selectedRec.tool_calls.map((tc) => (
+                    <li
+                      key={`mobile-tc-${tc.step}-${tc.tool_name}`}
+                      className="flex items-start justify-between gap-3"
+                    >
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <span className="text-xs font-medium text-[var(--text-secondary)] w-3 shrink-0 pt-0.5 tabular-nums">
+                          {tc.step}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[var(--text-primary)] break-all">
+                            {tc.tool_name}
+                          </p>
+                          <p className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                            {tc.summary}
+                          </p>
+                        </div>
+                      </div>
+                      <Badge
+                        uppercase
+                        variant="outline"
+                        className="bg-[var(--badge-bg)] text-[10px] font-bold text-[var(--text-primary)] shrink-0"
+                      >
+                        {`${tc.status} · ${tc.duration_ms} ms`}
+                      </Badge>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="text-xs text-[var(--text-secondary)]">
+                  Belum ada catatan pemanggilan tool.
+                </p>
+              )}
+            </section>
+
+            {/* 2. Kartu Riwayat diskusi */}
+            <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 space-y-3">
+              <h3 className="text-[15px] font-bold text-[var(--text-primary)]">
+                Riwayat diskusi
+              </h3>
+
+              {Array.isArray(selectedRec.discussion_history) &&
+              selectedRec.discussion_history.length > 0 ? (
+                <div className="space-y-2.5">
+                  {selectedRec.discussion_history.map((entry, idx) =>
+                    entry.role === 'AI' ? (
+                      <div
+                        key={`mobile-disc-${entry.role}-${entry.timestamp || idx}-${idx}`}
+                        className="rounded-xl border border-dashed border-[var(--border-dashed)] bg-[var(--bg-surface)] p-3 space-y-1.5"
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <span className="inline-flex items-center justify-center rounded-[var(--radius-sm)] bg-[var(--btn-primary-bg)] px-1.5 py-0.5 text-[10px] font-bold tracking-wider text-[var(--btn-primary-text)] leading-none">
+                            AI
+                          </span>
+                          <span className="text-[11px] font-bold text-[var(--text-secondary)]">
+                            AI
+                          </span>
+                        </div>
+                        <p className="text-xs leading-relaxed text-[var(--text-primary)]">
+                          {entry.message}
+                        </p>
+                      </div>
+                    ) : (
+                      <div
+                        key={`mobile-disc-${entry.role}-${entry.timestamp || idx}-${idx}`}
+                        className="rounded-xl bg-[var(--bg-subtle)] p-3 space-y-1"
+                      >
+                        <p className="text-[11px] font-bold uppercase tracking-wide text-[var(--text-secondary)]">
+                          HUB
+                        </p>
+                        <p className="text-xs leading-relaxed text-[var(--text-primary)]">
+                          {entry.message}
+                        </p>
+                      </div>
+                    )
+                  )}
+                </div>
+              ) : (
+                <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                  Belum ada diskusi. Setelah Anda menolak atau menyusun ulang,
+                  alasan Anda dan jawaban AI tampil di sini.
+                </p>
+              )}
+            </section>
+
+            {/* 3. Input Instruksi Susun Ulang */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="replan-instruction-mobile"
+                  className="block text-xs font-medium text-[var(--text-secondary)]"
+                >
+                  Instruksi untuk &quot;Susun Ulang&quot; (opsional)
+                </label>
+                {instruction.length > 0 ? (
+                  <span className="text-[11px] text-[var(--text-secondary)]">
+                    {instruction.length}/300
+                  </span>
+                ) : null}
+              </div>
+              <input
+                id="replan-instruction-mobile"
+                type="text"
+                maxLength={300}
+                disabled={!isEditableDraft || Boolean(busyAction)}
+                value={instruction}
+                onChange={(event) => setInstruction(event.target.value)}
+                placeholder="Mis. utamakan pesanan hotel"
+                className="w-full h-12 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/60 focus:outline-none focus:border-[var(--text-primary)] disabled:bg-[var(--bg-subtle)] disabled:opacity-60"
+              />
+            </div>
+          </div>
+
+          <div className="shrink-0 border-t border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-3.5">
+            <Button
+              variant="primary"
+              fullWidth
+              loading={busyAction === 'replan'}
+              disabled={!isEditableDraft || Boolean(busyAction)}
+              onClick={handleReplan}
+              className="rounded-xl py-3 text-sm font-semibold"
+            >
+              Susun Ulang
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Tampilan Desktop (>= md) — identik tanpa perubahan */}
+      <div className="hidden md:block space-y-6">
+        {/* Header Halaman + 3 Pill Filter */}
       <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <p className="text-xs font-medium text-[var(--text-secondary)]">
@@ -1090,6 +1836,7 @@ export default function HubRencanaPage() {
       )}
 
       {/* Modal Tolak Rencana */}
+      </div>
       {isRejectModalOpen && selectedRec ? (
         <RejectRecommendationModal
           recommendation={selectedRec}

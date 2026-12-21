@@ -186,7 +186,13 @@ export default function Step3AlokasiBatch({
         `${eligible.length} rekomendasi alokasi berhasil disetujui.`,
         'success'
       )
-      navigate('/hub/stok')
+      const approvedAllocations = eligible.map((batch) => ({
+        batch_id: batch.batch_id,
+        route_label:
+          ROUTE_LABELS[batch.routing_recommendation.recommended_route] ||
+          batch.routing_recommendation.recommended_route,
+      }))
+      navigate('/hub/stok', { state: { approvedAllocations } })
     } catch (error) {
       handleApiError(error)
     } finally {
@@ -229,7 +235,11 @@ export default function Step3AlokasiBatch({
         `Keputusan alokasi untuk ${decisions.length} batch berhasil disimpan.`,
         'success'
       )
-      navigate('/hub/stok')
+      const approvedAllocations = decisions.map((decision) => ({
+        batch_id: decision.batch_id,
+        route_label: ROUTE_LABELS[decision.route] || decision.route,
+      }))
+      navigate('/hub/stok', { state: { approvedAllocations } })
     } catch (error) {
       handleApiError(error)
     } finally {
@@ -268,7 +278,16 @@ export default function Step3AlokasiBatch({
         'success'
       )
       if (pendingBatches.length <= 1) {
-        navigate('/hub/stok')
+        navigate('/hub/stok', {
+          state: {
+            approvedAllocations: [
+              {
+                batch_id: batch.batch_id,
+                route_label: ROUTE_LABELS[route] || route,
+              },
+            ],
+          },
+        })
       }
     } catch (error) {
       handleApiError(error)
