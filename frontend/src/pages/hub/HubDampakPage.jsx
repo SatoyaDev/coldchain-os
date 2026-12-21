@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
 import { getFarmerStatements, getImpactSummary } from '../../services/api'
 import {
@@ -20,6 +21,29 @@ function formatPercentNumber(value) {
   })
 }
 
+function formatShortBatchId(batchId) {
+  return String(batchId || '').replace(/^BATCH-/, '')
+}
+
+function getStatementFloorPriceLabel(lines) {
+  const validFloors = (Array.isArray(lines) ? lines : [])
+    .map((line) => Number(line?.floor_price_per_kg))
+    .filter((value) => Number.isFinite(value))
+
+  if (validFloors.length === 0) {
+    return '—'
+  }
+
+  const minFloor = Math.min(...validFloors)
+  const maxFloor = Math.max(...validFloors)
+
+  if (minFloor === maxFloor) {
+    return `${formatRupiah(minFloor)} / kg`
+  }
+
+  return `${formatRupiah(minFloor)} – ${formatRupiah(maxFloor)} / kg`
+}
+
 /**
  * Halaman Pengelola Hub – Kas Kelompok & Dampak (`/hub/dampak`).
  * 100% hanya-baca (BR-27): mencatat kas kelompok tani, dampak susut pangan,
@@ -31,6 +55,7 @@ export default function HubDampakPage() {
   const [summary, setSummary] = useState(null)
   const [statements, setStatements] = useState([])
   const [pageLoading, setPageLoading] = useState(true)
+  const [selectedFarmerName, setSelectedFarmerName] = useState(null)
 
   useEffect(() => {
     let cancelled = false
@@ -129,8 +154,295 @@ export default function HubDampakPage() {
 
   const asOfDateLabel = summary?.as_of ? formatWitaDate(summary.as_of) : null
 
+  const mobileFarmerPriceSubtext = pageLoading
+    ? 'Memuat...'
+    : !hasAvgFarmerPrice
+      ? 'belum ada selesai'
+      : `${formatRupiah(summary.avg_farmer_price_per_kg)} vs ${formatRupiah(summary.baseline_farmer_price_per_kg ?? 0)} / kg`
+
+  const selectedStatement = useMemo(() => {
+    if (!selectedFarmerName) {
+      return null
+    }
+    return (
+      statements.find(
+        (statement) => statement.farmer_name === selectedFarmerName
+      ) || null
+    )
+  }, [selectedFarmerName, statements])
+
+  const selectedLines = useMemo(
+    () =>
+      Array.isArray(selectedStatement?.lines) ? selectedStatement.lines : [],
+    [selectedStatement]
+  )
+
   return (
-    <div className="space-y-7">
+    <div>
+      {/* Tampilan Mobile (< md): Kas & Dampak + daftar kartu petani */}
+      <div className="md:hidden space-y-4">
+        <header className="-mx-4 px-4 pb-3 border-b border-[var(--border-default)]">
+          <h1 className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+            Kas &amp; Dampak
+          </h1>
+          <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+            Hanya baca · pencatatan
+          </p>
+        </header>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge
+            uppercase
+            className="border border-[var(--border-default)] text-[var(--text-primary)]"
+          >
+            HANYA BACA
+          </Badge>
+          <Badge
+            uppercase
+            className="border border-[var(--border-default)] text-[var(--text-primary)]"
+          >
+            ESTIMASI DATA SIMULASI
+          </Badge>
+        </div>
+
+        <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+          Hub dikelola kelompok tani. Ini pencatatan, bukan pembayaran atau
+          pembagian kas.
+        </p>
+
+        {/* Grid 2x2 KPI solid */}
+        <section
+          aria-label="Ringkasan Kas Kelompok dan Dampak"
+          className="grid grid-cols-2 gap-3"
+        >
+          <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-3.5 space-y-1">
+            <p className="text-xs font-medium text-[var(--text-secondary)]">
+              Kas kelompok tani
+            </p>
+            <p className="text-xl font-bold tracking-tight text-[var(--text-primary)]">
+              {kasNetValue}
+            </p>
+            <p className="text-[11px] leading-snug text-[var(--text-secondary)]">
+              {pageLoading ? 'Memuat...' : 'dari pesanan selesai'}
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-3.5 space-y-1">
+            <p className="text-xs font-medium text-[var(--text-secondary)]">
+              Susut terhindar
+            </p>
+            <p className="text-xl font-bold tracking-tight text-[var(--text-primary)]">
+              {foodLossAvoidedValue}
+            </p>
+            <p className="text-[11px] leading-snug text-[var(--text-secondary)]">
+              {pageLoading ? 'Memuat...' : 'vs baseline'}
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-3.5 space-y-1">
+            <p className="text-xs font-medium text-[var(--text-secondary)]">
+              Harga petani vs baseline
+            </p>
+            <p className="text-xl font-bold tracking-tight text-[var(--text-primary)]">
+              {farmerPriceUpliftValue}
+            </p>
+            <p className="text-[11px] leading-snug text-[var(--text-secondary)]">
+              {mobileFarmerPriceSubtext}
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-3.5 space-y-1">
+            <p className="text-xs font-medium text-[var(--text-secondary)]">
+              Biaya logistik / kg
+            </p>
+            <p className="text-xl font-bold tracking-tight text-[var(--text-primary)]">
+              {logisticsCostValue}
+            </p>
+            <p className="text-[11px] leading-snug text-[var(--text-secondary)]">
+              {pageLoading ? 'Memuat...' : 'rata-rata'}
+            </p>
+          </div>
+        </section>
+
+        {/* Seksi Nota per petani */}
+        <section aria-label="Nota per petani" className="space-y-3 pt-1">
+          <h2 className="text-base font-bold text-[var(--text-primary)]">
+            Nota per petani
+          </h2>
+
+          {pageLoading ? (
+            <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 text-xs text-[var(--text-secondary)]">
+              Memuat daftar nota per petani...
+            </div>
+          ) : statements.length === 0 ? (
+            <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 space-y-1">
+              <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                Belum ada nota petani tercatat
+              </h3>
+              <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                Nota petani akan muncul setelah terdapat penjualan online pada
+                pesanan berstatus Terselesaikan.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {statements.map((statement) => {
+                const lines = Array.isArray(statement.lines)
+                  ? statement.lines
+                  : []
+                const totalSoldKg = lines.reduce(
+                  (sum, line) => sum + Number(line?.sold_kg || 0),
+                  0
+                )
+
+                return (
+                  <button
+                    key={statement.farmer_name}
+                    type="button"
+                    onClick={() => setSelectedFarmerName(statement.farmer_name)}
+                    className="w-full text-left rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] hover:bg-[var(--bg-subtle)] transition-colors px-4 py-3.5 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <span className="block text-sm font-bold text-[var(--text-primary)] truncate">
+                        {statement.farmer_name}
+                      </span>
+                      <span className="mt-0.5 block text-xs text-[var(--text-secondary)]">
+                        {formatWeight(totalSoldKg)} terjual
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-sm font-bold text-[var(--text-primary)]">
+                        {formatRupiah(statement.farmer_payable_amount ?? 0)}
+                      </span>
+                      <ChevronRight
+                        className="w-4 h-4 text-[var(--text-secondary)]"
+                        aria-hidden="true"
+                      />
+                    </div>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* Sub-layar Penuh Nota Petani Mobile (< md) */}
+      {selectedStatement ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Nota ${selectedStatement.farmer_name}`}
+          className="fixed inset-0 z-40 bg-[var(--bg-surface)] flex flex-col md:hidden"
+        >
+          <header className="border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-3 flex items-center gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => setSelectedFarmerName(null)}
+              aria-label="Kembali ke Kas dan Dampak"
+              className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] shrink-0"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <div className="min-w-0 leading-tight">
+              <h2 className="text-base font-bold tracking-tight text-[var(--text-primary)] truncate">
+                Nota: {selectedStatement.farmer_name}
+              </h2>
+              <p className="mt-0.5 text-xs text-[var(--text-secondary)] truncate">
+                {asOfDateLabel
+                  ? `Periode s.d. ${asOfDateLabel} · hanya baca`
+                  : 'Hanya baca'}
+              </p>
+            </div>
+          </header>
+
+          <div className="flex-1 overflow-y-auto p-4 space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge
+                uppercase
+                className="border border-[var(--border-default)] text-[var(--text-primary)]"
+              >
+                PENCATATAN
+              </Badge>
+              <Badge
+                uppercase
+                className="border border-[var(--border-default)] text-[var(--text-primary)]"
+              >
+                ESTIMASI DATA SIMULASI
+              </Badge>
+            </div>
+
+            {/* Tabel 3 kolom: Batch, Kg terjual, Subtotal */}
+            <div className="overflow-hidden rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)]">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-[var(--bg-subtle)] border-b border-[var(--border-default)] text-xs font-semibold text-[var(--text-primary)]">
+                    <th className="px-4 py-3">Batch</th>
+                    <th className="px-4 py-3">Kg terjual</th>
+                    <th className="px-4 py-3">Subtotal</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border-default)] bg-[var(--bg-surface)] text-sm text-[var(--text-primary)]">
+                  {selectedLines.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={3}
+                        className="px-4 py-4 text-xs text-[var(--text-secondary)]"
+                      >
+                        Belum ada penjualan selesai.
+                      </td>
+                    </tr>
+                  ) : (
+                    selectedLines.map((line) => (
+                      <tr key={line.batch_id}>
+                        <td className="px-4 py-3 font-medium whitespace-nowrap">
+                          {formatShortBatchId(line.batch_id)}
+                        </td>
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          {formatWeight(line.sold_kg)}
+                        </td>
+                        <td className="px-4 py-3 whitespace-nowrap">
+                          {formatRupiah(line.amount)}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Kartu info 1 baris Harga dasar */}
+            <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-3.5 flex items-center justify-between gap-3">
+              <span className="text-sm text-[var(--text-secondary)]">
+                Harga dasar
+              </span>
+              <span className="text-sm font-bold text-[var(--text-primary)]">
+                {getStatementFloorPriceLabel(selectedLines)}
+              </span>
+            </div>
+
+            {/* Bar sorotan Total hak petani */}
+            <div className="rounded-2xl bg-[var(--bg-subtle)] px-4 py-4 flex items-center justify-between gap-2">
+              <span className="text-sm font-bold text-[var(--text-primary)]">
+                Total hak petani
+              </span>
+              <span className="text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+                {formatRupiah(selectedStatement.farmer_payable_amount ?? 0)}
+              </span>
+            </div>
+
+            {/* Catatan kaki muted */}
+            <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+              Catatan hak petani berdasarkan harga dasar. Pembagian kas
+              ditentukan oleh kelompok tani.
+            </p>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Tampilan Desktop (>= md) — identik tanpa perubahan */}
+      <div className="hidden md:block space-y-7">
       {/* Header Halaman */}
       <header className="space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
@@ -290,6 +602,7 @@ export default function HubDampakPage() {
           </div>
         )}
       </section>
+      </div>
     </div>
   )
 }

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { ChevronLeft } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
 import {
   confirmNegotiation,
@@ -56,7 +57,7 @@ function formatInputRupiahDigits(rawValue) {
   return num.toLocaleString('id-ID')
 }
 
-function getFloorWarningText(order, batches) {
+function getFloorEntries(order, batches) {
   const items = Array.isArray(order?.items) ? order.items : []
   const seen = new Set()
   const floorEntries = []
@@ -93,6 +94,12 @@ function getFloorWarningText(order, batches) {
     }
   })
 
+  return floorEntries
+}
+
+function getFloorWarningText(order, batches) {
+  const floorEntries = getFloorEntries(order, batches)
+
   if (floorEntries.length === 0) {
     return 'Harga sepakat tidak boleh di bawah harga dasar petani untuk kategori produk terkait.'
   }
@@ -102,6 +109,20 @@ function getFloorWarningText(order, batches) {
     .join(', ')
 
   return `Harga sepakat tidak boleh di bawah harga dasar petani (${summary}).`
+}
+
+function getMobileFloorWarningText(order, batches) {
+  const floorEntries = getFloorEntries(order, batches)
+
+  if (floorEntries.length === 0) {
+    return 'Harga tidak boleh di bawah harga dasar petani.'
+  }
+
+  const summary = floorEntries
+    .map((entry) => `${entry.label} ${formatRupiah(entry.floor)}/kg`)
+    .join(', ')
+
+  return `Harga tidak boleh di bawah harga dasar petani (${summary}).`
 }
 
 async function copyTextToClipboard(text) {
@@ -158,6 +179,11 @@ function NegotiationOrderWorkspace({
 
   const floorWarningText = useMemo(
     () => getFloorWarningText(order, batches),
+    [order, batches]
+  )
+
+  const mobileFloorWarningText = useMemo(
+    () => getMobileFloorWarningText(order, batches),
     [order, batches]
   )
 
@@ -295,7 +321,205 @@ function NegotiationOrderWorkspace({
   }
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+    <>
+      {/* Tampilan Mobile (< md): 1 kolom scrollable + sticky bottom CTA bar */}
+      <form onSubmit={handleConfirmSubmit} className="md:hidden">
+        <div className="px-4 py-4 pb-28 space-y-5">
+          {/* Kartu solid: Pengajuan pembeli */}
+          <section
+            aria-label="Pengajuan pembeli"
+            className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-base font-bold text-[var(--text-primary)]">
+                Pengajuan pembeli
+              </h2>
+              <Badge
+                uppercase
+                className="border border-[var(--border-default)] text-[var(--text-primary)] shrink-0"
+              >
+                PRE_ORDER
+              </Badge>
+            </div>
+
+            <p className="text-xs text-[var(--text-secondary)]">
+              {order.buyer_name} · {order.recipient_name} ·{' '}
+              {order.recipient_phone}
+            </p>
+
+            <ul className="space-y-1.5 text-sm text-[var(--text-primary)]">
+              {(order.items || []).map((item) => (
+                <li key={item.product_id} className="leading-snug">
+                  • {item.title} · {formatWeight(item.qty_kg)} · katalog{' '}
+                  {formatRupiah(item.price_per_kg)}
+                </li>
+              ))}
+            </ul>
+
+            <p className="text-xs text-[var(--text-secondary)]">
+              Diminta kirim {formatWitaDate(order.requested_delivery_date)}
+            </p>
+
+            <div className="space-y-2 pt-0.5">
+              <Button
+                variant="secondary"
+                fullWidth
+                href={order.whatsapp_url || undefined}
+                target="_blank"
+                disabled={!order.whatsapp_url}
+                className="rounded-xl py-2.5 font-semibold"
+              >
+                Buka WhatsApp
+              </Button>
+
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  onClick={handleCopyMessage}
+                  disabled={!order.whatsapp_draft_message}
+                  className="text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] underline underline-offset-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  Salin pesan WhatsApp
+                </button>
+              </div>
+            </div>
+          </section>
+
+          {/* Seksi Catat kesepakatan */}
+          <section aria-label="Catat kesepakatan" className="space-y-3.5">
+            <h2 className="text-base font-bold text-[var(--text-primary)]">
+              Catat kesepakatan
+            </h2>
+
+            <div className="space-y-3">
+              {itemInputs.map((row) => (
+                <div
+                  key={row.product_id}
+                  className="rounded-2xl bg-[var(--bg-subtle)] p-4 space-y-2.5"
+                >
+                  <p className="text-sm font-bold text-[var(--text-primary)]">
+                    {row.title}
+                  </p>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label
+                        htmlFor={`mobile-qty-${row.product_id}`}
+                        className="block text-xs font-medium text-[var(--text-secondary)] mb-1"
+                      >
+                        Jumlah (kg)
+                      </label>
+                      <input
+                        id={`mobile-qty-${row.product_id}`}
+                        type="number"
+                        min="0.01"
+                        step="any"
+                        value={row.agreed_qty_kg}
+                        disabled={submitting}
+                        onChange={(event) =>
+                          handleQtyChange(row.product_id, event.target.value)
+                        }
+                        className="w-full h-11 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--text-primary)] disabled:opacity-60"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor={`mobile-price-${row.product_id}`}
+                        className="block text-xs font-medium text-[var(--text-secondary)] mb-1"
+                      >
+                        Harga / kg
+                      </label>
+                      <div className="flex items-center h-11 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 focus-within:border-[var(--text-primary)]">
+                        <span className="text-sm font-medium text-[var(--text-secondary)] mr-1 select-none">
+                          Rp
+                        </span>
+                        <input
+                          id={`mobile-price-${row.product_id}`}
+                          type="text"
+                          inputMode="numeric"
+                          value={formatInputRupiahDigits(
+                            row.agreed_price_per_kg
+                          )}
+                          disabled={submitting}
+                          onChange={(event) =>
+                            handlePriceChange(
+                              row.product_id,
+                              event.target.value
+                            )
+                          }
+                          className="w-full bg-transparent text-sm text-[var(--text-primary)] focus:outline-none disabled:opacity-60"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div>
+              <label
+                htmlFor="mobile-agreed-delivery-date"
+                className="block text-xs font-medium text-[var(--text-secondary)] mb-1.5"
+              >
+                Tanggal kirim disepakati
+              </label>
+              <input
+                id="mobile-agreed-delivery-date"
+                type="date"
+                min={minDeliveryDate || undefined}
+                value={agreedDeliveryDate}
+                disabled={submitting}
+                onChange={(event) => setAgreedDeliveryDate(event.target.value)}
+                className="w-full h-11 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--text-primary)] disabled:opacity-60"
+              />
+            </div>
+
+            {/* Kotak peringatan monokrom */}
+            <div
+              role="note"
+              className="rounded-xl border border-[var(--border-warning)] bg-[var(--bg-warning-subtle)] p-3 flex items-center gap-2.5"
+            >
+              <Badge
+                variant="outline"
+                uppercase
+                className="shrink-0 text-[var(--text-primary)]"
+              >
+                PERINGATAN
+              </Badge>
+              <p className="text-xs leading-relaxed text-[var(--text-primary)]">
+                {mobileFloorWarningText}
+              </p>
+            </div>
+          </section>
+        </div>
+
+        {/* Sticky bottom CTA bar Mobile (< md) */}
+        <div className="fixed bottom-0 inset-x-0 z-30 border-t border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-3 grid grid-cols-2 gap-3 md:hidden">
+          <Button
+            variant="secondary"
+            type="button"
+            fullWidth
+            disabled={submitting}
+            onClick={handleRejectClick}
+            className="rounded-xl py-3 text-[13px] font-semibold"
+          >
+            Tolak
+          </Button>
+          <Button
+            variant="primary"
+            type="submit"
+            fullWidth
+            loading={submitting}
+            className="rounded-xl px-2.5 py-3 text-[13px] font-semibold whitespace-nowrap"
+          >
+            Konfirmasi Kesepakatan
+          </Button>
+        </div>
+      </form>
+
+      {/* Tampilan Desktop (>= md) — identik tanpa perubahan */}
+      <div className="hidden md:grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
       {/* Kolom Kiri: 2 kartu bertumpuk */}
       <div className="space-y-5">
         {/* Kartu 1: Pengajuan pembeli */}
@@ -513,7 +737,8 @@ function NegotiationOrderWorkspace({
           </Button>
         </div>
       </form>
-    </div>
+      </div>
+    </>
   )
 }
 
@@ -610,86 +835,168 @@ export default function HubNegosiasiPage() {
   }
 
   return (
-    <div className="space-y-6">
-      {/* Header Halaman */}
-      <header className="space-y-1.5">
-        <nav
-          aria-label="Breadcrumb"
-          className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]"
-        >
+    <div>
+      {/* Header Fokus Mobile (< md) */}
+      <div className="md:hidden">
+        <header className="sticky top-0 z-20 border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-3 flex items-center gap-3">
           <Link
             to="/hub"
-            className="hover:text-[var(--text-primary)] hover:underline"
+            aria-label="Kembali ke Beranda"
+            className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] shrink-0"
           >
-            Beranda
+            <ChevronLeft className="w-4 h-4" />
           </Link>
-          <span aria-hidden="true">›</span>
-          <span>Pre-order menunggu negosiasi</span>
-        </nav>
-
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)]">
-            {activeOrder
-              ? `Negosiasi Pre-Order ${activeOrder.order_id}`
-              : 'Negosiasi Pre-Order'}
-          </h1>
-          {activeOrder ? (
-            <Badge uppercase>MENUNGGU NEGOSIASI</Badge>
-          ) : null}
-        </div>
-      </header>
-
-      {/* Pemilih ringkas bila ada lebih dari 1 pre-order menunggu negosiasi */}
-      {!pageLoading && pendingOrders.length > 1 ? (
-        <div
-          aria-label="Pilih pesanan pre-order"
-          className="flex flex-wrap items-center gap-2"
-        >
-          <span className="text-xs font-medium text-[var(--text-secondary)] mr-1">
-            Pengajuan menunggu ({pendingOrders.length}):
-          </span>
-          {pendingOrders.map((order) => {
-            const isSelected = activeOrder?.order_id === order.order_id
-            return (
-              <button
-                key={order.order_id}
-                type="button"
-                onClick={() => handleSelectOrder(order.order_id)}
-                className={[
-                  'rounded-[var(--radius-pill)] border px-3 py-1.5 text-xs font-semibold transition-colors',
-                  isSelected
-                    ? 'bg-[var(--btn-primary-bg)] text-[var(--btn-primary-text)] border-[var(--btn-primary-bg)]'
-                    : 'bg-[var(--bg-surface)] text-[var(--text-primary)] border-[var(--border-default)] hover:bg-[var(--bg-subtle)]',
-                ].join(' ')}
-              >
-                {order.order_id}
-              </button>
-            )
-          })}
-        </div>
-      ) : null}
-
-      {/* Konten Utama */}
-      {pageLoading ? (
-        <div className="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 text-sm text-[var(--text-secondary)]">
-          Memuat data pre-order menunggu negosiasi...
-        </div>
-      ) : !activeOrder ? (
-        <section className="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 space-y-3">
-          <h2 className="text-base font-bold text-[var(--text-primary)]">
-            Tidak ada pre-order yang menunggu negosiasi
-          </h2>
-          <p className="text-sm text-[var(--text-secondary)] leading-relaxed max-w-xl">
-            Seluruh pengajuan pre-order telah dikonfirmasi atau belum ada
-            pengajuan baru dari pembeli saat ini.
-          </p>
-          <div className="pt-1">
-            <Button variant="primary" size="sm" to="/hub">
-              Kembali ke Beranda
-            </Button>
+          <div className="min-w-0 leading-tight">
+            <h1 className="text-base font-bold tracking-tight text-[var(--text-primary)] truncate">
+              {activeOrder
+                ? `Negosiasi ${activeOrder.order_id}`
+                : 'Negosiasi Pre-Order'}
+            </h1>
+            <p className="mt-0.5 text-xs text-[var(--text-secondary)] truncate">
+              Pre-order · menunggu negosiasi
+            </p>
           </div>
-        </section>
-      ) : (
+        </header>
+
+        {/* Pemilih order ringkas mobile bila ada lebih dari 1 pre-order menunggu */}
+        {!pageLoading && pendingOrders.length > 1 ? (
+          <div
+            aria-label="Pilih pesanan pre-order"
+            className="flex items-center gap-2 overflow-x-auto border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-2.5"
+          >
+            {pendingOrders.map((order) => {
+              const isSelected = activeOrder?.order_id === order.order_id
+              return (
+                <button
+                  key={order.order_id}
+                  type="button"
+                  onClick={() => handleSelectOrder(order.order_id)}
+                  className={[
+                    'shrink-0 rounded-[var(--radius-pill)] border px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap',
+                    isSelected
+                      ? 'bg-[var(--btn-primary-bg)] text-[var(--btn-primary-text)] border-[var(--btn-primary-bg)]'
+                      : 'bg-[var(--bg-surface)] text-[var(--text-primary)] border-[var(--border-default)] hover:bg-[var(--bg-subtle)]',
+                  ].join(' ')}
+                >
+                  {order.order_id}
+                </button>
+              )
+            })}
+          </div>
+        ) : null}
+
+        {/* Loading / Empty State Mobile (< md) */}
+        {pageLoading ? (
+          <div className="px-4 py-4">
+            <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 text-sm text-[var(--text-secondary)]">
+              Memuat data pre-order menunggu negosiasi...
+            </div>
+          </div>
+        ) : !activeOrder ? (
+          <div className="px-4 py-4">
+            <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-3">
+              <h2 className="text-base font-bold text-[var(--text-primary)]">
+                Tidak ada pre-order yang menunggu negosiasi
+              </h2>
+              <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                Seluruh pengajuan pre-order telah dikonfirmasi atau belum ada
+                pengajuan baru dari pembeli saat ini.
+              </p>
+              <div className="pt-1">
+                <Button variant="primary" size="sm" to="/hub">
+                  Kembali ke Beranda
+                </Button>
+              </div>
+            </section>
+          </div>
+        ) : null}
+      </div>
+
+      {/* Header & Pemilih Order Desktop (>= md) — identik tanpa perubahan */}
+      <div className="hidden md:block space-y-6 mb-6">
+        {/* Header Halaman */}
+        <header className="space-y-1.5">
+          <nav
+            aria-label="Breadcrumb"
+            className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]"
+          >
+            <Link
+              to="/hub"
+              className="hover:text-[var(--text-primary)] hover:underline"
+            >
+              Beranda
+            </Link>
+            <span aria-hidden="true">›</span>
+            <span>Pre-order menunggu negosiasi</span>
+          </nav>
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)]">
+              {activeOrder
+                ? `Negosiasi Pre-Order ${activeOrder.order_id}`
+                : 'Negosiasi Pre-Order'}
+            </h1>
+            {activeOrder ? (
+              <Badge uppercase>MENUNGGU NEGOSIASI</Badge>
+            ) : null}
+          </div>
+        </header>
+
+        {/* Pemilih ringkas bila ada lebih dari 1 pre-order menunggu negosiasi */}
+        {!pageLoading && pendingOrders.length > 1 ? (
+          <div
+            aria-label="Pilih pesanan pre-order"
+            className="flex flex-wrap items-center gap-2"
+          >
+            <span className="text-xs font-medium text-[var(--text-secondary)] mr-1">
+              Pengajuan menunggu ({pendingOrders.length}):
+            </span>
+            {pendingOrders.map((order) => {
+              const isSelected = activeOrder?.order_id === order.order_id
+              return (
+                <button
+                  key={order.order_id}
+                  type="button"
+                  onClick={() => handleSelectOrder(order.order_id)}
+                  className={[
+                    'rounded-[var(--radius-pill)] border px-3 py-1.5 text-xs font-semibold transition-colors',
+                    isSelected
+                      ? 'bg-[var(--btn-primary-bg)] text-[var(--btn-primary-text)] border-[var(--btn-primary-bg)]'
+                      : 'bg-[var(--bg-surface)] text-[var(--text-primary)] border-[var(--border-default)] hover:bg-[var(--bg-subtle)]',
+                  ].join(' ')}
+                >
+                  {order.order_id}
+                </button>
+              )
+            })}
+          </div>
+        ) : null}
+
+        {/* Loading / Empty State Desktop (>= md) */}
+        {pageLoading ? (
+          <div className="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 text-sm text-[var(--text-secondary)]">
+            Memuat data pre-order menunggu negosiasi...
+          </div>
+        ) : !activeOrder ? (
+          <section className="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 space-y-3">
+            <h2 className="text-base font-bold text-[var(--text-primary)]">
+              Tidak ada pre-order yang menunggu negosiasi
+            </h2>
+            <p className="text-sm text-[var(--text-secondary)] leading-relaxed max-w-xl">
+              Seluruh pengajuan pre-order telah dikonfirmasi atau belum ada
+              pengajuan baru dari pembeli saat ini.
+            </p>
+            <div className="pt-1">
+              <Button variant="primary" size="sm" to="/hub">
+                Kembali ke Beranda
+              </Button>
+            </div>
+          </section>
+        ) : null}
+      </div>
+
+      {/* Ruang Kerja Negosiasi (memuat tata letak mobile < md dan desktop >= md) */}
+      {!pageLoading && activeOrder ? (
         <NegotiationOrderWorkspace
           key={`${activeOrder.order_id}-${refreshTrigger}`}
           order={activeOrder}
@@ -700,7 +1007,7 @@ export default function HubNegosiasiPage() {
           showToast={showToast}
           handleApiError={handleApiError}
         />
-      )}
+      ) : null}
     </div>
   )
 }

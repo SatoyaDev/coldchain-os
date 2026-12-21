@@ -42,11 +42,13 @@ export default function HubNavbar() {
   const location = useLocation()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
-  const isSetoranFocusRoute =
+  const isMobileFocusRoute =
     location.pathname === '/hub/input-setoran' ||
     location.pathname.startsWith('/hub/input-setoran/') ||
     location.pathname === '/hub/setoran' ||
-    location.pathname.startsWith('/hub/setoran/')
+    location.pathname.startsWith('/hub/setoran/') ||
+    location.pathname === '/hub/negosiasi' ||
+    location.pathname.startsWith('/hub/negosiasi/')
 
   const handleSwitchRole = () => {
     setRole(null)
@@ -82,8 +84,8 @@ export default function HubNavbar() {
 
   return (
     <>
-      {/* Top Bar Mobile (< md), tersembunyi di halaman alur fokus Input Setoran */}
-      {!isSetoranFocusRoute ? (
+      {/* Top Bar Mobile (< md), tersembunyi di halaman layar fokus (Input Setoran & Negosiasi) */}
+      {!isMobileFocusRoute ? (
         <header className="md:hidden sticky top-0 z-30 border-b border-[var(--border-default)] bg-[var(--bg-surface)]">
           <div className="flex h-16 items-center justify-between gap-3 px-4">
             <Link to="/hub" className="shrink-0 leading-tight">
@@ -232,8 +234,8 @@ export default function HubNavbar() {
         ) : null}
       </header>
 
-      {/* Bottom Navigation Bar Mobile (< md), tersembunyi di halaman alur fokus Input Setoran */}
-      {!isSetoranFocusRoute ? (
+      {/* Bottom Navigation Bar Mobile (< md), tersembunyi di halaman layar fokus (Input Setoran & Negosiasi) */}
+      {!isMobileFocusRoute ? (
         <nav
           aria-label="Navigasi Bawah Pengelola Hub"
           className="fixed bottom-0 inset-x-0 z-30 md:hidden border-t border-[var(--border-default)] bg-[var(--bg-surface)]"
