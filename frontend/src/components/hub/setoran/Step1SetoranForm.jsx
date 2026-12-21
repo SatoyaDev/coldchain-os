@@ -12,7 +12,7 @@ const MATURITY_OPTIONS = [
 
 /**
  * Input tanggal opsional yang menampilkan teks "Otomatis dari sistem"
- * saat kosong agar tampilan identik dengan wireframe Figma.
+ * saat kosong agar tampilan identik dengan wireframe.
  */
 function OptionalExportDateInput({ value, minDate, onChange, rowId }) {
   const [editingDate, setEditingDate] = useState(false)
@@ -68,6 +68,7 @@ function OptionalExportDateInput({ value, minDate, onChange, rowId }) {
 
 /**
  * Langkah 1 Input Setoran: Daftar Setoran (disimpan di state FE sebelum Langkah 2).
+ * Persis 5 kolom input + tombol Hapus tanpa kolom nomor HP di UI.
  */
 export default function Step1SetoranForm({
   rows,
@@ -90,8 +91,8 @@ export default function Step1SetoranForm({
           <Badge uppercase>DRAF (BELUM DISIMPAN)</Badge>
         </div>
 
-        {/* Header Kolom Desktop */}
-        <div className="hidden lg:grid lg:grid-cols-[minmax(0,1.45fr)_90px_minmax(0,1.35fr)_110px_minmax(0,1.35fr)_84px] gap-3 text-xs font-medium text-[var(--text-secondary)]">
+        {/* Header Kolom Desktop (Persis 5 Kolom + Aksi) */}
+        <div className="hidden lg:grid lg:grid-cols-[minmax(0,1.45fr)_96px_minmax(0,1.35fr)_116px_minmax(0,1.4fr)_84px] gap-3 text-xs font-medium text-[var(--text-secondary)]">
           <span>Nama petani</span>
           <span>Grade</span>
           <span>Tingkat kematangan</span>
@@ -101,16 +102,16 @@ export default function Step1SetoranForm({
         </div>
 
         {/* Baris Setoran */}
-        <div className="space-y-3.5">
+        <div className="space-y-3">
           {rows.map((row, index) => {
             const err = rowErrors[row.id] || {}
             return (
               <div
                 key={row.id}
-                className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.45fr)_90px_minmax(0,1.35fr)_110px_minmax(0,1.35fr)_84px] gap-3 items-start pb-3.5 lg:pb-0 border-b lg:border-b-0 border-[var(--border-default)] last:border-b-0 last:pb-0"
+                className="grid grid-cols-1 lg:grid-cols-[minmax(0,1.45fr)_96px_minmax(0,1.35fr)_116px_minmax(0,1.4fr)_84px] gap-3 items-start pb-3.5 lg:pb-0 border-b lg:border-b-0 border-[var(--border-default)] last:border-b-0 last:pb-0"
               >
-                {/* Kolom 1: Nama petani + input ringkas No. WA petani */}
-                <div className="space-y-1.5">
+                {/* Kolom 1: Nama petani */}
+                <div className="space-y-1">
                   <label className="block lg:hidden text-xs font-medium text-[var(--text-secondary)]">
                     Nama petani
                   </label>
@@ -120,6 +121,7 @@ export default function Step1SetoranForm({
                     placeholder={
                       index === 0 ? 'I Wayan Sudarma' : 'Nama petani'
                     }
+                    aria-label={`Nama petani baris ${index + 1}`}
                     onChange={(event) =>
                       onUpdateRow(row.id, 'farmer_name', event.target.value)
                     }
@@ -130,29 +132,9 @@ export default function Step1SetoranForm({
                         : 'border-[var(--border-default)]',
                     ].join(' ')}
                   />
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[11px] text-[var(--text-secondary)] shrink-0">
-                      WA:
-                    </span>
-                    <input
-                      type="text"
-                      value={row.farmer_phone}
-                      placeholder="081200000101"
-                      aria-label={`Nomor WA petani baris ${index + 1}`}
-                      onChange={(event) =>
-                        onUpdateRow(row.id, 'farmer_phone', event.target.value)
-                      }
-                      className={[
-                        'w-full h-[28px] rounded-[var(--radius-sm)] border bg-[var(--bg-subtle)]/60 px-2 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/60 focus:outline-none focus:bg-[var(--bg-surface)] focus:border-[var(--text-primary)]',
-                        err.farmer_phone
-                          ? 'border-[var(--border-warning)]'
-                          : 'border-[var(--border-default)]',
-                      ].join(' ')}
-                    />
-                  </div>
-                  {err.farmer_name || err.farmer_phone ? (
+                  {err.farmer_name ? (
                     <p className="text-[11px] font-medium text-[var(--text-primary)]">
-                      {err.farmer_name || err.farmer_phone}
+                      {err.farmer_name}
                     </p>
                   ) : null}
                 </div>
@@ -204,7 +186,7 @@ export default function Step1SetoranForm({
                   <input
                     type="number"
                     min="0.1"
-                    step="0.5"
+                    step="any"
                     value={row.weight_kg}
                     placeholder="40"
                     aria-label={`Jumlah kg baris ${index + 1}`}
@@ -262,7 +244,7 @@ export default function Step1SetoranForm({
           })}
         </div>
 
-        {/* Tombol Tambah Setoran */}
+        {/* Tombol Tambah Setoran & Catatan Bawah */}
         <div className="pt-1 space-y-3">
           <Button variant="secondary" size="sm" onClick={onAddRow}>
             <Plus className="w-3.5 h-3.5" />
@@ -277,8 +259,8 @@ export default function Step1SetoranForm({
         </div>
       </section>
 
-      {/* Footer Navigasi Langkah 1 */}
-      <div className="flex items-center justify-between gap-3">
+      {/* Footer Kanan Bawah */}
+      <div className="flex items-center justify-end gap-3">
         <Button variant="secondary" onClick={onCancel}>
           Batalkan
         </Button>

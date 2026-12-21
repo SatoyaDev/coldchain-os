@@ -39,7 +39,7 @@ function getAnalysisBadgeLabel(status) {
 export default function Step3AlokasiBatch({
   batches,
   loading,
-  refreshAllData,
+  triggerRefresh,
   showToast,
   handleApiError,
   onBack,
@@ -90,7 +90,7 @@ export default function Step3AlokasiBatch({
           )
         })
         if (statusChanged) {
-          await refreshAllData()
+          await triggerRefresh()
         }
       } catch {
         // Abaikan error polling sementara agar tidak mengganggu pengguna
@@ -101,7 +101,7 @@ export default function Step3AlokasiBatch({
       cancelled = true
       window.clearInterval(intervalId)
     }
-  }, [hasAnalyzingBatch, pendingBatches, refreshAllData])
+  }, [hasAnalyzingBatch, pendingBatches, triggerRefresh])
 
   // Batch yang sudah selesai dianalisis dan siap diputuskan
   const readyBatches = useMemo(
@@ -168,7 +168,7 @@ export default function Step3AlokasiBatch({
           reason: null,
         })),
       })
-      await refreshAllData()
+      await triggerRefresh()
       showToast(
         `${eligible.length} rekomendasi alokasi berhasil disetujui.`,
         'success'
@@ -211,7 +211,7 @@ export default function Step3AlokasiBatch({
     setSubmittingMode('save')
     try {
       await submitRoutingDecisions({ decisions })
-      await refreshAllData()
+      await triggerRefresh()
       showToast(
         `Keputusan alokasi untuk ${decisions.length} batch berhasil disimpan.`,
         'success'
@@ -420,7 +420,7 @@ export default function Step3AlokasiBatch({
                           </dt>
                           <dd className="font-semibold text-[var(--text-primary)]">
                             {isAnalyzing
-                              ? '—'
+                              ? '...'
                               : option.projected_remaining_hours_at_sale !==
                                     null &&
                                   option.projected_remaining_hours_at_sale !==
@@ -438,7 +438,7 @@ export default function Step3AlokasiBatch({
                           </dt>
                           <dd className="font-semibold text-[var(--text-primary)]">
                             {isAnalyzing
-                              ? '—'
+                              ? '...'
                               : option.estimated_net_margin_per_kg !== null &&
                                   option.estimated_net_margin_per_kg !==
                                     undefined
@@ -452,7 +452,7 @@ export default function Step3AlokasiBatch({
                             Risiko
                           </dt>
                           <dd className="font-semibold text-[var(--text-primary)]">
-                            {isAnalyzing ? '—' : option.risk || '—'}
+                            {isAnalyzing ? '...' : option.risk || '—'}
                           </dd>
                         </div>
                       </dl>
@@ -526,7 +526,7 @@ export default function Step3AlokasiBatch({
       </div>
 
       {/* Footer Navigasi Langkah 3 */}
-      <div className="flex items-center justify-between gap-3 pt-1">
+      <div className="flex items-center justify-end gap-3 pt-1">
         <Button variant="secondary" disabled={isSubmitting} onClick={onBack}>
           Kembali
         </Button>

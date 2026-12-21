@@ -217,6 +217,7 @@ export function AppDataProvider({ children }) {
       refreshing,
       refreshTrigger,
       refreshAllData,
+      triggerRefresh: refreshAllData,
       isDemoControlOpen,
       openDemoControl,
       closeDemoControl,

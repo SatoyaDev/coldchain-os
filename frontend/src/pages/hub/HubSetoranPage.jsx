@@ -15,6 +15,7 @@ const KNOWN_FARMER_PHONES = {
   'i nyoman darmawan': '081200000105',
   'i gede pratama': '081200000106',
   'ibu siti': '081200000107',
+  'wayan gede putra': '081200000108',
 }
 
 const DEFAULT_GRADE_PRICING = {
@@ -55,7 +56,8 @@ const STEP_META = [
 ]
 
 function buildDefaultDummyPhone(seqNumber) {
-  return `081200000${String(100 + seqNumber).slice(-3)}`
+  const suffix = String(100 + ((Number(seqNumber) || 1) % 90)).slice(-3)
+  return `081200000${suffix}`
 }
 
 function createDraftRow(id, overrides = {}) {
@@ -63,7 +65,6 @@ function createDraftRow(id, overrides = {}) {
     id,
     farmer_name: '',
     farmer_phone: buildDefaultDummyPhone(id),
-    phoneEditedManually: false,
     grade: 'A',
     maturity_level: 'CUKUP_MATANG',
     weight_kg: '',
@@ -89,7 +90,7 @@ function parseIntegerDigits(value) {
 }
 
 /**
- * Halaman Pengelola Hub – Input Setoran 3 Langkah (`/hub/setoran`).
+ * Halaman Pengelola Hub – Input Setoran 3 Langkah (`/hub/input-setoran` & `/hub/setoran`).
  * Mendukung query `?step=3` agar tombol "Tinjau Alokasi" langsung membuka Langkah 3.
  */
 export default function HubSetoranPage() {
@@ -99,7 +100,7 @@ export default function HubSetoranPage() {
     environment,
     batches,
     loading,
-    refreshAllData,
+    triggerRefresh,
     showToast,
     handleApiError,
   } = useAppData()
@@ -132,6 +133,27 @@ export default function HubSetoranPage() {
   const [submittingBatches, setSubmittingBatches] = useState(false)
   const [hasSubmittedDraft, setHasSubmittedDraft] = useState(false)
 
+  // Gabungkan daftar nomor telepon petani dari data seed + daftar tetap
+  const farmerPhoneLookup = useMemo(() => {
+    const map = { ...KNOWN_FARMER_PHONES }
+    ;(batches || []).forEach((batch) => {
+      const normalizedName = String(batch.farmer_name || '').trim().toLowerCase()
+      const phone = String(batch.farmer_phone || '').trim()
+      if (normalizedName && phone) {
+        map[normalizedName] = phone
+      }
+    })
+    return map
+  }, [batches])
+
+  const resolveFarmerPhone = (farmerName, rowId) => {
+    const normalized = String(farmerName || '').trim().toLowerCase()
+    if (normalized && farmerPhoneLookup[normalized]) {
+      return farmerPhoneLookup[normalized]
+    }
+    return buildDefaultDummyPhone(rowId)
+  }
+
   const todayWita = environment?.simulated_now
     ? addDaysWita(environment.simulated_now, 0)
     : ''
@@ -152,23 +174,10 @@ export default function HubSetoranPage() {
           return row
         }
         if (field === 'farmer_name') {
-          const matchedPhone =
-            KNOWN_FARMER_PHONES[String(value || '').trim().toLowerCase()]
-          const nextPhone =
-            matchedPhone && !row.phoneEditedManually
-              ? matchedPhone
-              : row.farmer_phone
           return {
             ...row,
             farmer_name: value,
-            farmer_phone: nextPhone,
-          }
-        }
-        if (field === 'farmer_phone') {
-          return {
-            ...row,
-            farmer_phone: value,
-            phoneEditedManually: true,
+            farmer_phone: resolveFarmerPhone(value, row.id),
           }
         }
         return {
@@ -224,12 +233,6 @@ export default function HubSetoranPage() {
         err.farmer_name = 'Nama petani wajib diisi.'
         firstMessage = firstMessage || `Baris ${rowNum}: nama petani wajib diisi.`
       }
-      const phoneDigits = String(row.farmer_phone || '').replace(/\D/g, '')
-      if (phoneDigits.length < 8) {
-        err.farmer_phone = 'Nomor WA petani tidak valid.'
-        firstMessage =
-          firstMessage || `Baris ${rowNum}: nomor WA petani wajib diisi valid.`
-      }
       const weight = Number(row.weight_kg)
       if (!Number.isFinite(weight) || weight <= 0) {
         err.weight_kg = 'Jumlah harus > 0 kg.'
@@ -258,6 +261,14 @@ export default function HubSetoranPage() {
       return
     }
 
+    // Pastikan setiap baris memiliki nomor WA dummy valid sebelum masuk Langkah 2
+    setDraftRows((prev) =>
+      prev.map((row) => ({
+        ...row,
+        farmer_phone: resolveFarmerPhone(row.farmer_name, row.id),
+      }))
+    )
+
     setRowErrors({})
     const gradesPresent = ['A', 'B'].filter((g) =>
       draftRows.some((row) => row.grade === g)
@@ -276,7 +287,9 @@ export default function HubSetoranPage() {
     setPricingByGrade((prev) => ({
       ...prev,
       [grade]:
-        typeof updater === 'function' ? updater(prev[grade]) : { ...prev[grade], ...updater },
+        typeof updater === 'function'
+          ? updater(prev[grade])
+          : { ...prev[grade], ...updater },
     }))
   }
 
@@ -292,10 +305,11 @@ export default function HubSetoranPage() {
         )
         const normalPrice = parseIntegerDigits(gradeConfig?.final_price_per_kg)
         const notes = String(gradeConfig?.confirmation_notes || '').trim()
+        const resolvedPhone = resolveFarmerPhone(row.farmer_name, row.id)
 
         await createBatch({
           farmer_name: String(row.farmer_name).trim(),
-          farmer_phone: String(row.farmer_phone).trim(),
+          farmer_phone: resolvedPhone,
           weight_kg: Number(row.weight_kg),
           grade: row.grade,
           maturity_level: row.maturity_level,
@@ -309,7 +323,7 @@ export default function HubSetoranPage() {
         createdCount += 1
       }
 
-      await refreshAllData()
+      await triggerRefresh()
       setHasSubmittedDraft(true)
       showToast(
         `${createdCount} setoran berhasil disimpan. AI menyiapkan rekomendasi alokasi per batch.`,
@@ -442,7 +456,7 @@ export default function HubSetoranPage() {
         <Step3AlokasiBatch
           batches={batches}
           loading={loading}
-          refreshAllData={refreshAllData}
+          triggerRefresh={triggerRefresh}
           showToast={showToast}
           handleApiError={handleApiError}
           onBack={handleStep3Back}

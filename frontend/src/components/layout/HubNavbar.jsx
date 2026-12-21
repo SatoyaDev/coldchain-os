@@ -1,12 +1,17 @@
 import { useState } from 'react'
-import { Link, NavLink, useNavigate } from 'react-router-dom'
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { Menu, X } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
 import Button from '../ui/Button'
 
 const HUB_NAV_ITEMS = [
   { label: 'Beranda', to: '/hub', end: true },
-  { label: 'Input Setoran', to: '/hub/setoran', end: false },
+  {
+    label: 'Input Setoran',
+    to: '/hub/input-setoran',
+    matchPaths: ['/hub/input-setoran', '/hub/setoran'],
+    end: false,
+  },
   { label: 'Stok', to: '/hub/stok', end: false },
   { label: 'Rencana', to: '/hub/rencana', end: false },
   { label: 'Operasional', to: '/hub/operasional', end: false },
@@ -16,6 +21,7 @@ const HUB_NAV_ITEMS = [
 export default function HubNavbar() {
   const { openDemoControl, setRole } = useAppData()
   const navigate = useNavigate()
+  const location = useLocation()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
   const handleSwitchRole = () => {
@@ -29,11 +35,22 @@ export default function HubNavbar() {
     openDemoControl()
   }
 
+  const isNavItemActive = (item, routerIsActive) => {
+    if (Array.isArray(item.matchPaths)) {
+      return item.matchPaths.some(
+        (prefix) =>
+          location.pathname === prefix ||
+          location.pathname.startsWith(`${prefix}/`)
+      )
+    }
+    return routerIsActive
+  }
+
   return (
     <header className="sticky top-0 z-30 border-b border-[var(--border-default)] bg-[var(--bg-surface)]">
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
         <div className="flex h-16 items-center justify-between gap-4">
-          {/* Kiri: Brand & Subteks */}
+          {/* Kiri: Brand & Subjudul */}
           <Link to="/hub" className="shrink-0 leading-tight">
             <span className="block text-base font-bold tracking-tight text-[var(--text-primary)]">
               ColdChain OS
@@ -53,14 +70,15 @@ export default function HubNavbar() {
                 key={item.to}
                 to={item.to}
                 end={item.end}
-                className={({ isActive }) =>
-                  [
+                className={({ isActive }) => {
+                  const active = isNavItemActive(item, isActive)
+                  return [
                     'relative inline-flex items-center h-full px-3 text-sm transition-colors whitespace-nowrap',
-                    isActive
-                      ? 'font-semibold text-[var(--text-primary)] after:content-[""] after:absolute after:left-2 after:right-2 after:bottom-0 after:h-[2px] after:bg-[var(--text-primary)]'
+                    active
+                      ? 'font-semibold text-[var(--text-primary)] after:content-[""] after:absolute after:left-1 after:right-1 after:bottom-0 after:h-[2px] after:bg-[var(--text-primary)]'
                       : 'font-normal text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
                   ].join(' ')
-                }
+                }}
               >
                 {item.label}
               </NavLink>
@@ -70,10 +88,10 @@ export default function HubNavbar() {
           {/* Kanan: 2 Tombol Outline Desktop */}
           <div className="hidden lg:flex items-center gap-2 shrink-0">
             <Button variant="secondary" size="sm" onClick={handleOpenDemo}>
-              Kontrol Demo
+              Demo
             </Button>
             <Button variant="secondary" size="sm" onClick={handleSwitchRole}>
-              Ganti Peran
+              Keluar
             </Button>
           </div>
 
@@ -106,14 +124,15 @@ export default function HubNavbar() {
                 to={item.to}
                 end={item.end}
                 onClick={() => setMobileMenuOpen(false)}
-                className={({ isActive }) =>
-                  [
+                className={({ isActive }) => {
+                  const active = isNavItemActive(item, isActive)
+                  return [
                     'rounded-[var(--radius-md)] px-3 py-2 text-sm transition-colors',
-                    isActive
+                    active
                       ? 'bg-[var(--bg-subtle)] font-semibold text-[var(--text-primary)]'
                       : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]',
                   ].join(' ')
-                }
+                }}
               >
                 {item.label}
               </NavLink>
@@ -127,7 +146,7 @@ export default function HubNavbar() {
               fullWidth
               onClick={handleOpenDemo}
             >
-              Kontrol Demo
+              Demo
             </Button>
             <Button
               variant="secondary"
@@ -135,7 +154,7 @@ export default function HubNavbar() {
               fullWidth
               onClick={handleSwitchRole}
             >
-              Ganti Peran
+              Keluar
             </Button>
           </div>
         </div>

@@ -1,15 +1,6 @@
 import { useNavigate } from 'react-router-dom'
-import { ShoppingBag, Warehouse } from 'lucide-react'
 import { useAppData } from '../context/AppDataContext'
-import AiBadge from '../components/ui/AiBadge'
-import Badge from '../components/ui/Badge'
 import Button from '../components/ui/Button'
-
-const FOOTER_PILLS = [
-  'Tanpa login',
-  'Data demo (dummy)',
-  'Pembayaran disimulasikan',
-]
 
 /**
  * Layar Awal – Pilih Peran (rute `/`).
@@ -31,27 +22,17 @@ export default function RoleSelectPage() {
 
   return (
     <div className="min-h-screen bg-[var(--bg-page)] text-[var(--text-primary)] flex flex-col items-center justify-center px-4 sm:px-6 py-12">
-      <div className="w-full max-w-3xl flex flex-col items-center text-center">
-        {/* Header */}
-        <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-[var(--text-primary)]">
+      <div className="w-full max-w-3xl flex flex-col items-center">
+        <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-[var(--text-primary)] text-center">
           ColdChain OS
         </h1>
-        <p className="mt-3 text-sm sm:text-base text-[var(--text-secondary)] max-w-xl">
-          Rantai dingin stroberi Bedugul: AI merekomendasikan, Anda memutuskan.
-        </p>
 
-        {/* AI Badge putus-putus */}
-        <div className="mt-5">
-          <AiBadge />
-        </div>
-
-        {/* Dua Kartu Peran Berdampingan */}
-        <div className="mt-10 w-full grid grid-cols-1 md:grid-cols-2 gap-6 text-left">
+        <div className="mt-10 w-full grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* Kartu Pengelola Hub */}
-          <section className="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 sm:p-7 flex flex-col justify-between">
+          <section className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 sm:p-7 flex flex-col justify-between">
             <div>
-              <div className="w-12 h-12 rounded-[var(--radius-lg)] bg-[var(--bg-subtle)] border border-[var(--border-default)] flex items-center justify-center text-[var(--text-primary)]">
-                <Warehouse className="w-5 h-5" strokeWidth={1.75} />
+              <div className="w-14 h-14 rounded-[var(--radius-lg)] bg-[var(--bg-subtle)] flex items-center justify-center text-xs font-medium text-[var(--text-secondary)] select-none">
+                ikon
               </div>
 
               <h2 className="mt-5 text-xl font-bold text-[var(--text-primary)]">
@@ -71,10 +52,10 @@ export default function RoleSelectPage() {
           </section>
 
           {/* Kartu Pembeli */}
-          <section className="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 sm:p-7 flex flex-col justify-between">
+          <section className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 sm:p-7 flex flex-col justify-between">
             <div>
-              <div className="w-12 h-12 rounded-[var(--radius-lg)] bg-[var(--bg-subtle)] border border-[var(--border-default)] flex items-center justify-center text-[var(--text-primary)]">
-                <ShoppingBag className="w-5 h-5" strokeWidth={1.75} />
+              <div className="w-14 h-14 rounded-[var(--radius-lg)] bg-[var(--bg-subtle)] flex items-center justify-center text-xs font-medium text-[var(--text-secondary)] select-none">
+                ikon
               </div>
 
               <h2 className="mt-5 text-xl font-bold text-[var(--text-primary)]">
@@ -92,15 +73,6 @@ export default function RoleSelectPage() {
               </Button>
             </div>
           </section>
-        </div>
-
-        {/* Tiga Pill Keterangan */}
-        <div className="mt-8 flex flex-wrap items-center justify-center gap-2.5">
-          {FOOTER_PILLS.map((label) => (
-            <Badge key={label} variant="neutral" className="px-3 py-1.5 text-xs">
-              {label}
-            </Badge>
-          ))}
         </div>
       </div>
     </div>

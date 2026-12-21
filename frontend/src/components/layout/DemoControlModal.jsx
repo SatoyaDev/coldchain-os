@@ -1,38 +1,93 @@
 import { useEffect, useState } from 'react'
-import { Clock, Cloud, RotateCcw, Thermometer, X } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
 import {
   advanceTime,
   resetDemo,
   simulateTemperature,
 } from '../../services/api'
-import { formatTemp, formatWitaDateTime } from '../../utils/formatters'
+import { formatTemp } from '../../utils/formatters'
 import Badge from '../ui/Badge'
 import Button from '../ui/Button'
 
-const QUICK_HOURS = [2, 4, 12, 24]
+const TEMP_PRESETS = [
+  { label: 'Optimal', value: 2 },
+  { label: 'AC Rusak', value: 10 },
+  { label: 'Padam', value: 15 },
+]
+
+function getTemperatureStatusLabel(tempC) {
+  const num = Number(tempC)
+  if (!Number.isFinite(num)) {
+    return 'OPTIMAL'
+  }
+  if (num > 10) {
+    return 'KRITIS'
+  }
+  if (num > 4 || num < 0) {
+    return 'WASPADA'
+  }
+  return 'OPTIMAL'
+}
+
+function formatTempDisplay(tempC) {
+  const formatted = formatTemp(tempC)
+  if (formatted === '-') {
+    return '-'
+  }
+  return formatted.replace('°C', ' °C')
+}
 
 /**
- * Panel Kontrol Demo untuk memajukan jam simulasi, menyimulasikan suhu
- * cold storage, dan mereset seluruh data demo ke kondisi seed.
+ * Format jam simulasi WITA: "Senin, 21 Des 2026 · 11.55 WITA"
+ */
+function formatDemoWitaClock(isoString) {
+  if (!isoString) {
+    return '-'
+  }
+  const date = new Date(isoString)
+  if (Number.isNaN(date.getTime())) {
+    return '-'
+  }
+  const datePart = new Intl.DateTimeFormat('id-ID', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'Asia/Makassar',
+  }).format(date)
+
+  const timePart = new Intl.DateTimeFormat('id-ID', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+    timeZone: 'Asia/Makassar',
+  })
+    .format(date)
+    .replace(':', '.')
+
+  return `${datePart} · ${timePart} WITA`
+}
+
+/**
+ * Modal tengah 3 kolom Kontrol Demo (suhu cold storage, time-warp, reset data).
  */
 export default function DemoControlModal() {
   const {
     environment,
     isDemoControlOpen,
     closeDemoControl,
-    refreshAllData,
+    triggerRefresh,
     showToast,
     handleApiError,
   } = useAppData()
 
-  const [customHours, setCustomHours] = useState('6')
   const [tempDraft, setTempDraft] = useState(null)
   const [busyAction, setBusyAction] = useState(null)
 
   const currentCsTemp =
     environment?.cold_storage_simulator?.current_temp_c ?? 2.0
-  const tempInput = tempDraft ?? String(currentCsTemp)
+  const displayedTemp = tempDraft !== null ? Number(tempDraft) : Number(currentCsTemp)
+  const sliderValue = Math.min(15, Math.max(0, displayedTemp))
 
   const handleClose = () => {
     setTempDraft(null)
@@ -57,39 +112,11 @@ export default function DemoControlModal() {
     return null
   }
 
-  const weather = environment?.weather_bmkg
-  const csSim = environment?.cold_storage_simulator
   const isBusy = busyAction !== null
+  const tempStatus = getTemperatureStatusLabel(displayedTemp)
 
-  const handleAdvanceTime = async (hoursValue) => {
-    const parsed = Number(hoursValue)
-    if (!Number.isFinite(parsed) || parsed < 1 || parsed > 168) {
-      showToast('Masukkan jumlah jam antara 1 hingga 168 jam.', 'error')
-      return
-    }
-    setBusyAction('time')
-    try {
-      await advanceTime(parsed)
-      await refreshAllData()
-      showToast(
-        `Waktu simulasi dimajukan +${parsed} jam. Seluruh data diperbarui.`,
-        'success'
-      )
-    } catch (error) {
-      handleApiError(error)
-    } finally {
-      setBusyAction(null)
-    }
-  }
-
-  const handleCustomTimeSubmit = (event) => {
-    event.preventDefault()
-    handleAdvanceTime(customHours)
-  }
-
-  const handleSimulateTemp = async (event) => {
-    event.preventDefault()
-    const parsed = Number(tempInput)
+  const commitTemperature = async (targetTemp) => {
+    const parsed = Number(targetTemp)
     if (!Number.isFinite(parsed) || parsed < -5 || parsed > 40) {
       showToast('Suhu harus antara -5 dan 40 °C.', 'error')
       return
@@ -97,10 +124,39 @@ export default function DemoControlModal() {
     setBusyAction('temp')
     try {
       await simulateTemperature(parsed)
-      await refreshAllData()
+      await triggerRefresh()
       setTempDraft(null)
       showToast(
-        `Suhu cold storage disimulasikan menjadi ${formatTemp(parsed)}.`,
+        `Suhu cold storage disimulasikan menjadi ${formatTempDisplay(parsed)}.`,
+        'success'
+      )
+    } catch (error) {
+      setTempDraft(null)
+      handleApiError(error)
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
+  const handleSliderCommit = () => {
+    if (tempDraft === null || isBusy) {
+      return
+    }
+    const parsed = Number(tempDraft)
+    if (parsed === Number(currentCsTemp)) {
+      setTempDraft(null)
+      return
+    }
+    commitTemperature(parsed)
+  }
+
+  const handleAdvanceTime = async (hoursValue) => {
+    setBusyAction(`time-${hoursValue}`)
+    try {
+      await advanceTime(hoursValue)
+      await triggerRefresh()
+      showToast(
+        `Waktu simulasi dimajukan +${hoursValue} jam. Seluruh data diperbarui.`,
         'success'
       )
     } catch (error) {
@@ -114,7 +170,7 @@ export default function DemoControlModal() {
     setBusyAction('reset')
     try {
       const result = await resetDemo()
-      await refreshAllData()
+      await triggerRefresh()
       setTempDraft(null)
       showToast(
         result?.message || 'Data demo dikembalikan ke kondisi awal.',
@@ -127,256 +183,193 @@ export default function DemoControlModal() {
     }
   }
 
-  const isTempSafe =
-    csSim &&
-    csSim.current_temp_c >= csSim.safe_min_temp_c &&
-    csSim.current_temp_c <= csSim.safe_max_temp_c
-
   return (
     <div
-      className="fixed inset-0 z-40 flex justify-end bg-black/30"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-[var(--text-primary)]/45 p-4 sm:p-6 overflow-y-auto"
       onClick={handleClose}
       role="dialog"
       aria-modal="true"
       aria-labelledby="demo-control-title"
     >
       <div
-        className="h-full w-full max-w-md bg-[var(--bg-surface)] border-l border-[var(--border-default)] flex flex-col overflow-hidden"
+        className="w-full max-w-5xl rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-default)] p-6 sm:p-8 shadow-xl my-auto"
         onClick={(event) => event.stopPropagation()}
       >
-        {/* Header Panel */}
-        <div className="flex items-center justify-between border-b border-[var(--border-default)] px-6 py-4">
-          <div>
-            <p className="text-[11px] font-medium uppercase tracking-wide text-[var(--text-secondary)]">
-              Simulasi & Lingkungan
-            </p>
+        {/* Header Modal */}
+        <header>
+          <div className="flex flex-wrap items-center gap-2.5">
             <h2
               id="demo-control-title"
-              className="text-lg font-bold text-[var(--text-primary)]"
+              className="text-2xl sm:text-[26px] font-bold tracking-tight text-[var(--text-primary)]"
             >
               Kontrol Demo
             </h2>
+            <Badge uppercase>DEMO</Badge>
           </div>
-          <button
-            type="button"
-            onClick={handleClose}
-            aria-label="Tutup Kontrol Demo"
-            className="rounded-[var(--radius-md)] border border-[var(--border-default)] p-1.5 text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+          <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)] max-w-2xl">
+            Hanya untuk simulasi saat presentasi. Mengubah suhu atau waktu
+            memperbarui sisa umur simpan, dan semua keputusan tetap di tangan
+            pengelola.
+          </p>
+        </header>
 
-        {/* Konten Panel */}
-        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
-          {/* Status Waktu & BMKG */}
-          <section className="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-subtle)] p-4 space-y-3">
-            <div className="flex items-start gap-2.5">
-              <Clock className="w-4 h-4 mt-0.5 text-[var(--text-primary)] shrink-0" />
-              <div className="min-w-0">
-                <p className="text-xs text-[var(--text-secondary)]">
-                  Waktu simulasi aktif
-                </p>
-                <p className="text-sm font-semibold text-[var(--text-primary)]">
-                  {environment?.simulated_now
-                    ? formatWitaDateTime(environment.simulated_now)
-                    : '-'}
-                </p>
-              </div>
-            </div>
-
-            <div className="pt-2.5 border-t border-[var(--border-default)] flex items-start gap-2.5">
-              <Cloud className="w-4 h-4 mt-0.5 text-[var(--text-primary)] shrink-0" />
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs text-[var(--text-secondary)]">
-                    Sumber cuaca BMKG
-                  </p>
-                  <Badge variant="outline">
-                    {weather?.is_fallback_static
-                      ? 'Fallback Statis'
-                      : 'BMKG API'}
-                  </Badge>
-                </div>
-                <p className="mt-1 text-xs font-medium text-[var(--text-primary)]">
-                  {weather
-                    ? `${formatTemp(weather.temperature_c)} · ${weather.condition} · Lembap ${weather.humidity_percent}%`
-                    : '-'}
-                </p>
-                {weather?.region ? (
-                  <p className="text-[11px] text-[var(--text-secondary)]">
-                    {weather.region}
-                  </p>
-                ) : null}
-              </div>
-            </div>
-          </section>
-
-          {/* Majukan Waktu */}
-          <section className="space-y-3">
-            <div className="flex items-center gap-2">
-              <Clock className="w-4 h-4 text-[var(--text-primary)]" />
-              <h3 className="text-sm font-bold text-[var(--text-primary)]">
-                Majukan Waktu
-              </h3>
-            </div>
-            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-              Memajukan jam simulasi untuk menghitung ulang umur simpan dua
-              fase, memicu advisory hub, dan mengevaluasi progres stop
-              pengiriman.
+        {/* Grid 3 Kolom Kartu Sejajar Tinggi Sama */}
+        <div className="mt-6 grid grid-cols-1 md:grid-cols-3 gap-5 items-stretch">
+          {/* Kolom 1: Simulasi suhu cold storage */}
+          <section className="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-subtle)]/55 p-5 flex flex-col">
+            <h3 className="text-sm font-bold text-[var(--text-primary)]">
+              Simulasi suhu cold storage
+            </h3>
+            <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+              Ubah suhu fasilitas untuk melihat kategori dan sisa umur batch
+              berubah.
             </p>
 
-            <div className="grid grid-cols-4 gap-2">
-              {QUICK_HOURS.map((hours) => (
+            {/* Kotak Putih Suhu Saat Ini */}
+            <div className="mt-4 rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-4">
+              <p className="text-xs text-[var(--text-secondary)]">
+                Suhu saat ini
+              </p>
+              <div className="mt-1.5 flex flex-wrap items-center gap-2.5">
+                <span className="text-3xl font-bold tracking-tight text-[var(--text-primary)] leading-none">
+                  {formatTempDisplay(displayedTemp)}
+                </span>
+                <Badge uppercase>{tempStatus}</Badge>
+              </div>
+            </div>
+
+            {/* Slider Horizontal 0°C - 15°C */}
+            <div className="mt-4">
+              <input
+                aria-label="Slider suhu cold storage"
+                type="range"
+                min={0}
+                max={15}
+                step={0.5}
+                value={sliderValue}
+                disabled={isBusy}
+                onChange={(event) => setTempDraft(event.target.value)}
+                onPointerUp={handleSliderCommit}
+                onKeyUp={handleSliderCommit}
+                className="w-full accent-[var(--text-primary)] cursor-pointer"
+              />
+              <div className="mt-1 flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
+                <span>0°C</span>
+                <span>15°C</span>
+              </div>
+            </div>
+
+            {/* 3 Tombol Preset Sejajar */}
+            <div className="mt-auto pt-4 grid grid-cols-3 gap-2">
+              {TEMP_PRESETS.map((preset) => (
                 <Button
-                  key={hours}
+                  key={preset.label}
                   variant="secondary"
                   size="sm"
                   disabled={isBusy}
-                  onClick={() => handleAdvanceTime(hours)}
+                  onClick={() => {
+                    setTempDraft(String(preset.value))
+                    commitTemperature(preset.value)
+                  }}
+                  className="px-2 whitespace-nowrap"
                 >
-                  +{hours} jam
+                  {preset.label}
                 </Button>
               ))}
             </div>
+          </section>
 
-            <form
-              onSubmit={handleCustomTimeSubmit}
-              className="flex items-end gap-2 pt-1"
-            >
-              <div className="flex-1">
-                <label
-                  htmlFor="custom-hours-input"
-                  className="block text-xs font-medium text-[var(--text-secondary)] mb-1"
-                >
-                  Jam kustom (1–168 jam)
-                </label>
-                <input
-                  id="custom-hours-input"
-                  type="number"
-                  min={1}
-                  max={168}
-                  step={1}
-                  value={customHours}
-                  onChange={(event) => setCustomHours(event.target.value)}
-                  disabled={isBusy}
-                  className="w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-2 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--text-primary)]"
-                />
-              </div>
+          {/* Kolom 2: Simulasi waktu (time-warp) */}
+          <section className="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-subtle)]/55 p-5 flex flex-col">
+            <h3 className="text-sm font-bold text-[var(--text-primary)]">
+              Simulasi waktu (time-warp)
+            </h3>
+            <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+              Majukan jam sistem untuk melihat umur simpan dan perjalanan
+              berjalan.
+            </p>
+
+            {/* Kotak Putih Jam Sistem */}
+            <div className="mt-4 rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-4">
+              <p className="text-xs text-[var(--text-secondary)]">
+                Jam sistem sekarang
+              </p>
+              <p className="mt-1.5 text-[13px] sm:text-sm font-bold text-[var(--text-primary)] leading-snug break-words">
+                {formatDemoWitaClock(environment?.simulated_now)}
+              </p>
+            </div>
+
+            {/* 2 Tombol Time-warp Sejajar */}
+            <div className="mt-4 grid grid-cols-2 gap-2.5">
               <Button
-                type="submit"
-                variant="primary"
+                variant="secondary"
                 size="sm"
-                loading={busyAction === 'time'}
+                loading={busyAction === 'time-12'}
                 disabled={isBusy}
-                className="h-[38px]"
+                onClick={() => handleAdvanceTime(12)}
               >
-                Majukan
+                +12 jam
               </Button>
-            </form>
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={busyAction === 'time-24'}
+                disabled={isBusy}
+                onClick={() => handleAdvanceTime(24)}
+              >
+                +24 jam
+              </Button>
+            </div>
           </section>
 
-          {/* Simulasi Suhu Cold Storage */}
-          <section className="pt-4 border-t border-[var(--border-default)] space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Thermometer className="w-4 h-4 text-[var(--text-primary)]" />
-                <h3 className="text-sm font-bold text-[var(--text-primary)]">
-                  Simulasi Suhu Cold Storage
-                </h3>
-              </div>
-              <Badge>
-                {csSim ? formatTemp(csSim.current_temp_c) : '-'}
-              </Badge>
-            </div>
-            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-              Rentang aman:{' '}
-              {csSim
-                ? `${csSim.safe_min_temp_c}–${csSim.safe_max_temp_c} °C`
-                : '0–4 °C'}
-              {csSim && !isTempSafe
-                ? ' · Peringatan: suhu saat ini di luar batas aman.'
-                : ' · Kondisi normal.'}
-            </p>
-
-            <form onSubmit={handleSimulateTemp} className="space-y-3">
-              <div>
-                <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] mb-1">
-                  <span>-5 °C</span>
-                  <span className="font-semibold text-[var(--text-primary)]">
-                    Target: {formatTemp(Number(tempInput))}
-                  </span>
-                  <span>40 °C</span>
-                </div>
-                <input
-                  aria-label="Slider suhu cold storage"
-                  type="range"
-                  min={-5}
-                  max={40}
-                  step={0.5}
-                  value={tempInput}
-                  onChange={(event) => setTempDraft(event.target.value)}
-                  disabled={isBusy}
-                  className="w-full accent-[var(--text-primary)] cursor-pointer"
-                />
-              </div>
-
-              <div className="flex items-end gap-2">
-                <div className="flex-1">
-                  <label
-                    htmlFor="sim-temp-input"
-                    className="block text-xs font-medium text-[var(--text-secondary)] mb-1"
-                  >
-                    Nilai suhu (-5 s.d. 40 °C)
-                  </label>
-                  <input
-                    id="sim-temp-input"
-                    type="number"
-                    min={-5}
-                    max={40}
-                    step={0.5}
-                    value={tempInput}
-                    onChange={(event) => setTempDraft(event.target.value)}
-                    disabled={isBusy}
-                    className="w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-2 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--text-primary)]"
-                  />
-                </div>
-                <Button
-                  type="submit"
-                  variant="primary"
-                  size="sm"
-                  loading={busyAction === 'temp'}
-                  disabled={isBusy}
-                  className="h-[38px]"
-                >
-                  Terapkan Suhu
-                </Button>
-              </div>
-            </form>
-          </section>
-
-          {/* Reset Data Demo */}
-          <section className="pt-4 border-t border-[var(--border-default)] space-y-3">
-            <div className="flex items-center gap-2">
-              <RotateCcw className="w-4 h-4 text-[var(--text-primary)]" />
-              <h3 className="text-sm font-bold text-[var(--text-primary)]">
-                Reset Data Demo
-              </h3>
-            </div>
-            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-              Mengembalikan seluruh batch, pesanan, rencana pengiriman, suhu,
-              dan jam simulasi ke kondisi awal data seed.
-            </p>
-            <Button
-              variant="secondary"
-              fullWidth
-              loading={busyAction === 'reset'}
-              disabled={isBusy}
-              onClick={handleResetDemo}
-            >
+          {/* Kolom 3: Reset Data Demo */}
+          <section className="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-subtle)]/55 p-5 flex flex-col">
+            <h3 className="text-sm font-bold text-[var(--text-primary)]">
               Reset Data Demo
-            </Button>
+            </h3>
+            <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
+              Mengembalikan semua data ke kondisi awal demo.
+            </p>
+
+            {/* Kotak Berbingkai Gelap Tegas */}
+            <div className="mt-4 rounded-[var(--radius-lg)] border-[1.5px] border-[var(--text-primary)] bg-[var(--bg-surface)] p-4 flex items-start gap-3">
+              <span
+                aria-hidden="true"
+                className="inline-flex items-center justify-center w-5 h-5 rounded-full bg-[var(--text-primary)] text-[var(--btn-primary-text)] text-xs font-bold shrink-0 mt-0.5"
+              >
+                !
+              </span>
+              <p className="text-xs leading-relaxed text-[var(--text-primary)]">
+                Perubahan suhu, waktu, dan keputusan selama demo akan kembali ke
+                data awal.
+              </p>
+            </div>
+
+            {/* Tombol Reset Lebar Penuh di Bagian Bawah Kartu */}
+            <div className="mt-auto pt-4">
+              <Button
+                variant="secondary"
+                size="sm"
+                fullWidth
+                loading={busyAction === 'reset'}
+                disabled={isBusy}
+                onClick={handleResetDemo}
+              >
+                Reset Data Demo
+              </Button>
+            </div>
           </section>
+        </div>
+
+        {/* Footer Kanan Bawah */}
+        <div className="mt-6 flex justify-end">
+          <Button
+            variant="primary"
+            onClick={handleClose}
+            className="min-w-[108px]"
+          >
+            Tutup
+          </Button>
         </div>
       </div>
     </div>

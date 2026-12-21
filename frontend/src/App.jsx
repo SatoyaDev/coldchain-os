@@ -31,6 +31,7 @@ function App() {
           <Route path="/hub" element={<HubLayout />}>
             <Route index element={<HubDashboardPage />} />
             <Route path="setoran" element={<HubSetoranPage />} />
+            <Route path="input-setoran" element={<HubSetoranPage />} />
             <Route path="stok" element={<HubStokPage />} />
             <Route
               path="rencana"

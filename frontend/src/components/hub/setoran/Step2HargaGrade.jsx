@@ -540,28 +540,34 @@ export default function Step2HargaGrade({
                 hasError={isFinalBelowFloor}
                 disabled={!activePreview}
               />
-              {isFinalBelowFloor ? (
-                <p className="text-xs font-medium text-[var(--text-primary)]">
-                  Harga jual tidak boleh di bawah harga dasar petani (
-                  {formatRupiah(floorPrice)}).
-                </p>
-              ) : null}
             </div>
 
-            {/* Kotak peringatan monokrom bila ada warning */}
-            {warningsList.length > 0 ? (
+            {/* Banner peringatan monokrom bila di bawah floor atau ada warnings */}
+            {isFinalBelowFloor || warningsList.length > 0 ? (
               <div className="rounded-[var(--radius-md)] border border-[var(--border-warning)] bg-[var(--bg-warning-subtle)] px-3.5 py-2.5 space-y-1.5">
-                {warningsList.map((warningText, idx) => (
-                  <div
-                    key={idx}
-                    className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-primary)]"
-                  >
+                {isFinalBelowFloor ? (
+                  <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-primary)]">
                     <Badge uppercase variant="outline" className="text-[10px]">
                       PERINGATAN
                     </Badge>
-                    <span>{warningText}</span>
+                    <span>
+                      Harga jual tidak boleh di bawah harga dasar petani (
+                      {formatRupiah(floorPrice)}).
+                    </span>
                   </div>
-                ))}
+                ) : (
+                  warningsList.map((warningText, idx) => (
+                    <div
+                      key={idx}
+                      className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-primary)]"
+                    >
+                      <Badge uppercase variant="outline" className="text-[10px]">
+                        PERINGATAN
+                      </Badge>
+                      <span>{warningText}</span>
+                    </div>
+                  ))
+                )}
               </div>
             ) : null}
 
@@ -657,7 +663,7 @@ export default function Step2HargaGrade({
                             : 'bg-[var(--bg-surface)] text-[var(--text-primary)] border-[var(--border-default)] hover:bg-[var(--bg-subtle)]',
                         ].join(' ')}
                       >
-                        {farmer.farmer_name} ({farmer.farmer_phone})
+                        {farmer.farmer_name}
                       </button>
                     )
                   })}
@@ -746,7 +752,7 @@ export default function Step2HargaGrade({
 
       {/* Footer Navigasi Langkah 2 */}
       <div className="space-y-3 pt-1">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center justify-end gap-3">
           <Button variant="secondary" disabled={submitting} onClick={onBack}>
             Kembali
           </Button>
