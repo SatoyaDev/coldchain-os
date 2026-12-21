@@ -1,8 +1,5 @@
 import { useEffect, useState } from 'react'
-import { X } from 'lucide-react'
 import { reweighBatch } from '../../../services/api'
-import { formatWeight } from '../../../utils/formatters'
-import Badge from '../../ui/Badge'
 import Button from '../../ui/Button'
 
 const SHRINKAGE_REASON_OPTIONS = [
@@ -12,28 +9,83 @@ const SHRINKAGE_REASON_OPTIONS = [
 ]
 
 /**
- * Modal Timbang Ulang monokrom sesuai wireframe Operasional – Timbang Ulang.
+ * Format angka berat desimal dengan koma (minimal 1 angka desimal, maks. 2),
+ * mis. 15 -> "15,0", 14.5 -> "14,5", 0.5 -> "0,5".
+ */
+function formatDecimalComma(value) {
+  const num = Number(value)
+  if (!Number.isFinite(num)) {
+    return '0,0'
+  }
+  const rounded = Math.round((num + Number.EPSILON) * 100) / 100
+  return rounded.toLocaleString('id-ID', {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 2,
+  })
+}
+
+/**
+ * Parsing input berat yang mendukung koma maupun titik desimal.
+ */
+function parseDecimalInput(raw) {
+  if (raw === null || raw === undefined) {
+    return NaN
+  }
+  const cleaned = String(raw).trim().replace(',', '.')
+  if (
+    !cleaned ||
+    !/^-?\d*(\.\d*)?$/.test(cleaned) ||
+    cleaned === '.' ||
+    cleaned === '-' ||
+    cleaned === '-.'
+  ) {
+    return NaN
+  }
+  return Number(cleaned)
+}
+
+function getRecordedKg(batchItem) {
+  const value =
+    batchItem?.actual_kg !== null && batchItem?.actual_kg !== undefined
+      ? batchItem.actual_kg
+      : batchItem?.expected_kg || 0
+  return Math.round((Number(value) + Number.EPSILON) * 100) / 100
+}
+
+function getDefaultActualInput(recordedKg) {
+  if (!Number.isFinite(recordedKg) || recordedKg <= 0.5) {
+    return ''
+  }
+  const suggested = Math.round((recordedKg - 0.5 + Number.EPSILON) * 100) / 100
+  return formatDecimalComma(suggested)
+}
+
+/**
+ * Modal Timbang Ulang monokrom persis wireframe "Operasional – Timbang Ulang (modal)".
  * Menerapkan BR-19: hanya koreksi ke bawah (tanpa surplus/top-up), memakai berat
  * aktual terbaru sebagai expected_kg bila sudah pernah ditimbang sebelumnya.
  */
 export default function ReweighModal({
   task,
-  batchItem,
+  initialBatchIndex = 0,
   onClose,
   onSaved,
   showToast,
   handleApiError,
 }) {
-  const recordedKg = Number(
-    batchItem?.actual_kg !== null && batchItem?.actual_kg !== undefined
-      ? batchItem.actual_kg
-      : batchItem?.expected_kg || 0
+  const batchItems = Array.isArray(task?.batch_items) ? task.batch_items : []
+  const safeInitialIndex =
+    initialBatchIndex >= 0 && initialBatchIndex < batchItems.length
+      ? initialBatchIndex
+      : 0
+
+  const [selectedIndex, setSelectedIndex] = useState(safeInitialIndex)
+  const activeBatchItem = batchItems[selectedIndex] || batchItems[0] || null
+  const recordedKg = getRecordedKg(activeBatchItem)
+
+  const [actualKgInput, setActualKgInput] = useState(() =>
+    getDefaultActualInput(recordedKg)
   )
-
-  const defaultActual =
-    recordedKg > 0.5 ? String(Math.round((recordedKg - 0.5) * 100) / 100) : ''
-
-  const [actualKgInput, setActualKgInput] = useState(defaultActual)
   const [reason, setReason] = useState('PENYUSUTAN_ALAMI')
   const [notes, setNotes] = useState('')
   const [saving, setSaving] = useState(false)
@@ -48,54 +100,59 @@ export default function ReweighModal({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [onClose, saving])
 
-  if (!task || !batchItem) {
+  if (!task || !activeBatchItem) {
     return null
   }
 
-  const hasInput = actualKgInput !== '' && actualKgInput !== null
-  const parsedActual = hasInput ? Number(actualKgInput) : NaN
-  const isValidActual =
-    Number.isFinite(parsedActual) &&
-    parsedActual >= 0 &&
-    parsedActual < recordedKg
-
-  const shrinkageKg = isValidActual
-    ? Math.round((recordedKg - parsedActual) * 100) / 100
-    : null
-
-  let warningText = `Berat aktual tidak boleh melebihi berat tercatat (tidak ada top-up). Masukkan berat aktual di bawah ${formatWeight(recordedKg)}.`
-  if (hasInput && Number.isFinite(parsedActual)) {
-    if (parsedActual < 0) {
-      warningText = 'Berat aktual tidak boleh bernilai negatif.'
-    } else if (parsedActual > recordedKg) {
-      warningText = `Berat aktual tidak boleh melebihi berat tercatat (${formatWeight(recordedKg)}). Surplus timbang tidak diizinkan (tidak ada top-up).`
-    } else if (parsedActual === recordedKg) {
-      warningText = `Tidak ada selisih berat untuk dicatat. Berat aktual harus lebih kecil dari ${formatWeight(recordedKg)}.`
-    } else {
-      warningText = `Berat aktual tidak boleh melebihi berat tercatat (tidak ada top-up). Susut ${formatWeight(shrinkageKg)}; total pesanan disesuaikan.`
+  const handleSelectBatch = (index) => {
+    if (saving || index === selectedIndex) {
+      return
     }
+    const nextItem = batchItems[index]
+    setSelectedIndex(index)
+    setActualKgInput(getDefaultActualInput(getRecordedKg(nextItem)))
   }
+
+  const trimmedInput = String(actualKgInput || '').trim()
+  const hasInput = trimmedInput !== ''
+  const parsedActual = hasInput ? parseDecimalInput(trimmedInput) : NaN
+  const isNumericInput = hasInput && Number.isFinite(parsedActual)
+  const isLowerWeight =
+    isNumericInput && parsedActual >= 0 && parsedActual < recordedKg
+  const isSurplusWeight = isNumericInput && parsedActual > recordedKg
+  const isEqualWeight = isNumericInput && parsedActual === recordedKg
+  const isNegativeWeight = isNumericInput && parsedActual < 0
+
+  const shrinkageKg = isLowerWeight
+    ? Math.round((recordedKg - parsedActual + Number.EPSILON) * 100) / 100
+    : null
 
   const handleSubmit = async (event) => {
     event.preventDefault()
 
-    if (!isValidActual) {
-      showToast(warningText, 'error')
+    if (!isNumericInput) {
+      showToast('Masukkan berat aktual yang valid dalam kilogram.', 'error')
+      return
+    }
+    if (isNegativeWeight) {
+      showToast('Berat aktual tidak boleh bernilai negatif.', 'error')
       return
     }
 
     setSaving(true)
     try {
       const recordedLocation =
-        batchItem.current_location === 'COLD_STORAGE' ? 'COLD_STORAGE' : 'HUB'
+        activeBatchItem.current_location === 'COLD_STORAGE'
+          ? 'COLD_STORAGE'
+          : 'HUB'
 
-      const response = await reweighBatch(batchItem.batch_id, {
+      const response = await reweighBatch(activeBatchItem.batch_id, {
         order_id: task.order_id,
-        trip_stop_id: batchItem.trip_stop_id,
-        trip_stop_cargo_id: batchItem.trip_stop_cargo_id,
+        trip_stop_id: activeBatchItem.trip_stop_id,
+        trip_stop_cargo_id: activeBatchItem.trip_stop_cargo_id,
         recorded_location: recordedLocation,
         expected_kg: recordedKg,
-        actual_kg: parsedActual,
+        actual_kg: Math.round((parsedActual + Number.EPSILON) * 100) / 100,
         reason,
         notes: String(notes || '').trim() || null,
       })
@@ -106,7 +163,7 @@ export default function ReweighModal({
         response.warnings.forEach((msg) => showToast(msg, 'info', 6000))
       } else {
         showToast(
-          `Timbang ulang ${batchItem.batch_id} tersimpan (berat aktual ${formatWeight(parsedActual)}).`,
+          `Timbang ulang ${activeBatchItem.batch_id} tersimpan (berat aktual ${formatDecimalComma(parsedActual)} kg).`,
           'success'
         )
       }
@@ -120,7 +177,7 @@ export default function ReweighModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--text-primary)]/45 p-4"
       onClick={() => {
         if (!saving) {
           onClose()
@@ -131,36 +188,61 @@ export default function ReweighModal({
       aria-labelledby="reweigh-modal-title"
     >
       <div
-        className="w-full max-w-lg rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] overflow-hidden"
+        className="w-full max-w-xl rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] overflow-hidden"
         onClick={(event) => event.stopPropagation()}
       >
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
-          {/* Header */}
-          <div className="flex items-start justify-between gap-3">
-            <div className="space-y-1">
-              <h2
-                id="reweigh-modal-title"
-                className="text-lg font-bold text-[var(--text-primary)]"
-              >
-                Timbang Ulang
-              </h2>
-              <p className="text-xs text-[var(--text-secondary)]">
-                {batchItem.batch_id} · {task.order_id} · {task.destination_name}
-              </p>
-            </div>
-            <button
-              type="button"
-              disabled={saving}
-              onClick={onClose}
-              aria-label="Tutup modal timbang ulang"
-              className="rounded-[var(--radius-md)] border border-[var(--border-default)] p-1.5 text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] shrink-0"
+        <form onSubmit={handleSubmit} className="p-6 sm:p-7 space-y-5">
+          {/* Header bersih tanpa tombol silang tambahan */}
+          <div className="space-y-1">
+            <h2
+              id="reweigh-modal-title"
+              className="text-xl font-bold tracking-tight text-[var(--text-primary)]"
             >
-              <X className="w-4 h-4" />
-            </button>
+              Timbang Ulang
+            </h2>
+            <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
+              {activeBatchItem.batch_id} · {task.order_id} ·{' '}
+              {task.destination_name}
+            </p>
           </div>
 
-          {/* 2 Kolom: Berat tercatat & Berat aktual (kg) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {/* Pilihan batch ringkas khusus pesanan campuran (>1 batch_items) */}
+          {batchItems.length > 1 ? (
+            <div className="space-y-1.5">
+              <p className="text-xs font-medium text-[var(--text-secondary)]">
+                Pilih batch alokasi
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {batchItems.map((item, idx) => {
+                  const isSelected = idx === selectedIndex
+                  const sourceText =
+                    item.current_location === 'COLD_STORAGE'
+                      ? 'Cold Storage'
+                      : 'Hub'
+                  return (
+                    <button
+                      key={`${item.trip_stop_cargo_id}-${item.batch_id}`}
+                      type="button"
+                      disabled={saving}
+                      onClick={() => handleSelectBatch(idx)}
+                      className={[
+                        'rounded-lg border px-3 py-1.5 text-xs transition-colors',
+                        isSelected
+                          ? 'border-[var(--text-primary)] bg-[var(--bg-subtle)] font-semibold text-[var(--text-primary)]'
+                          : 'border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]',
+                      ].join(' ')}
+                    >
+                      {item.batch_id} · {sourceText} (
+                      {formatDecimalComma(getRecordedKg(item))} kg)
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          ) : null}
+
+          {/* Baris 2 kolom sejajar: Berat tercatat & Berat aktual (kg) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <label
                 htmlFor="reweigh-expected-kg"
@@ -170,9 +252,10 @@ export default function ReweighModal({
               </label>
               <div
                 id="reweigh-expected-kg"
-                className="h-[40px] rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-subtle)] px-3 flex items-center text-sm font-medium text-[var(--text-primary)]"
+                aria-readonly="true"
+                className="h-11 rounded-lg border border-[var(--border-default)] bg-[var(--bg-subtle)] px-3.5 flex items-center text-sm text-[var(--text-primary)]"
               >
-                {formatWeight(recordedKg)}
+                {formatDecimalComma(recordedKg)} kg
               </div>
             </div>
 
@@ -185,17 +268,15 @@ export default function ReweighModal({
               </label>
               <input
                 id="reweigh-actual-kg"
-                type="number"
-                min="0"
-                max={recordedKg}
-                step="0.1"
+                type="text"
+                inputMode="decimal"
                 value={actualKgInput}
                 disabled={saving}
                 onChange={(event) => setActualKgInput(event.target.value)}
-                placeholder="Mis. 14.5"
+                placeholder="14,5"
                 className={[
-                  'w-full h-[40px] rounded-[var(--radius-md)] border bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--text-primary)]',
-                  hasInput && !isValidActual
+                  'w-full h-11 rounded-lg border bg-[var(--bg-surface)] px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/60 focus:outline-none focus:border-[var(--text-primary)]',
+                  hasInput && (!isNumericInput || isSurplusWeight || isNegativeWeight)
                     ? 'border-[var(--border-warning)]'
                     : 'border-[var(--border-default)]',
                 ].join(' ')}
@@ -203,7 +284,7 @@ export default function ReweighModal({
             </div>
           </div>
 
-          {/* Dropdown Alasan */}
+          {/* Field lebar penuh: Alasan */}
           <div className="space-y-1.5">
             <label
               htmlFor="reweigh-reason"
@@ -216,7 +297,7 @@ export default function ReweighModal({
               value={reason}
               disabled={saving}
               onChange={(event) => setReason(event.target.value)}
-              className="w-full h-[40px] rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--text-primary)]"
+              className="w-full h-11 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-3.5 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--text-primary)]"
             >
               {SHRINKAGE_REASON_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -226,7 +307,7 @@ export default function ReweighModal({
             </select>
           </div>
 
-          {/* Input Catatan (opsional) */}
+          {/* Field lebar penuh: Catatan (opsional) */}
           <div className="space-y-1.5">
             <label
               htmlFor="reweigh-notes"
@@ -241,25 +322,40 @@ export default function ReweighModal({
               disabled={saving}
               onChange={(event) => setNotes(event.target.value)}
               placeholder="Ditimbang ulang saat muat."
-              className="w-full h-[40px] rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/60 focus:outline-none focus:border-[var(--text-primary)]"
+              className="w-full h-11 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/60 focus:outline-none focus:border-[var(--text-primary)]"
             />
           </div>
 
           {/* Kotak PERINGATAN monokrom */}
-          <div className="rounded-[var(--radius-md)] border border-[var(--border-warning)] bg-[var(--bg-warning-subtle)] p-3 flex items-start gap-2.5">
-            <Badge variant="outline" uppercase className="shrink-0 mt-0.5">
+          <div className="rounded-lg border border-[var(--border-warning)] bg-[var(--bg-warning-subtle)] px-3.5 py-3 flex items-center gap-3">
+            <span className="inline-flex items-center justify-center rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-primary)] shrink-0">
               PERINGATAN
-            </Badge>
+            </span>
             <p className="text-xs leading-relaxed text-[var(--text-primary)]">
-              {warningText}
+              {isLowerWeight ? (
+                <>
+                  Berat aktual tidak boleh melebihi berat tercatat (tidak ada
+                  top-up).{' '}
+                  <span className="font-semibold">
+                    Susut {formatDecimalComma(shrinkageKg)} kg;
+                  </span>{' '}
+                  total pesanan disesuaikan.
+                </>
+              ) : isSurplusWeight ? (
+                'Berat aktual tidak boleh melebihi berat tercatat (tidak ada top-up). Surplus timbang akan ditolak sistem.'
+              ) : isNegativeWeight ? (
+                'Berat aktual tidak boleh bernilai negatif.'
+              ) : isEqualWeight || !hasInput || !isNumericInput ? (
+                'Berat aktual tidak boleh melebihi berat tercatat (tidak ada top-up). Masukkan berat lebih kecil jika ada penyusutan.'
+              ) : null}
             </p>
           </div>
 
-          {/* Footer tombol */}
+          {/* Footer tombol kanan bawah */}
           <div className="pt-1 flex items-center justify-end gap-2.5">
             <Button
               variant="secondary"
-              size="sm"
+              size="md"
               disabled={saving}
               onClick={onClose}
             >
@@ -268,9 +364,9 @@ export default function ReweighModal({
             <Button
               type="submit"
               variant="primary"
-              size="sm"
+              size="md"
               loading={saving}
-              disabled={saving || !isValidActual}
+              disabled={saving || !isNumericInput || isNegativeWeight}
             >
               Simpan Berat Aktual
             </Button>

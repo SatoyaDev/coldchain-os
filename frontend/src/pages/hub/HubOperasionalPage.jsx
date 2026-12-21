@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
+import { Check } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
 import {
   dispatchRecommendation,
   getAiRecommendations,
+  getBatches,
   getOperations,
   getOrders,
   updateOrderStatus,
@@ -25,7 +27,7 @@ const OPERATIONAL_TABS = [
 ]
 
 /**
- * Format jam WITA menjadi "HH.mm" persis wireframe.
+ * Format jam WITA menjadi "HH.mm" sesuai wireframe.
  */
 function formatClockDot(isoString) {
   if (!isoString) {
@@ -61,38 +63,66 @@ function formatLongWitaDate(dateStr) {
 }
 
 /**
- * Mengambil seluruh order_id yang memiliki baris LOAD di stop HUB pada sebuah rencana (BR-15).
+ * Mengembalikan label kategori/grade ringkas per batch item
+ * (mis. "Premium A" untuk batch PREMIUM atau "Grade A" untuk lainnya).
  */
-function getHubLoadOrderIds(rec) {
-  if (!rec || !Array.isArray(rec.stops)) {
-    return []
+function getBatchGradeLabel(item, batchMap) {
+  const batch = batchMap.get(item.batch_id)
+  if (batch?.category === 'PREMIUM') {
+    return `Premium ${item.grade}`
   }
-  const ids = new Set()
-  rec.stops.forEach((stop) => {
-    if (stop.stop_type !== 'HUB') {
-      return
-    }
-    ;(stop.loads || []).forEach((cargo) => {
-      if (cargo.order_id) {
-        ids.add(cargo.order_id)
-      }
-    })
-  })
-  return Array.from(ids)
+  return `Grade ${item.grade}`
+}
+
+/**
+ * Checkbox monokrom murni sesuai wireframe (kotak putih dengan centang gelap saat aktif).
+ */
+function MonochromeCheckbox({ id, checked, disabled, onChange, ariaLabel }) {
+  return (
+    <label
+      htmlFor={id}
+      className={[
+        'relative inline-flex items-center justify-center shrink-0',
+        disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer',
+      ].join(' ')}
+    >
+      <input
+        id={id}
+        type="checkbox"
+        checked={checked}
+        disabled={disabled}
+        onChange={onChange}
+        aria-label={ariaLabel}
+        className="peer sr-only"
+      />
+      <span
+        className={[
+          'w-[18px] h-[18px] rounded-[4px] border flex items-center justify-center transition-colors',
+          'peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--text-primary)]',
+          checked
+            ? 'border-[var(--text-primary)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
+            : 'border-[var(--border-default)] bg-[var(--bg-surface)] text-transparent hover:border-[var(--border-dashed)]',
+        ].join(' ')}
+      >
+        <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+      </span>
+    </label>
+  )
 }
 
 /**
  * Halaman Pengelola Hub – Pesanan & Operasional (`/hub/operasional`).
- * Mengikuti 4 sub-menu operasional §5.7 dan wireframe Operasional.
+ * Mengikuti 4 sub-menu operasional §5.7 dan 4 wireframe revisi Gelombang 3.
  */
 export default function HubOperasionalPage() {
   const {
     operations: contextOperations,
     recommendations: contextRecommendations,
     orders: contextOrders,
+    batches: contextBatches,
     loading: contextLoading,
     refreshTrigger,
-    refreshAllData,
+    triggerRefresh,
     showToast,
     handleApiError,
   } = useAppData()
@@ -102,22 +132,27 @@ export default function HubOperasionalPage() {
     contextRecommendations || []
   )
   const [orders, setOrders] = useState(contextOrders || [])
+  const [batches, setBatches] = useState(contextBatches || [])
   const [pageLoading, setPageLoading] = useState(true)
 
   const [activeTab, setActiveTab] = useState('SEDANG_DISIAPKAN')
-  const [selectedOrderIds, setSelectedOrderIds] = useState({})
+  // Seleksi Tab 1 (default tidak tercentang)
+  const [selectedReadyIds, setSelectedReadyIds] = useState({})
+  // Override seleksi Tab 2 (default tercentang semua; key bernilai true berarti batal centang)
+  const [unselectedDispatchIds, setUnselectedDispatchIds] = useState({})
   const [busyGroupId, setBusyGroupId] = useState(null)
-  const [reweighTarget, setReweighTarget] = useState(null)
+  const [reweighTask, setReweighTask] = useState(null)
 
   useEffect(() => {
     let cancelled = false
 
     async function loadOperationsData() {
       try {
-        const [opsData, recData, orderData] = await Promise.all([
+        const [opsData, recData, orderData, batchData] = await Promise.all([
           getOperations(),
           getAiRecommendations(),
           getOrders(),
+          getBatches(),
         ])
         if (cancelled) {
           return
@@ -125,6 +160,7 @@ export default function HubOperasionalPage() {
         setOperations(Array.isArray(opsData) ? opsData : [])
         setRecommendations(Array.isArray(recData) ? recData : [])
         setOrders(Array.isArray(orderData) ? orderData : [])
+        setBatches(Array.isArray(batchData) ? batchData : [])
       } catch (error) {
         if (!cancelled) {
           handleApiError(error, 'Gagal memuat data operasional pesanan.')
@@ -142,7 +178,6 @@ export default function HubOperasionalPage() {
     }
   }, [handleApiError, refreshTrigger])
 
-  // Peta opsional hanya untuk melengkapi order_type (REGULER/PRE_ORDER) dan cek status dispatch BR-15
   const orderTypeMap = useMemo(() => {
     const map = new Map()
     orders.forEach((order) => {
@@ -151,6 +186,14 @@ export default function HubOperasionalPage() {
     return map
   }, [orders])
 
+  const batchMap = useMemo(() => {
+    const map = new Map()
+    batches.forEach((batch) => {
+      map.set(batch.batch_id, batch)
+    })
+    return map
+  }, [batches])
+
   const recMap = useMemo(() => {
     const map = new Map()
     recommendations.forEach((rec) => {
@@ -158,15 +201,6 @@ export default function HubOperasionalPage() {
     })
     return map
   }, [recommendations])
-
-  // Peta delivery_status dari OperationTask untuk pengecekan kesiapan muatan HUB (BR-15)
-  const taskStatusMap = useMemo(() => {
-    const map = new Map()
-    operations.forEach((task) => {
-      map.set(task.order_id, task.delivery_status)
-    })
-    return map
-  }, [operations])
 
   const countsByTab = useMemo(() => {
     const counts = {
@@ -206,8 +240,15 @@ export default function HubOperasionalPage() {
     return Array.from(groupMap.values())
   }, [activeTasks])
 
-  const toggleOrderSelection = (orderId) => {
-    setSelectedOrderIds((prev) => ({
+  const toggleReadySelection = (orderId) => {
+    setSelectedReadyIds((prev) => ({
+      ...prev,
+      [orderId]: !prev[orderId],
+    }))
+  }
+
+  const toggleDispatchSelection = (orderId) => {
+    setUnselectedDispatchIds((prev) => ({
       ...prev,
       [orderId]: !prev[orderId],
     }))
@@ -216,7 +257,7 @@ export default function HubOperasionalPage() {
   const handleMarkGroupReady = async (group) => {
     const targetOrderIds = group.tasks
       .map((t) => t.order_id)
-      .filter((id) => Boolean(selectedOrderIds[id]))
+      .filter((id) => Boolean(selectedReadyIds[id]))
 
     if (targetOrderIds.length === 0) {
       return
@@ -230,7 +271,14 @@ export default function HubOperasionalPage() {
         successCount += 1
       }
 
-      setSelectedOrderIds((prev) => {
+      setSelectedReadyIds((prev) => {
+        const next = { ...prev }
+        targetOrderIds.forEach((id) => {
+          delete next[id]
+        })
+        return next
+      })
+      setUnselectedDispatchIds((prev) => {
         const next = { ...prev }
         targetOrderIds.forEach((id) => {
           delete next[id]
@@ -238,14 +286,11 @@ export default function HubOperasionalPage() {
         return next
       })
 
-      await refreshAllData()
-      showToast(
-        `${successCount} pesanan ditandai Siap Dikirim.`,
-        'success'
-      )
+      await triggerRefresh()
+      showToast(`${successCount} pesanan ditandai Siap Dikirim.`, 'success')
     } catch (error) {
       if (successCount > 0) {
-        await refreshAllData()
+        await triggerRefresh()
       }
       handleApiError(error)
     } finally {
@@ -253,11 +298,19 @@ export default function HubOperasionalPage() {
     }
   }
 
-  const handleDispatchGroup = async (tripRecommendationId) => {
+  const handleDispatchGroup = async (group) => {
+    const tripRecommendationId = group.trip_recommendation_id
     setBusyGroupId(`dispatch-${tripRecommendationId}`)
     try {
       await dispatchRecommendation(tripRecommendationId)
-      await refreshAllData()
+      setUnselectedDispatchIds((prev) => {
+        const next = { ...prev }
+        group.tasks.forEach((task) => {
+          delete next[task.order_id]
+        })
+        return next
+      })
+      await triggerRefresh()
       setActiveTab('SEDANG_DIKIRIM')
       showToast(
         `Rencana ${tripRecommendationId} berhasil diberangkatkan.`,
@@ -278,22 +331,7 @@ export default function HubOperasionalPage() {
     if (activeTab === 'SELESAI') {
       return 'SELESAI'
     }
-    const departureIso = rec?.dispatched_at || rec?.departure_time
-    return `BERANGKAT ${formatClockDot(departureIso)}`
-  }
-
-  const getGroupHubReadiness = (tripRecommendationId) => {
-    const rec = recMap.get(tripRecommendationId)
-    const hubOrderIds = getHubLoadOrderIds(rec)
-    const notReadyHubOrders = hubOrderIds.filter(
-      (orderId) => taskStatusMap.get(orderId) !== 'SIAP_DIKIRIM'
-    )
-    return {
-      hubOrderIds,
-      notReadyHubOrders,
-      canDispatch:
-        rec?.status === 'DISETUJUI' && notReadyHubOrders.length === 0,
-    }
+    return `BERANGKAT ${formatClockDot(rec?.departure_time)}`
   }
 
   const isLoading = pageLoading && contextLoading && operations.length === 0
@@ -310,11 +348,11 @@ export default function HubOperasionalPage() {
         </h1>
       </header>
 
-      {/* 4 Tab Segmen Sejajar Lebar Penuh */}
+      {/* 4 Tab Bersegmen Penuh Melebar 4 Kolom Sama Rata */}
       <div
         role="tablist"
         aria-label="Sub-menu operasional pesanan"
-        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 border border-[var(--border-default)] rounded-[var(--radius-sm)] overflow-hidden"
+        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4"
       >
         {OPERATIONAL_TABS.map((tab, idx) => {
           const isActive = activeTab === tab.id
@@ -327,13 +365,13 @@ export default function HubOperasionalPage() {
               aria-selected={isActive}
               onClick={() => setActiveTab(tab.id)}
               className={[
-                'px-4 py-3 text-xs sm:text-sm text-center transition-colors',
-                idx > 0 ? 'border-t sm:border-t-0 lg:border-l border-[var(--border-default)]' : '',
-                idx === 1 || idx === 3 ? 'sm:border-l border-[var(--border-default)]' : '',
-                idx >= 2 ? 'sm:border-t lg:border-t-0 border-[var(--border-default)]' : '',
+                'relative px-4 py-3 text-xs sm:text-sm text-center border transition-colors',
+                idx > 0 ? '-mt-px sm:mt-0 lg:-ml-px' : '',
+                idx === 1 || idx === 3 ? 'sm:-ml-px' : '',
+                idx >= 2 ? 'sm:-mt-px lg:mt-0' : '',
                 isActive
-                  ? 'bg-[var(--bg-subtle)] font-bold text-[var(--text-primary)] ring-1 ring-inset ring-[var(--text-primary)]'
-                  : 'bg-[var(--bg-surface)] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]/50',
+                  ? 'z-10 bg-[var(--bg-subtle)] border-[var(--text-primary)] font-bold text-[var(--text-primary)]'
+                  : 'z-0 bg-[var(--bg-surface)] border-[var(--border-default)] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]/50',
               ]
                 .filter(Boolean)
                 .join(' ')}
@@ -346,11 +384,11 @@ export default function HubOperasionalPage() {
 
       {/* Konten Tab */}
       {isLoading ? (
-        <div className="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 text-sm text-[var(--text-secondary)]">
+        <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 text-sm text-[var(--text-secondary)]">
           Memuat daftar operasional pesanan...
         </div>
       ) : groupedTrips.length === 0 ? (
-        <div className="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 space-y-3">
+        <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 space-y-3">
           <div className="space-y-1">
             <h2 className="text-base font-bold text-[var(--text-primary)]">
               {operations.length === 0
@@ -380,21 +418,23 @@ export default function HubOperasionalPage() {
       ) : (
         <div className="space-y-5">
           {groupedTrips.map((group) => {
-            const checkedInGroup = group.tasks.filter((task) =>
-              Boolean(selectedOrderIds[task.order_id])
+            const checkedReadyCount = group.tasks.filter((task) =>
+              Boolean(selectedReadyIds[task.order_id])
             ).length
-            const hubReadiness = getGroupHubReadiness(
-              group.trip_recommendation_id
-            )
+            const checkedDispatchCount = group.tasks.filter(
+              (task) => !unselectedDispatchIds[task.order_id]
+            ).length
             const isGroupBusy =
               busyGroupId === `ready-${group.trip_recommendation_id}` ||
               busyGroupId === `dispatch-${group.trip_recommendation_id}`
+            const showCheckbox =
+              activeTab === 'SEDANG_DISIAPKAN' || activeTab === 'SIAP_DIKIRIM'
 
             return (
               <section
                 key={group.trip_recommendation_id}
                 aria-label={`Rencana ${group.trip_recommendation_id}`}
-                className="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-5"
+                className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 sm:p-6 space-y-5"
               >
                 {/* Header Kartu Grup */}
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -406,46 +446,45 @@ export default function HubOperasionalPage() {
                 </div>
 
                 {/* Daftar Baris Pesanan */}
-                <div className="divide-y divide-[var(--border-default)]">
+                <div className="space-y-5">
                   {group.tasks.map((task) => {
                     const orderType = orderTypeMap.get(task.order_id)
                     const batchItems = Array.isArray(task.batch_items)
                       ? task.batch_items
                       : []
-                    const isChecked = Boolean(selectedOrderIds[task.order_id])
+                    const isChecked =
+                      activeTab === 'SEDANG_DISIAPKAN'
+                        ? Boolean(selectedReadyIds[task.order_id])
+                        : !unselectedDispatchIds[task.order_id]
                     const isArrived =
                       task.arrived_at !== null && task.arrived_at !== undefined
-                    const canReweighInTab =
-                      activeTab === 'SEDANG_DISIAPKAN' ||
-                      (activeTab === 'SIAP_DIKIRIM' &&
-                        task.trip_status === 'DISETUJUI')
 
                     return (
                       <div
                         key={task.order_id}
-                        className="py-4 first:pt-0 last:pb-0 flex flex-col lg:flex-row lg:items-center gap-4"
+                        className="flex items-start lg:items-center gap-3.5"
                       >
-                        {/* Checkbox (khusus Tab 1) */}
-                        {activeTab === 'SEDANG_DISIAPKAN' ? (
-                          <div className="flex items-center shrink-0">
-                            <input
-                              id={`select-order-${task.order_id}`}
-                              type="checkbox"
+                        {/* Checkbox Kiri (Tab 1 & Tab 2) */}
+                        {showCheckbox ? (
+                          <div className="pt-0.5 lg:pt-0 shrink-0">
+                            <MonochromeCheckbox
+                              id={`select-${activeTab}-${task.order_id}`}
                               checked={isChecked}
                               disabled={Boolean(busyGroupId)}
                               onChange={() =>
-                                toggleOrderSelection(task.order_id)
+                                activeTab === 'SEDANG_DISIAPKAN'
+                                  ? toggleReadySelection(task.order_id)
+                                  : toggleDispatchSelection(task.order_id)
                               }
-                              aria-label={`Pilih pesanan ${task.order_id}`}
-                              className="w-4 h-4 rounded-[var(--radius-sm)] border border-[var(--border-default)] accent-[var(--btn-primary-bg)] cursor-pointer"
+                              ariaLabel={`Pilih pesanan ${task.order_id}`}
                             />
                           </div>
                         ) : null}
 
-                        {/* 3 Kolom Informasi Sejajar */}
-                        <div className="flex-1 min-w-0 grid grid-cols-1 md:grid-cols-12 gap-3 md:gap-4 items-start">
-                          {/* Area 1: Order ID + Batch & sumber */}
-                          <div className="md:col-span-4 space-y-1">
+                        {/* 4 Kolom Horizontal Sejajar */}
+                        <div className="flex-1 min-w-0 grid grid-cols-1 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1.1fr)_minmax(0,1.5fr)_minmax(140px,auto)] gap-3 lg:gap-5 items-start lg:items-center">
+                          {/* Kolom 1: Order ID · Order Type + Batch & sumber */}
+                          <div className="space-y-0.5 min-w-0">
                             <p className="text-sm font-bold text-[var(--text-primary)]">
                               {task.order_id}
                               {orderType ? ` · ${orderType}` : ''}
@@ -456,65 +495,68 @@ export default function HubOperasionalPage() {
                                   item.current_location === 'COLD_STORAGE'
                                     ? 'Cold Storage'
                                     : 'Hub'
+                                const showSource =
+                                  activeTab === 'SEDANG_DISIAPKAN' ||
+                                  activeTab === 'SIAP_DIKIRIM'
                                 return (
                                   <p
                                     key={`${task.order_id}-${item.trip_stop_cargo_id}-${item.batch_id}`}
                                     className="text-xs text-[var(--text-secondary)]"
                                   >
                                     {item.batch_id}
-                                    {activeTab === 'SEDANG_DISIAPKAN' ||
-                                    activeTab === 'SIAP_DIKIRIM' ||
-                                    batchItems.length > 1
-                                      ? ` · ${sourceLabel}`
-                                      : ''}
+                                    {showSource ? ` · ${sourceLabel}` : ''}
                                   </p>
                                 )
                               })}
                             </div>
                           </div>
 
-                          {/* Area 2: Lokasi muat & berat per batch_item */}
-                          <div className="md:col-span-4 space-y-1.5">
+                          {/* Kolom 2: Lokasi detail & berat + kategori/grade */}
+                          <div className="space-y-1.5 min-w-0">
                             {batchItems.map((item) => {
-                              const displayKg =
+                              const hasActual =
                                 item.actual_kg !== null &&
                                 item.actual_kg !== undefined
-                                  ? item.actual_kg
-                                  : item.expected_kg
+                              const displayKg = hasActual
+                                ? item.actual_kg
+                                : item.expected_kg
                               const shrinkageDiff =
                                 item.is_reweighed &&
-                                item.actual_kg !== null &&
-                                item.actual_kg !== undefined &&
+                                hasActual &&
                                 item.actual_kg !== item.expected_kg
                                   ? Math.round(
                                       (item.expected_kg - item.actual_kg) * 100
                                     ) / 100
                                   : 0
+                              const gradeLabel = getBatchGradeLabel(
+                                item,
+                                batchMap
+                              )
 
                               return (
                                 <div
                                   key={`loc-${task.order_id}-${item.trip_stop_cargo_id}-${item.batch_id}`}
                                   className="space-y-0.5"
                                 >
-                                  <p className="text-sm font-medium text-[var(--text-primary)]">
+                                  <p className="text-sm text-[var(--text-primary)]">
                                     {item.location_detail}
                                   </p>
                                   <p className="text-xs text-[var(--text-secondary)]">
-                                    {formatWeight(displayKg)} Grade {item.grade}
-                                    {shrinkageDiff > 0
-                                      ? ` · susut ${formatWeight(shrinkageDiff)}`
-                                      : item.is_reweighed
-                                        ? ' · sudah ditimbang ulang'
-                                        : ''}
+                                    {formatWeight(displayKg)} {gradeLabel}
+                                    {item.is_reweighed
+                                      ? shrinkageDiff > 0
+                                        ? ` · aktual (susut ${formatWeight(shrinkageDiff)})`
+                                        : ' · berat aktual'
+                                      : ''}
                                   </p>
                                 </div>
                               )
                             })}
                           </div>
 
-                          {/* Area 3: Tujuan -> Penerima & waktu */}
-                          <div className="md:col-span-4 space-y-0.5">
-                            <p className="text-sm font-medium text-[var(--text-primary)]">
+                          {/* Kolom 3: Tujuan -> Penerima & ETA / Tiba / Diterima */}
+                          <div className="space-y-0.5 min-w-0">
+                            <p className="text-sm text-[var(--text-primary)]">
                               {task.destination_name} → {task.recipient_name}
                             </p>
                             <p className="text-xs text-[var(--text-secondary)]">
@@ -531,43 +573,39 @@ export default function HubOperasionalPage() {
                                   : `ETA ${formatClockDot(task.eta)}`}
                             </p>
                           </div>
-                        </div>
 
-                        {/* Area 4: Aksi / Pill Status Kanan */}
-                        <div className="flex flex-wrap items-center justify-start lg:justify-end gap-2 shrink-0">
-                          {activeTab === 'SIAP_DIKIRIM' ? (
-                            <Badge uppercase>SIAP DIKIRIM</Badge>
-                          ) : null}
+                          {/* Kolom 4 (rata kanan): Aksi / Pill Status */}
+                          <div className="flex items-center justify-start lg:justify-end">
+                            {activeTab === 'SEDANG_DISIAPKAN' ? (
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                disabled={
+                                  Boolean(busyGroupId) ||
+                                  batchItems.length === 0
+                                }
+                                onClick={() => setReweighTask(task)}
+                              >
+                                Timbang Ulang
+                              </Button>
+                            ) : null}
 
-                          {activeTab === 'SEDANG_DIKIRIM' ? (
-                            <Badge uppercase>
-                              {isArrived
-                                ? 'TELAH TIBA · MENUNGGU KONFIRMASI PEMBELI'
-                                : 'DALAM PERJALANAN'}
-                            </Badge>
-                          ) : null}
+                            {activeTab === 'SIAP_DIKIRIM' ? (
+                              <Badge uppercase>SIAP DIKIRIM</Badge>
+                            ) : null}
 
-                          {activeTab === 'SELESAI' ? (
-                            <Badge uppercase>SELESAI</Badge>
-                          ) : null}
+                            {activeTab === 'SEDANG_DIKIRIM' ? (
+                              <Badge uppercase>
+                                {isArrived
+                                  ? 'TELAH TIBA · MENUNGGU KONFIRMASI PEMBELI'
+                                  : 'DALAM PERJALANAN'}
+                              </Badge>
+                            ) : null}
 
-                          {canReweighInTab
-                            ? batchItems.map((item) => (
-                                <Button
-                                  key={`reweigh-${task.order_id}-${item.trip_stop_cargo_id}`}
-                                  variant="secondary"
-                                  size="sm"
-                                  disabled={Boolean(busyGroupId)}
-                                  onClick={() =>
-                                    setReweighTarget({ task, batchItem: item })
-                                  }
-                                >
-                                  {batchItems.length > 1
-                                    ? `Timbang Ulang (${item.batch_id})`
-                                    : 'Timbang Ulang'}
-                                </Button>
-                              ))
-                            : null}
+                            {activeTab === 'SELESAI' ? (
+                              <Badge uppercase>SELESAI</Badge>
+                            ) : null}
+                          </div>
                         </div>
                       </div>
                     )
@@ -576,7 +614,7 @@ export default function HubOperasionalPage() {
 
                 {/* Footer Kartu sesuai Tab */}
                 {activeTab === 'SEDANG_DISIAPKAN' ? (
-                  <div className="pt-3 border-t border-[var(--border-default)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
                       Tandai siap hanya jika seluruh alokasi pesanan sudah
                       terpenuhi. Siap dikirim wajib sebelum tombol Berangkat
@@ -584,51 +622,47 @@ export default function HubOperasionalPage() {
                     </p>
                     <Button
                       variant="primary"
-                      size="sm"
+                      size="md"
                       loading={
                         busyGroupId === `ready-${group.trip_recommendation_id}`
                       }
-                      disabled={checkedInGroup === 0 || isGroupBusy}
+                      disabled={checkedReadyCount === 0 || isGroupBusy}
                       onClick={() => handleMarkGroupReady(group)}
                       className="shrink-0"
                     >
-                      Pesanan Sudah Disiapkan ({checkedInGroup})
+                      Pesanan Sudah Disiapkan ({checkedReadyCount})
                     </Button>
                   </div>
                 ) : null}
 
-                {activeTab === 'SIAP_DIKIRIM' &&
-                group.trip_status === 'DISETUJUI' ? (
-                  <div className="pt-3 border-t border-[var(--border-default)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                {activeTab === 'SIAP_DIKIRIM' ? (
+                  <div className="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                      {hubReadiness.canDispatch
-                        ? 'Seluruh pesanan muatan hub pada rencana ini sudah Siap Dikirim. Truk dapat segera diberangkatkan.'
-                        : `Belum semua pesanan muatan hub berstatus Siap Dikirim: ${hubReadiness.notReadyHubOrders.join(', ')}.`}
+                      Semua pesanan sudah disiapkan. Tekan setelah truk
+                      benar-benar berangkat; pesanan pindah ke Sedang Dikirim.
                     </p>
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      <Button variant="secondary" size="sm" to="/hub/rencana">
-                        Lihat Rencana
-                      </Button>
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        loading={
-                          busyGroupId ===
-                          `dispatch-${group.trip_recommendation_id}`
-                        }
-                        disabled={!hubReadiness.canDispatch || isGroupBusy}
-                        onClick={() =>
-                          handleDispatchGroup(group.trip_recommendation_id)
-                        }
-                      >
-                        Berangkatkan Rencana
-                      </Button>
-                    </div>
+                    <Button
+                      variant="primary"
+                      size="md"
+                      loading={
+                        busyGroupId ===
+                        `dispatch-${group.trip_recommendation_id}`
+                      }
+                      disabled={
+                        checkedDispatchCount === 0 ||
+                        group.trip_status !== 'DISETUJUI' ||
+                        isGroupBusy
+                      }
+                      onClick={() => handleDispatchGroup(group)}
+                      className="shrink-0"
+                    >
+                      Pesanan Sudah Dikirim ({checkedDispatchCount})
+                    </Button>
                   </div>
                 ) : null}
 
                 {activeTab === 'SEDANG_DIKIRIM' ? (
-                  <div className="rounded-[var(--radius-md)] bg-[var(--bg-subtle)] px-3.5 py-2.5 flex items-start sm:items-center gap-2.5">
+                  <div className="rounded-lg bg-[var(--bg-subtle)] px-4 py-3 flex items-start sm:items-center gap-2.5">
                     <Badge variant="outline" uppercase className="shrink-0">
                       INFO
                     </Badge>
@@ -647,12 +681,11 @@ export default function HubOperasionalPage() {
       )}
 
       {/* Modal Timbang Ulang */}
-      {reweighTarget ? (
+      {reweighTask ? (
         <ReweighModal
-          task={reweighTarget.task}
-          batchItem={reweighTarget.batchItem}
-          onClose={() => setReweighTarget(null)}
-          onSaved={refreshAllData}
+          task={reweighTask}
+          onClose={() => setReweighTask(null)}
+          onSaved={triggerRefresh}
           showToast={showToast}
           handleApiError={handleApiError}
         />
