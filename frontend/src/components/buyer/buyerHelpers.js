@@ -1,0 +1,177 @@
+import { formatWeight } from '../../utils/formatters'
+
+const DISPLAY_TITLE_BY_PRODUCT_ID = {
+  'CAT-PREM-A': 'Stroberi Premium Grade A',
+  'CAT-PREM-B': 'Stroberi Premium Grade B',
+  'CAT-FLASH-A': 'Stroberi Flash Sale Grade A',
+  'CAT-FLASH-B': 'Stroberi Flash Sale Grade B',
+}
+
+const SHORT_LABEL_BY_PRODUCT_ID = {
+  'CAT-PREM-A': 'Premium A',
+  'CAT-PREM-B': 'Premium B',
+  'CAT-FLASH-A': 'Flash Sale A',
+  'CAT-FLASH-B': 'Flash Sale B',
+}
+
+// Data default penerima berdasarkan lokasi pembeli seed agar form langsung siap pakai
+export const DEFAULT_LOCATION_CONTACTS = {
+  'LOC-PBL-01': {
+    buyer_type: 'DAPUR_MBG',
+    recipient_name: 'Pak Made Santosa',
+    recipient_phone: '081200000001',
+  },
+  'LOC-PBL-02': {
+    buyer_type: 'HOTEL_RITEL',
+    recipient_name: 'Ibu Ni Komang Ayu',
+    recipient_phone: '081200000002',
+  },
+  'LOC-PBL-03': {
+    buyer_type: 'HOTEL_RITEL',
+    recipient_name: 'Ibu Putu Widyastuti',
+    recipient_phone: '081200000003',
+  },
+}
+
+export function inferBuyerType(location) {
+  if (!location) {
+    return 'LAINNYA'
+  }
+  const preset = DEFAULT_LOCATION_CONTACTS[location.location_id]
+  if (preset?.buyer_type) {
+    return preset.buyer_type
+  }
+  const nameLower = String(location.name || '').toLowerCase()
+  if (nameLower.includes('mbg') || nameLower.includes('dapur')) {
+    return 'DAPUR_MBG'
+  }
+  if (
+    nameLower.includes('hotel') ||
+    nameLower.includes('resort') ||
+    nameLower.includes('ritel')
+  ) {
+    return 'HOTEL_RITEL'
+  }
+  if (nameLower.includes('kafe') || nameLower.includes('bakery')) {
+    return 'KAFE_BAKERY'
+  }
+  return 'LAINNYA'
+}
+
+export function formatCatalogDisplayTitle(item) {
+  const pid = item?.product_id || item?.catalog_key
+  if (pid && DISPLAY_TITLE_BY_PRODUCT_ID[pid]) {
+    return DISPLAY_TITLE_BY_PRODUCT_ID[pid]
+  }
+  const tier = item?.tier || item?.category
+  const grade = item?.grade
+  if (tier && grade) {
+    const tierName = tier === 'FLASH_SALE' ? 'Flash Sale' : 'Premium'
+    return `Stroberi ${tierName} Grade ${grade}`
+  }
+  return item?.title || 'Stroberi Bedugul'
+}
+
+export function formatShortProductLabel(item) {
+  const pid = item?.product_id || item?.catalog_key
+  if (pid && SHORT_LABEL_BY_PRODUCT_ID[pid]) {
+    return SHORT_LABEL_BY_PRODUCT_ID[pid]
+  }
+  const tier = item?.tier || item?.category
+  const grade = item?.grade
+  if (tier && grade) {
+    const tierName = tier === 'FLASH_SALE' ? 'Flash Sale' : 'Premium'
+    return `${tierName} ${grade}`
+  }
+  return String(item?.title || 'Stroberi')
+    .replace(/^Stroberi\s+/i, '')
+    .replace(/\s*—\s*/g, ' ')
+    .replace(/\bGrade\s+/i, '')
+    .trim()
+}
+
+export function formatTierPillLabel(tier) {
+  return tier === 'FLASH_SALE' ? 'FLASH SALE' : 'PREMIUM'
+}
+
+export function formatShortDayMonth(dateOrIso) {
+  if (!dateOrIso) {
+    return '-'
+  }
+  const raw = String(dateOrIso).trim()
+  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(raw)
+    ? new Date(`${raw}T00:00:00+08:00`)
+    : new Date(raw)
+  if (Number.isNaN(parsed.getTime())) {
+    return '-'
+  }
+  return new Intl.DateTimeFormat('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    timeZone: 'Asia/Makassar',
+  }).format(parsed)
+}
+
+export function roundKgValue(value) {
+  const num = Number(value)
+  if (!Number.isFinite(num) || num <= 0) {
+    return 0
+  }
+  return Math.round((num + Number.EPSILON) * 100) / 100
+}
+
+/**
+ * Susun teks pratinjau pesan WhatsApp Pre-Order sesuai format wireframe Figma.
+ */
+export function buildPreOrderWhatsAppPreview({
+  items,
+  deliveryDate,
+  locationName,
+  recipientName,
+  recipientPhone,
+}) {
+  const itemParts = (items || [])
+    .filter((item) => Number(item.qty_kg) > 0)
+    .map(
+      (item) =>
+        `${formatWeight(item.qty_kg)} ${formatShortProductLabel(item)}`
+    )
+
+  let itemsText = '[produk dan jumlah]'
+  if (itemParts.length === 1) {
+    itemsText = itemParts[0]
+  } else if (itemParts.length === 2) {
+    itemsText = `${itemParts[0]} dan ${itemParts[1]}`
+  } else if (itemParts.length > 2) {
+    itemsText = `${itemParts.slice(0, -1).join(', ')}, dan ${
+      itemParts[itemParts.length - 1]
+    }`
+  }
+
+  const dateText = deliveryDate ? formatShortDayMonth(deliveryDate) : '[tanggal]'
+  const destText = locationName || '[lokasi pengiriman]'
+  const nameText = String(recipientName || '').trim() || '[nama penerima]'
+  const phoneText = String(recipientPhone || '').trim() || '[nomor HP]'
+
+  return `Halo ColdChain OS, kami ingin pre-order: ${itemsText} untuk kirim ${dateText} ke ${destText} (${nameText}, ${phoneText}). Mohon konfirmasi harga dan ketersediaan.`
+}
+
+export async function copyTextToClipboard(text) {
+  if (!text) {
+    return false
+  }
+  if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(text)
+    return true
+  }
+  const textarea = document.createElement('textarea')
+  textarea.value = text
+  textarea.setAttribute('readonly', '')
+  textarea.style.position = 'fixed'
+  textarea.style.opacity = '0'
+  document.body.appendChild(textarea)
+  textarea.select()
+  const ok = document.execCommand('copy')
+  document.body.removeChild(textarea)
+  return ok
+}

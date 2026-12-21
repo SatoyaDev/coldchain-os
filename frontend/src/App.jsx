@@ -1,11 +1,11 @@
 import { Suspense, lazy } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AppDataProvider } from './context/AppDataContext'
+import { CartProvider } from './context/CartContext'
 import BuyerLayout from './components/layout/BuyerLayout'
 import HubLayout from './components/layout/HubLayout'
 import ErrorToast from './components/ui/ErrorToast'
 import RoleSelectPage from './pages/RoleSelectPage'
-import PlaceholderPage from './pages/PlaceholderPage'
 import HubDashboardPage from './pages/hub/HubDashboardPage'
 import HubSetoranPage from './pages/hub/HubSetoranPage'
 import HubStokPage from './pages/hub/HubStokPage'
@@ -14,11 +14,15 @@ const HubRencanaPage = lazy(() => import('./pages/hub/HubRencanaPage'))
 const HubOperasionalPage = lazy(() => import('./pages/hub/HubOperasionalPage'))
 const HubDampakPage = lazy(() => import('./pages/hub/HubDampakPage'))
 const HubNegosiasiPage = lazy(() => import('./pages/hub/HubNegosiasiPage'))
+const BuyerCatalogPage = lazy(() => import('./pages/buyer/BuyerCatalogPage'))
+const BuyerCheckoutPage = lazy(() => import('./pages/buyer/BuyerCheckoutPage'))
+const BuyerOrdersPage = lazy(() => import('./pages/buyer/BuyerOrdersPage'))
 
 function App() {
   return (
     <AppDataProvider>
-      <BrowserRouter>
+      <CartProvider>
+        <BrowserRouter>
         <Routes>
           {/* Layar Awal – Pilih Peran */}
           <Route path="/" element={<RoleSelectPage />} />
@@ -95,36 +99,71 @@ function App() {
             <Route
               path="katalog"
               element={
-                <PlaceholderPage
-                  sectionLabel="Pembeli"
-                  title="Katalog Stroberi"
-                  sliceTag="UI-5"
-                  description="E-katalog 4 kategori stroberi (Premium & Flash Sale Grade A/B), transparansi kesegaran, checkout reguler, dan pengajuan pre-order."
-                  backTo="/"
-                  backLabel="Kembali ke Pilih Peran"
-                />
+                <Suspense
+                  fallback={
+                    <div className="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 text-sm text-[var(--text-secondary)]">
+                      Memuat halaman E-Katalog...
+                    </div>
+                  }
+                >
+                  <BuyerCatalogPage />
+                </Suspense>
+              }
+            />
+            <Route
+              path="checkout"
+              element={
+                <Suspense
+                  fallback={
+                    <div className="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 text-sm text-[var(--text-secondary)]">
+                      Memuat halaman Checkout...
+                    </div>
+                  }
+                >
+                  <BuyerCheckoutPage />
+                </Suspense>
               }
             />
             <Route
               path="pesanan"
               element={
-                <PlaceholderPage
-                  sectionLabel="Pembeli"
-                  title="Pesanan Saya"
-                  sliceTag="UI-5"
-                  description="Lacak status pengiriman pesanan Anda secara real-time dan lakukan konfirmasi barang diterima."
-                  backTo="/pembeli/katalog"
-                  backLabel="Kembali ke Katalog"
-                />
+                <Suspense
+                  fallback={
+                    <div className="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 text-sm text-[var(--text-secondary)]">
+                      Memuat halaman Pesanan Saya...
+                    </div>
+                  }
+                >
+                  <BuyerOrdersPage />
+                </Suspense>
               }
             />
           </Route>
+
+          {/* Alias rute /buyer/* agar sinkron dengan rute kanonis /pembeli/* */}
+          <Route
+            path="/buyer"
+            element={<Navigate to="/pembeli/katalog" replace />}
+          />
+          <Route
+            path="/buyer/katalog"
+            element={<Navigate to="/pembeli/katalog" replace />}
+          />
+          <Route
+            path="/buyer/checkout"
+            element={<Navigate to="/pembeli/checkout" replace />}
+          />
+          <Route
+            path="/buyer/orders"
+            element={<Navigate to="/pembeli/pesanan" replace />}
+          />
 
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
 
         <ErrorToast />
       </BrowserRouter>
+      </CartProvider>
     </AppDataProvider>
   )
 }

@@ -1,6 +1,7 @@
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { ShoppingCart } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
+import { useCart } from '../../context/CartContext'
 import Button from '../ui/Button'
 
 const BUYER_NAV_ITEMS = [
@@ -13,6 +14,8 @@ const BUYER_NAV_ITEMS = [
  */
 export default function BuyerLayout() {
   const { setRole } = useAppData()
+  const { totalItemCount } = useCart()
+  const location = useLocation()
   const navigate = useNavigate()
 
   const handleSwitchRole = () => {
@@ -42,27 +45,37 @@ export default function BuyerLayout() {
                 <NavLink
                   key={item.to}
                   to={item.to}
-                  className={({ isActive }) =>
-                    [
+                  className={({ isActive }) => {
+                    const active =
+                      isActive ||
+                      (item.to === '/pembeli/katalog' &&
+                        location.pathname.startsWith('/pembeli/checkout'))
+                    return [
                       'relative inline-flex items-center h-full px-3 text-sm transition-colors whitespace-nowrap',
-                      isActive
+                      active
                         ? 'font-semibold text-[var(--text-primary)] after:content-[""] after:absolute after:left-2 after:right-2 after:bottom-0 after:h-[2px] after:bg-[var(--text-primary)]'
                         : 'font-normal text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
                     ].join(' ')
-                  }
+                  }}
                 >
                   {item.label}
                 </NavLink>
               ))}
             </nav>
 
-            <div className="flex items-center gap-2 shrink-0">
-              <span
-                aria-label="Keranjang"
-                className="inline-flex items-center justify-center rounded-[var(--radius-md)] border border-[var(--border-default)] p-2 text-[var(--text-secondary)]"
+            <div className="flex items-center gap-2.5 shrink-0">
+              <Link
+                to="/pembeli/checkout"
+                aria-label={`Keranjang (${totalItemCount} item)`}
+                className="relative inline-flex items-center justify-center rounded-[var(--radius-md)] border border-[var(--border-default)] p-2 text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors"
               >
                 <ShoppingCart className="w-4 h-4" />
-              </span>
+                {totalItemCount > 0 ? (
+                  <span className="absolute -top-1.5 -right-1.5 inline-flex min-w-4 h-4 items-center justify-center rounded-[var(--radius-pill)] bg-[var(--btn-primary-bg)] px-1 text-[10px] font-bold leading-none text-[var(--btn-primary-text)]">
+                    {totalItemCount}
+                  </span>
+                ) : null}
+              </Link>
               <Button variant="secondary" size="sm" onClick={handleSwitchRole}>
                 Ganti Peran
               </Button>
