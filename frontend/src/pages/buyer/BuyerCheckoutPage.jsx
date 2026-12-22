@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { Minus, Plus, Trash2 } from 'lucide-react'
+import { Check, ChevronLeft, Minus, Plus, Trash2 } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
 import { useCart } from '../../context/CartContext'
 import {
@@ -22,6 +22,7 @@ import {
   DEFAULT_LOCATION_CONTACTS,
   buildPreOrderWhatsAppPreview,
   formatCatalogDisplayTitle,
+  formatMobileCatalogTitle,
   formatShortProductLabel,
   inferBuyerType,
   roundKgValue,
@@ -38,7 +39,7 @@ export default function BuyerCheckoutPage() {
     buyerProfile,
     setBuyerProfile,
     refreshTrigger,
-    refreshAllData,
+    triggerRefresh,
     showToast,
     handleApiError,
   } = useAppData()
@@ -55,12 +56,21 @@ export default function BuyerCheckoutPage() {
 
   const isPreOrder =
     String(searchParams.get('mode') || '').toUpperCase() === 'PRE_ORDER'
+  const isMobileCartView =
+    String(searchParams.get('view') || '').toLowerCase() === 'cart'
+  const cameFromCart =
+    String(searchParams.get('from') || '').toLowerCase() === 'cart'
 
   const [todayStr, setTodayStr] = useState('')
   const [locations, setLocations] = useState([])
   const [catalogProducts, setCatalogProducts] = useState([])
   const [loadingInit, setLoadingInit] = useState(true)
   const [submitting, setSubmitting] = useState(false)
+
+  // Seleksi item & panel editor khusus tampilan mobile
+  const [deselectedKeys, setDeselectedKeys] = useState([])
+  const [mobilePreOrderEditorOpen, setMobilePreOrderEditorOpen] =
+    useState(false)
 
   // Form Data Penerima
   const [deliveryLocationId, setDeliveryLocationId] = useState('')
@@ -201,6 +211,84 @@ export default function BuyerCheckoutPage() {
     ]
   )
 
+  const mobileSelectedItems = useMemo(
+    () =>
+      cartItems.filter((item) => !deselectedKeys.includes(item.catalog_key)),
+    [cartItems, deselectedKeys]
+  )
+
+  const mobileSelectedSubtotals = useMemo(
+    () =>
+      mobileSelectedItems.map((item) => ({
+        ...item,
+        subtotal: roundHalfUp(Number(item.qty_kg) * Number(item.price_per_kg)),
+      })),
+    [mobileSelectedItems]
+  )
+
+  const mobileSelectedGrandTotal = useMemo(
+    () =>
+      mobileSelectedSubtotals.reduce((sum, item) => sum + item.subtotal, 0),
+    [mobileSelectedSubtotals]
+  )
+
+  const mobileSelectedTotalKg = useMemo(
+    () =>
+      roundKgValue(
+        mobileSelectedItems.reduce(
+          (sum, item) => sum + Number(item.qty_kg || 0),
+          0
+        )
+      ),
+    [mobileSelectedItems]
+  )
+
+  const mobileSummaryItemsText = useMemo(() => {
+    if (mobileSelectedItems.length === 0) {
+      return 'Belum ada item dipilih'
+    }
+    return mobileSelectedItems
+      .map(
+        (item) =>
+          `${formatWeight(item.qty_kg)} ${formatShortProductLabel(item)}`
+      )
+      .join(', ')
+  }, [mobileSelectedItems])
+
+  const mobileWhatsappPreviewText = useMemo(
+    () =>
+      buildPreOrderWhatsAppPreview({
+        items: mobileSelectedItems,
+        deliveryDate: selectedDeliveryDate,
+        locationName: selectedLocation?.name || '',
+        recipientName,
+        recipientPhone,
+      }),
+    [
+      mobileSelectedItems,
+      selectedDeliveryDate,
+      selectedLocation,
+      recipientName,
+      recipientPhone,
+    ]
+  )
+
+  const toggleMobileItemSelection = (catalogKey) => {
+    setDeselectedKeys((prev) =>
+      prev.includes(catalogKey)
+        ? prev.filter((key) => key !== catalogKey)
+        : [...prev, catalogKey]
+    )
+  }
+
+  const handleMobileCheckoutBack = () => {
+    if (cameFromCart || (!isPreOrder && cartItems.length > 0)) {
+      setSearchParams({ view: 'cart' })
+      return
+    }
+    navigate('/pembeli/katalog')
+  }
+
   const handleToggleMode = (nextMode) => {
     if (nextMode === 'PRE_ORDER') {
       setSearchParams({ mode: 'PRE_ORDER' })
@@ -240,6 +328,10 @@ export default function BuyerCheckoutPage() {
       return
     }
     addItem(prod, qty)
+    const addedKey = prod.catalog_key || prod.product_id || prod.category_code
+    if (addedKey) {
+      setDeselectedKeys((prev) => prev.filter((key) => key !== addedKey))
+    }
     showToast(
       `${formatWeight(qty)} ${formatCatalogDisplayTitle(
         prod
@@ -248,10 +340,14 @@ export default function BuyerCheckoutPage() {
     )
   }
 
-  const handleSubmitOrder = async (event) => {
+  const handleSubmitOrder = async (
+    event,
+    itemsToSubmit = cartItems,
+    isSubsetSubmit = false
+  ) => {
     event.preventDefault()
 
-    if (cartItems.length === 0) {
+    if (itemsToSubmit.length === 0) {
       showToast(
         isPreOrder
           ? 'Tambahkan minimal satu produk Premium untuk pengajuan Pre-Order.'
@@ -283,7 +379,7 @@ export default function BuyerCheckoutPage() {
 
     // Validasi keselarasan mode Checkout terhadap aturan BR-16 di API
     if (isPreOrder) {
-      const hasFlashSale = cartItems.some(
+      const hasFlashSale = itemsToSubmit.some(
         (item) => (item.category || '').toUpperCase() === 'FLASH_SALE'
       )
       if (hasFlashSale) {
@@ -295,7 +391,7 @@ export default function BuyerCheckoutPage() {
         return
       }
 
-      const exceedsCurrentStock = cartItems.some((item) => {
+      const exceedsCurrentStock = itemsToSubmit.some((item) => {
         const latestProd = catalogById.get(item.product_id || item.catalog_key)
         const avail = Number(
           latestProd?.available_stock_kg ?? item.available_kg ?? 0
@@ -312,7 +408,7 @@ export default function BuyerCheckoutPage() {
         return
       }
     } else {
-      const exceedingPremium = cartItems.find((item) => {
+      const exceedingPremium = itemsToSubmit.find((item) => {
         if ((item.category || '').toUpperCase() !== 'PREMIUM') {
           return false
         }
@@ -353,7 +449,7 @@ export default function BuyerCheckoutPage() {
         recipient_phone: recipientPhone.trim(),
         delivery_location_id: selectedLocation.location_id,
         delivery_date: selectedDeliveryDate,
-        items: cartItems.map((item) => ({
+        items: itemsToSubmit.map((item) => ({
           product_id: item.product_id || item.catalog_key,
           qty_kg: roundKgValue(item.qty_kg),
         })),
@@ -370,8 +466,13 @@ export default function BuyerCheckoutPage() {
         window.open(createdOrder.whatsapp_url, '_blank', 'noopener,noreferrer')
       }
 
-      clearCart()
-      await refreshAllData()
+      if (isSubsetSubmit && itemsToSubmit.length < cartItems.length) {
+        itemsToSubmit.forEach((item) => removeItem(item.catalog_key))
+      } else {
+        clearCart()
+      }
+      setDeselectedKeys([])
+      await triggerRefresh()
 
       if (isPreOrder) {
         showToast(
@@ -396,9 +497,636 @@ export default function BuyerCheckoutPage() {
 
   const isAddProductPanelVisible =
     isPreOrder && (cartItems.length === 0 || showAddProductRow)
+  const isMobilePreOrderPanelVisible =
+    isPreOrder &&
+    (mobileSelectedItems.length === 0 || mobilePreOrderEditorOpen)
 
   return (
-    <form onSubmit={handleSubmitOrder} className="space-y-6">
+    <>
+      {/* ==================== TAMPILAN MOBILE (< md) ==================== */}
+      {isMobileCartView ? (
+        /* Layar Fokus Mobile: Keranjang Saya */
+        <div className="md:hidden">
+          <header className="sticky top-0 z-20 border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-3 flex items-center gap-3">
+            <Link
+              to="/pembeli/katalog"
+              aria-label="Kembali ke E-Katalog"
+              className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] shrink-0"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </Link>
+            <div className="min-w-0 leading-tight">
+              <h1 className="text-base font-bold tracking-tight text-[var(--text-primary)] truncate">
+                Keranjang Saya
+              </h1>
+              <p className="mt-0.5 text-xs text-[var(--text-secondary)] truncate">
+                {cartItems.length} item
+              </p>
+            </div>
+          </header>
+
+          {cartItems.length === 0 ? (
+            <div className="px-4 py-4">
+              <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 text-center space-y-3">
+                <h2 className="text-base font-bold text-[var(--text-primary)]">
+                  Keranjang masih kosong
+                </h2>
+                <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                  Tambahkan stroberi segar dari E-Katalog untuk mulai memesan
+                  atau ajukan Pre-Order untuk jumlah besar.
+                </p>
+                <div className="pt-1 space-y-2">
+                  <Button
+                    variant="primary"
+                    fullWidth
+                    to="/pembeli/katalog"
+                    className="rounded-xl py-3 text-sm font-semibold"
+                  >
+                    Kembali ke E-Katalog
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    fullWidth
+                    to="/pembeli/checkout?mode=PRE_ORDER&from=cart"
+                    className="rounded-xl py-3 text-sm font-semibold"
+                  >
+                    Ajukan Pre-Order
+                  </Button>
+                </div>
+              </section>
+            </div>
+          ) : (
+            <>
+              <div className="px-4 py-4 pb-40 space-y-3">
+                {/* Daftar Kartu Item Keranjang */}
+                <div className="space-y-3">
+                  {cartItems.map((item) => {
+                    const mobileTitle = formatMobileCatalogTitle(item)
+                    const latestProd = catalogById.get(
+                      item.product_id || item.catalog_key
+                    )
+                    const availStock = Number(
+                      latestProd?.available_stock_kg ?? item.available_kg ?? 0
+                    )
+                    const isChecked = !deselectedKeys.includes(item.catalog_key)
+
+                    return (
+                      <article
+                        key={item.catalog_key}
+                        className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 space-y-3"
+                      >
+                        {/* Baris Atas: Checkbox + Placeholder + Info */}
+                        <div className="flex items-center gap-3">
+                          <label className="relative inline-flex items-center justify-center shrink-0 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={() =>
+                                toggleMobileItemSelection(item.catalog_key)
+                              }
+                              aria-label={`Pilih ${mobileTitle}`}
+                              className="sr-only"
+                            />
+                            <span
+                              aria-hidden="true"
+                              className={[
+                                'inline-flex h-5 w-5 items-center justify-center rounded-md border transition-colors',
+                                isChecked
+                                  ? 'border-[var(--text-primary)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
+                                  : 'border-[var(--border-default)] bg-[var(--bg-surface)] text-transparent',
+                              ].join(' ')}
+                            >
+                              <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                            </span>
+                          </label>
+
+                          <div className="w-11 h-11 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-default)] shrink-0" />
+
+                          <div className="min-w-0 flex-1">
+                            <h2 className="text-sm font-bold text-[var(--text-primary)] truncate">
+                              {mobileTitle}
+                            </h2>
+                            <p className="mt-0.5 text-xs text-[var(--text-secondary)] truncate">
+                              {formatRupiah(item.price_per_kg)} / kg · stok{' '}
+                              {formatWeight(availStock)}
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* Baris Bawah: Stepper Kuantitas + Tombol Hapus */}
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="inline-flex items-center h-10 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateQty(
+                                  item.catalog_key,
+                                  Math.max(0.5, roundKgValue(item.qty_kg - 1))
+                                )
+                              }
+                              aria-label={`Kurangi ${mobileTitle}`}
+                              className="inline-flex h-8 w-9 items-center justify-center rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                            >
+                              <Minus className="w-3.5 h-3.5" />
+                            </button>
+
+                            <span className="px-3 text-sm font-semibold text-[var(--text-primary)] tabular-nums whitespace-nowrap">
+                              {formatWeight(item.qty_kg)}
+                            </span>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateQty(
+                                  item.catalog_key,
+                                  roundKgValue(item.qty_kg + 1)
+                                )
+                              }
+                              aria-label={`Tambah ${mobileTitle}`}
+                              className="inline-flex h-8 w-9 items-center justify-center rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            type="button"
+                            onClick={() => removeItem(item.catalog_key)}
+                            className="rounded-xl px-4 h-10 text-xs font-semibold shrink-0"
+                          >
+                            Hapus
+                          </Button>
+                        </div>
+                      </article>
+                    )
+                  })}
+                </div>
+
+                {/* Banner Simulasi Monokrom */}
+                <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] p-3.5 flex items-center gap-3">
+                  <Badge
+                    variant="outline"
+                    uppercase
+                    className="shrink-0 text-[10px] text-[var(--text-primary)]"
+                  >
+                    PEMBAYARAN DISIMULASIKAN
+                  </Badge>
+                  <p className="text-xs leading-snug text-[var(--text-primary)]">
+                    Tanpa transaksi uang sungguhan.
+                  </p>
+                </div>
+              </div>
+
+              {/* Sticky Bottom Bar Keranjang Mobile */}
+              <div className="fixed bottom-0 inset-x-0 z-30 border-t border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-3.5 space-y-3 md:hidden">
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="text-xs text-[var(--text-secondary)]">
+                    Total ({mobileSelectedItems.length} item dipilih)
+                  </span>
+                  <span className="text-xl font-bold tracking-tight text-[var(--text-primary)] tabular-nums">
+                    {formatRupiah(mobileSelectedGrandTotal)}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <Button
+                    variant="secondary"
+                    type="button"
+                    fullWidth
+                    onClick={() =>
+                      setSearchParams({ mode: 'PRE_ORDER', from: 'cart' })
+                    }
+                    className="rounded-xl py-3 text-sm font-semibold"
+                  >
+                    Pre-Order
+                  </Button>
+                  <Button
+                    variant="primary"
+                    type="button"
+                    fullWidth
+                    disabled={mobileSelectedItems.length === 0}
+                    onClick={() => setSearchParams({ from: 'cart' })}
+                    className="rounded-xl py-3 text-sm font-semibold"
+                  >
+                    Checkout
+                  </Button>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      ) : (
+        /* Layar Fokus Mobile: Checkout (Mode REGULER & Mode PRE_ORDER) */
+        <form
+          onSubmit={(event) =>
+            handleSubmitOrder(
+              event,
+              mobileSelectedItems,
+              deselectedKeys.length > 0
+            )
+          }
+          className="md:hidden"
+        >
+          <header className="sticky top-0 z-20 border-b border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-3 flex items-center gap-3">
+            <button
+              type="button"
+              onClick={handleMobileCheckoutBack}
+              aria-label="Kembali"
+              className="inline-flex items-center justify-center w-9 h-9 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] shrink-0"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <div className="min-w-0 leading-tight">
+              <h1 className="text-base font-bold tracking-tight text-[var(--text-primary)] truncate">
+                {isPreOrder ? 'Ajukan Pre-Order' : 'Checkout'}
+              </h1>
+              <p className="mt-0.5 text-xs text-[var(--text-secondary)] truncate">
+                {isPreOrder ? 'Negosiasi via WhatsApp' : 'Pesanan reguler'}
+              </p>
+            </div>
+          </header>
+
+          <div
+            className={[
+              'px-4 py-4 space-y-4',
+              isPreOrder ? 'pb-44' : 'pb-40',
+            ].join(' ')}
+          >
+            {/* Kartu Ringkasan Atas */}
+            <section
+              aria-label="Ringkasan item pesanan"
+              className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 space-y-3"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-[var(--text-primary)]">
+                    {mobileSelectedItems.length} item ·{' '}
+                    {formatWeight(mobileSelectedTotalKg)}
+                  </p>
+                  <p className="mt-0.5 text-xs text-[var(--text-secondary)] truncate">
+                    {mobileSummaryItemsText}
+                  </p>
+                </div>
+
+                <div className="text-right shrink-0">
+                  <p className="text-[11px] text-[var(--text-secondary)]">
+                    {isPreOrder ? 'Perkiraan' : 'Total'}
+                  </p>
+                  <p className="text-lg font-bold tracking-tight text-[var(--text-primary)] tabular-nums">
+                    {formatRupiah(mobileSelectedGrandTotal)}
+                  </p>
+                </div>
+              </div>
+
+              {/* Akses cepat ubah jumlah / tambah produk Pre-Order bila diperlukan */}
+              {isPreOrder && mobileSelectedItems.length > 0 ? (
+                <div className="border-t border-[var(--border-default)] pt-2.5 flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-[var(--text-secondary)]">
+                    {mobileSelectedItems.some(
+                      (item) =>
+                        (item.category || '').toUpperCase() === 'FLASH_SALE'
+                    )
+                      ? 'Pre-Order khusus produk Premium.'
+                      : 'Perlu ubah jumlah atau tambah item?'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setMobilePreOrderEditorOpen((prev) => !prev)
+                    }
+                    className="text-xs font-semibold text-[var(--text-primary)] underline underline-offset-2 shrink-0"
+                  >
+                    {mobilePreOrderEditorOpen ? 'Selesai' : 'Ubah / + Produk'}
+                  </button>
+                </div>
+              ) : null}
+
+              {/* Panel Editor Item & Tambah Produk Khusus PRE_ORDER Mobile */}
+              {isMobilePreOrderPanelVisible ? (
+                <div className="border-t border-[var(--border-default)] pt-3 space-y-3">
+                  {mobileSelectedItems.length > 0 ? (
+                    <div className="space-y-2.5">
+                      {mobileSelectedItems.map((item) => {
+                        const mobileTitle = formatMobileCatalogTitle(item)
+                        const isFlashSale =
+                          (item.category || '').toUpperCase() === 'FLASH_SALE'
+
+                        return (
+                          <div
+                            key={item.catalog_key}
+                            className="rounded-xl bg-[var(--bg-subtle)] p-3 flex items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-[var(--text-primary)] truncate">
+                                {mobileTitle}
+                              </p>
+                              <p className="text-[11px] text-[var(--text-secondary)]">
+                                {isFlashSale
+                                  ? 'Hapus item Flash Sale ini'
+                                  : `${formatRupiah(item.price_per_kg)} / kg`}
+                              </p>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <div className="inline-flex items-center rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] h-8 px-0.5">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateQty(
+                                      item.catalog_key,
+                                      Math.max(
+                                        0.5,
+                                        roundKgValue(item.qty_kg - 5)
+                                      )
+                                    )
+                                  }
+                                  aria-label={`Kurangi ${mobileTitle}`}
+                                  className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                                >
+                                  <Minus className="w-3 h-3" />
+                                </button>
+                                <input
+                                  type="number"
+                                  step="any"
+                                  inputMode="decimal"
+                                  aria-label={`Jumlah kg ${mobileTitle}`}
+                                  value={item.qty_kg}
+                                  onChange={(e) => {
+                                    const parsed = roundKgValue(e.target.value)
+                                    if (parsed > 0) {
+                                      updateQty(item.catalog_key, parsed)
+                                    }
+                                  }}
+                                  className="w-11 bg-transparent text-center text-xs font-semibold text-[var(--text-primary)] focus:outline-none"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateQty(
+                                      item.catalog_key,
+                                      roundKgValue(item.qty_kg + 5)
+                                    )
+                                  }
+                                  aria-label={`Tambah ${mobileTitle}`}
+                                  className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                                >
+                                  <Plus className="w-3 h-3" />
+                                </button>
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() => removeItem(item.catalog_key)}
+                                aria-label={`Hapus ${mobileTitle}`}
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  ) : null}
+
+                  <div className="rounded-xl border border-dashed border-[var(--border-dashed)] bg-[var(--bg-subtle)] p-3 space-y-2.5">
+                    <p className="text-xs font-semibold text-[var(--text-primary)]">
+                      + Tambah produk Premium ke pengajuan
+                    </p>
+                    <div className="space-y-2">
+                      <select
+                        id="mobile-preorder-product-select"
+                        aria-label="Produk Premium"
+                        value={preOrderProductId}
+                        onChange={(e) => setPreOrderProductId(e.target.value)}
+                        className="w-full h-10 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--text-primary)]"
+                      >
+                        {preOrderSelectableProducts.map((prod) => (
+                          <option key={prod.product_id} value={prod.product_id}>
+                            {formatMobileCatalogTitle(prod)} (
+                            {formatRupiah(prod.price_per_kg)}/kg · stok{' '}
+                            {formatWeight(prod.available_stock_kg)})
+                          </option>
+                        ))}
+                      </select>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          id="mobile-preorder-qty-input"
+                          type="number"
+                          step="any"
+                          inputMode="decimal"
+                          aria-label="Jumlah pre-order (kg)"
+                          placeholder="Jumlah (kg)"
+                          value={preOrderQtyInput}
+                          onChange={(e) => setPreOrderQtyInput(e.target.value)}
+                          className="w-full h-10 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--text-primary)]"
+                        />
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          fullWidth
+                          onClick={handleAddPreOrderProduct}
+                          className="rounded-xl h-10 text-xs font-semibold"
+                        >
+                          Tambah
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+
+              {/* Peringatan jika masuk REGULER dengan 0 item */}
+              {!isPreOrder && mobileSelectedItems.length === 0 ? (
+                <div className="border-t border-[var(--border-default)] pt-3 flex items-center justify-between gap-2">
+                  <span className="text-xs text-[var(--text-secondary)]">
+                    Belum ada produk dipilih.
+                  </span>
+                  <Link
+                    to="/pembeli/katalog"
+                    className="text-xs font-semibold text-[var(--text-primary)] underline"
+                  >
+                    Ke E-Katalog
+                  </Link>
+                </div>
+              ) : null}
+            </section>
+
+            {/* Form Input Bertumpuk Rapi */}
+            <section
+              aria-label="Data penerima mobile"
+              className="space-y-3.5"
+            >
+              {/* Baris 2 Kolom: Nama penerima & Nomor HP */}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="mobile-recipient-name"
+                    className="block text-xs text-[var(--text-secondary)]"
+                  >
+                    Nama penerima
+                  </label>
+                  <input
+                    id="mobile-recipient-name"
+                    type="text"
+                    required
+                    placeholder="Pak Made Santosa"
+                    value={recipientName}
+                    onChange={(e) => setRecipientName(e.target.value)}
+                    className="w-full h-11 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--text-primary)]"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="mobile-recipient-phone"
+                    className="block text-xs text-[var(--text-secondary)]"
+                  >
+                    Nomor HP
+                  </label>
+                  <input
+                    id="mobile-recipient-phone"
+                    type="tel"
+                    required
+                    placeholder="0812-xxxx-xxxx"
+                    value={recipientPhone}
+                    onChange={(e) => setRecipientPhone(e.target.value)}
+                    className="w-full h-11 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--text-primary)]"
+                  />
+                </div>
+              </div>
+
+              {/* Lokasi Pengiriman */}
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="mobile-delivery-location"
+                  className="block text-xs text-[var(--text-secondary)]"
+                >
+                  Lokasi pengiriman
+                </label>
+                <select
+                  id="mobile-delivery-location"
+                  required
+                  disabled={loadingInit || locations.length === 0}
+                  value={deliveryLocationId}
+                  onChange={handleLocationChange}
+                  className="w-full h-11 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--text-primary)] disabled:opacity-50"
+                >
+                  {locations.map((loc) => (
+                    <option key={loc.location_id} value={loc.location_id}>
+                      {loc.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Tanggal Kirim */}
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="mobile-checkout-delivery-date"
+                  className="block text-xs text-[var(--text-secondary)]"
+                >
+                  {isPreOrder ? 'Tanggal kirim diminta' : 'Tanggal kirim'}
+                </label>
+                <input
+                  id="mobile-checkout-delivery-date"
+                  type="date"
+                  required
+                  min={todayStr || undefined}
+                  value={selectedDeliveryDate}
+                  onChange={(e) => setSelectedDeliveryDate(e.target.value)}
+                  className="w-full h-11 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--text-primary)]"
+                />
+                <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                  {isPreOrder
+                    ? 'Jadwal akhir ditentukan setelah negosiasi.'
+                    : 'Tanggal mengikuti lead time kategori; yang terlalu dekat ditolak dengan penjelasan.'}
+                </p>
+              </div>
+
+              {/* Khusus REGULER: Banner Simulasi Monokrom */}
+              {!isPreOrder ? (
+                <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] p-3.5 flex items-center gap-3">
+                  <Badge
+                    variant="outline"
+                    uppercase
+                    className="shrink-0 text-[10px] text-[var(--text-primary)]"
+                  >
+                    PEMBAYARAN DISIMULASIKAN
+                  </Badge>
+                  <p className="text-xs leading-snug text-[var(--text-primary)]">
+                    Tanpa transaksi uang sungguhan.
+                  </p>
+                </div>
+              ) : null}
+
+              {/* Khusus PRE_ORDER: Kartu Pratinjau Pesan WhatsApp */}
+              {isPreOrder ? (
+                <section
+                  aria-label="Pratinjau pesan WhatsApp"
+                  className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <h2 className="text-sm font-bold text-[var(--text-primary)]">
+                      Pratinjau pesan WhatsApp
+                    </h2>
+                    <Badge
+                      variant="outline"
+                      uppercase
+                      className="shrink-0 text-[10px] text-[var(--text-primary)]"
+                    >
+                      OTOMATIS
+                    </Badge>
+                  </div>
+
+                  <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] p-3.5 text-xs leading-relaxed text-[var(--text-primary)]">
+                    {mobileWhatsappPreviewText}
+                  </div>
+                </section>
+              ) : null}
+            </section>
+          </div>
+
+          {/* Sticky Bottom CTA Mobile */}
+          <div className="fixed bottom-0 inset-x-0 z-30 border-t border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-3.5 space-y-2.5 md:hidden">
+            <Button
+              type="submit"
+              variant="primary"
+              fullWidth
+              loading={submitting}
+              disabled={loadingInit || mobileSelectedItems.length === 0}
+              className="rounded-xl py-3.5 text-sm font-semibold"
+            >
+              {isPreOrder ? 'Kirim Pengajuan' : 'Buat Pesanan'}
+            </Button>
+
+            {isPreOrder ? (
+              <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] px-3 py-2.5 flex items-center gap-2.5">
+                <Badge
+                  variant="outline"
+                  uppercase
+                  className="shrink-0 text-[10px] text-[var(--text-primary)]"
+                >
+                  PEMBAYARAN DISIMULASIKAN
+                </Badge>
+                <p className="text-[11px] leading-snug text-[var(--text-primary)]">
+                  Tanpa transaksi uang sungguhan.
+                </p>
+              </div>
+            ) : null}
+          </div>
+        </form>
+      )}
+
+      {/* ==================== TAMPILAN DESKTOP (>= md) — IDENTIK ==================== */}
+      <form
+        onSubmit={(event) => handleSubmitOrder(event, cartItems, false)}
+        className="hidden md:block space-y-6"
+      >
       {/* Header & Breadcrumb */}
       <header className="space-y-1.5">
         <nav
@@ -808,6 +1536,7 @@ export default function BuyerCheckoutPage() {
           </Button>
         </div>
       </div>
-    </form>
+      </form>
+    </>
   )
 }

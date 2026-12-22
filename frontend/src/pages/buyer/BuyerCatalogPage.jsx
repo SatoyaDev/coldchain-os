@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Minus, Plus } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
@@ -9,12 +9,14 @@ import {
   formatHours,
   formatRupiah,
   formatWeight,
+  formatWitaDate,
 } from '../../utils/formatters'
 import Badge from '../../components/ui/Badge'
 import Button from '../../components/ui/Button'
 import SimulatedPaymentBar from '../../components/buyer/SimulatedPaymentBar'
 import {
   formatCatalogDisplayTitle,
+  formatMobileCatalogTitle,
   formatTierPillLabel,
   roundKgValue,
 } from '../../components/buyer/buyerHelpers'
@@ -54,6 +56,7 @@ export default function BuyerCatalogPage() {
   const [products, setProducts] = useState([])
   const [loadingCatalog, setLoadingCatalog] = useState(true)
   const [qtyInputs, setQtyInputs] = useState({})
+  const [useAutoDeliveryDate, setUseAutoDeliveryDate] = useState(true)
 
   // Ambil environment & pastikan tanggal kirim default sinkron dengan simulated_now (H+2 agar Premium layak jual tampil rapi)
   useEffect(() => {
@@ -82,7 +85,9 @@ export default function BuyerCatalogPage() {
         }
 
         const catalogData = await getCatalog(
-          dateToQuery ? { delivery_date: dateToQuery } : {}
+          !useAutoDeliveryDate && dateToQuery
+            ? { delivery_date: dateToQuery }
+            : {}
         )
         if (cancelled) {
           return
@@ -129,14 +134,55 @@ export default function BuyerCatalogPage() {
   }, [
     refreshTrigger,
     selectedDeliveryDate,
+    useAutoDeliveryDate,
     setSelectedDeliveryDate,
     syncCatalogPricesAndStock,
     handleApiError,
   ])
 
+  const mobileDateOptions = useMemo(() => {
+    if (!todayStr) {
+      return []
+    }
+    const opts = []
+    for (let offset = 0; offset <= 7; offset += 1) {
+      const dateStr = addDaysWita(todayStr, offset)
+      if (!dateStr) {
+        continue
+      }
+      const suffix =
+        offset === 0 ? ' (Hari ini)' : offset === 1 ? ' (Besok)' : ''
+      opts.push({
+        value: dateStr,
+        label: `${formatWitaDate(dateStr)}${suffix}`,
+      })
+    }
+    if (
+      selectedDeliveryDate &&
+      !opts.some((opt) => opt.value === selectedDeliveryDate)
+    ) {
+      opts.push({
+        value: selectedDeliveryDate,
+        label: formatWitaDate(selectedDeliveryDate),
+      })
+    }
+    return opts
+  }, [todayStr, selectedDeliveryDate])
+
   const handleDateChange = (event) => {
     const nextDate = event.target.value
+    setUseAutoDeliveryDate(false)
     setSelectedDeliveryDate(nextDate)
+  }
+
+  const handleMobileDateChange = (event) => {
+    const nextVal = event.target.value
+    if (nextVal === 'AUTO') {
+      setUseAutoDeliveryDate(true)
+      return
+    }
+    setUseAutoDeliveryDate(false)
+    setSelectedDeliveryDate(nextVal)
   }
 
   const handleStepQty = (product, delta) => {
@@ -198,7 +244,152 @@ export default function BuyerCatalogPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <>
+      {/* Tampilan Mobile (< md) — Wireframe Monokrom 390px */}
+      <div className="md:hidden space-y-4">
+        {/* Filter Tanggal Kirim 1 baris + teks bantu */}
+        <section aria-label="Filter tanggal kirim" className="space-y-2">
+          <div className="flex items-center gap-3">
+            <label
+              htmlFor="mobile-catalog-delivery-date"
+              className="text-sm text-[var(--text-secondary)] whitespace-nowrap shrink-0"
+            >
+              Tanggal kirim
+            </label>
+            <select
+              id="mobile-catalog-delivery-date"
+              value={useAutoDeliveryDate ? 'AUTO' : selectedDeliveryDate}
+              onChange={handleMobileDateChange}
+              className="flex-1 min-w-0 h-11 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3.5 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--text-primary)]"
+            >
+              <option value="AUTO">Otomatis per produk</option>
+              {mobileDateOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+            Stok yang tampil layak jual pada tanggal kirim. Lead time mengikuti
+            kategori.
+          </p>
+        </section>
+
+        {/* Grid 2 Kolom Kartu Produk Mobile */}
+        {loadingCatalog && products.length === 0 ? (
+          <div className="grid grid-cols-2 gap-3">
+            {[1, 2, 3, 4].map((idx) => (
+              <div
+                key={idx}
+                className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 space-y-2.5"
+              >
+                <div className="w-full aspect-[16/10] rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-default)]" />
+                <div className="h-5 w-16 rounded-[var(--radius-pill)] bg-[var(--bg-subtle)]" />
+                <div className="h-4 w-4/5 rounded-[var(--radius-sm)] bg-[var(--bg-subtle)]" />
+                <div className="h-5 w-2/3 rounded-[var(--radius-sm)] bg-[var(--bg-subtle)]" />
+                <div className="h-9 w-full rounded-xl bg-[var(--bg-subtle)]" />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <section
+            aria-label="Daftar produk stroberi mobile"
+            className="grid grid-cols-2 gap-3"
+          >
+            {products.map((product) => {
+              const availKg = Number(product.available_stock_kg || 0)
+              const isOutOfStock = availKg <= 0
+              const mobileTitle = formatMobileCatalogTitle(product)
+              const shelfLifeText =
+                product.min_remaining_shelf_life_hours !== null &&
+                product.min_remaining_shelf_life_hours !== undefined
+                  ? formatHours(
+                      Math.round(product.min_remaining_shelf_life_hours)
+                    )
+                  : '-'
+
+              return (
+                <article
+                  key={product.product_id}
+                  className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-3 flex flex-col justify-between gap-2.5"
+                >
+                  <div className="space-y-2">
+                    {/* Kotak Placeholder Monokrom */}
+                    <div className="w-full aspect-[16/10] rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-default)] flex items-center justify-center text-[11px] text-[var(--text-secondary)]">
+                      Foto produk
+                    </div>
+
+                    {/* Pill Kategori */}
+                    <div>
+                      <Badge
+                        variant="neutral"
+                        className="text-[10px] px-2.5 py-0.5"
+                      >
+                        {formatTierPillLabel(product.tier)}
+                      </Badge>
+                    </div>
+
+                    {/* Judul Ringkas & Harga */}
+                    <div className="space-y-0.5">
+                      <h2 className="text-[13px] font-bold leading-snug text-[var(--text-primary)]">
+                        {mobileTitle}
+                      </h2>
+                      <p className="text-[15px] font-bold tracking-tight text-[var(--text-primary)] tabular-nums">
+                        {formatRupiah(product.price_per_kg)} / kg
+                      </p>
+                    </div>
+
+                    {/* Subteks Stok & Kesegaran */}
+                    <p className="text-[11px] leading-snug text-[var(--text-secondary)]">
+                      {isOutOfStock
+                        ? 'Stok habis'
+                        : `Stok ${formatWeight(availKg)} · segar ± ${shelfLifeText}`}
+                    </p>
+                  </div>
+
+                  {/* Tombol Primer + Keranjang */}
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    fullWidth
+                    disabled={isOutOfStock}
+                    onClick={() => handleAddToCart(product)}
+                    className="rounded-xl py-2.5 text-xs font-semibold"
+                  >
+                    {isOutOfStock ? 'Stok Habis' : '+ Keranjang'}
+                  </Button>
+                </article>
+              )
+            })}
+          </section>
+        )}
+
+        {/* Kartu Banner Pre-Order Mobile */}
+        <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 flex items-center justify-between gap-3">
+          <div className="min-w-0 space-y-0.5">
+            <h2 className="text-sm font-bold text-[var(--text-primary)]">
+              Butuh jumlah besar?
+            </h2>
+            <p className="text-xs leading-snug text-[var(--text-secondary)]">
+              Ajukan pre-order, negosiasi via WhatsApp.
+            </p>
+          </div>
+
+          <Button
+            variant="secondary"
+            size="sm"
+            to="/pembeli/checkout?mode=PRE_ORDER"
+            className="rounded-xl px-4 py-2.5 text-xs font-semibold shrink-0"
+          >
+            Pre-Order
+          </Button>
+        </section>
+      </div>
+
+      {/* Tampilan Desktop (>= md) — identik tanpa perubahan */}
+      <div className="hidden md:block space-y-6">
       {/* Header Halaman + Pemilih Tanggal Kirim */}
       <header className="space-y-2">
         <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
@@ -399,6 +590,7 @@ export default function BuyerCatalogPage() {
           Ajukan Pre-Order
         </Button>
       </section>
-    </div>
+      </div>
+    </>
   )
 }

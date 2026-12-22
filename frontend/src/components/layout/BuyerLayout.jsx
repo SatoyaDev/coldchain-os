@@ -9,6 +9,11 @@ const BUYER_NAV_ITEMS = [
   { label: 'Pesanan Saya', to: '/pembeli/pesanan' },
 ]
 
+const MOBILE_BUYER_BOTTOM_NAV_ITEMS = [
+  { label: 'Katalog', to: '/pembeli/katalog' },
+  { label: 'Pesanan', to: '/pembeli/pesanan' },
+]
+
 /**
  * Layout monokrom untuk rute Pembeli (/pembeli/*) sesuai wireframe Komponen.
  */
@@ -18,6 +23,22 @@ export default function BuyerLayout() {
   const location = useLocation()
   const navigate = useNavigate()
 
+  const isMobileFocusRoute =
+    location.pathname === '/pembeli/checkout' ||
+    location.pathname.startsWith('/pembeli/checkout/') ||
+    location.pathname === '/pembeli/keranjang' ||
+    location.pathname.startsWith('/pembeli/keranjang/')
+
+  const isOrdersRoute =
+    location.pathname === '/pembeli/pesanan' ||
+    location.pathname.startsWith('/pembeli/pesanan/')
+
+  const mobilePageTitle = isOrdersRoute ? 'Pesanan Saya' : 'E-Katalog'
+
+  const mainClassName = isMobileFocusRoute
+    ? 'flex-1 mx-auto w-full max-w-6xl px-0 py-0 md:px-6 md:py-7'
+    : 'flex-1 mx-auto w-full max-w-6xl px-4 pt-4 pb-24 md:px-6 md:pt-7 md:pb-8'
+
   const handleSwitchRole = () => {
     setRole(null)
     navigate('/')
@@ -25,7 +46,47 @@ export default function BuyerLayout() {
 
   return (
     <div className="min-h-screen bg-[var(--bg-page)] text-[var(--text-primary)] flex flex-col">
-      <header className="sticky top-0 z-30 border-b border-[var(--border-default)] bg-[var(--bg-surface)]">
+      {/* Top Bar Mobile (< md), tersembunyi pada rute layar fokus Keranjang & Checkout */}
+      {!isMobileFocusRoute ? (
+        <header className="md:hidden sticky top-0 z-30 border-b border-[var(--border-default)] bg-[var(--bg-surface)]">
+          <div className="flex h-16 items-center justify-between gap-3 px-4">
+            <div className="min-w-0 leading-tight">
+              <span className="block text-[18px] font-bold tracking-tight text-[var(--text-primary)] truncate">
+                {mobilePageTitle}
+              </span>
+              <span className="block text-[11px] text-[var(--text-secondary)] truncate">
+                Stroberi Bedugul
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2.5 shrink-0">
+              <Link
+                to="/pembeli/checkout?view=cart"
+                aria-label={`Keranjang (${totalItemCount} item)`}
+                className="relative inline-flex h-10 w-10 items-center justify-center rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors"
+              >
+                <ShoppingCart className="w-5 h-5" />
+                {totalItemCount > 0 ? (
+                  <span className="absolute top-0.5 right-0 inline-flex min-w-[18px] h-[18px] items-center justify-center rounded-[var(--radius-pill)] bg-[var(--btn-primary-bg)] px-1 text-[10px] font-bold leading-none text-[var(--btn-primary-text)]">
+                    {totalItemCount}
+                  </span>
+                ) : null}
+              </Link>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={handleSwitchRole}
+                className="px-3.5 py-2 text-xs font-semibold rounded-lg"
+              >
+                Keluar
+              </Button>
+            </div>
+          </div>
+        </header>
+      ) : null}
+
+      {/* Top Navbar Desktop (>= md) — identik tanpa perubahan */}
+      <header className="hidden md:block sticky top-0 z-30 border-b border-[var(--border-default)] bg-[var(--bg-surface)]">
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
           <div className="flex h-16 items-center justify-between gap-4">
             <Link to="/pembeli/katalog" className="shrink-0 leading-tight">
@@ -84,9 +145,51 @@ export default function BuyerLayout() {
         </div>
       </header>
 
-      <main className="flex-1 mx-auto w-full max-w-6xl px-4 sm:px-6 py-7">
+      <main className={mainClassName}>
         <Outlet />
       </main>
+
+      {/* Bottom Navigation Bar Mobile (< md), tersembunyi pada rute layar fokus Keranjang & Checkout */}
+      {!isMobileFocusRoute ? (
+        <nav
+          aria-label="Navigasi Bawah Pembeli"
+          className="fixed bottom-0 inset-x-0 z-30 md:hidden border-t border-[var(--border-default)] bg-[var(--bg-surface)]"
+        >
+          <div className="grid grid-cols-2 h-[68px]">
+            {MOBILE_BUYER_BOTTOM_NAV_ITEMS.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                className="flex flex-col items-center justify-center gap-1 px-2 py-1.5 text-center"
+              >
+                {({ isActive }) => (
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className={[
+                        'w-6 h-6 rounded-md transition-colors',
+                        isActive
+                          ? 'bg-[var(--text-primary)] border border-[var(--text-primary)]'
+                          : 'bg-[var(--bg-surface)] border border-[var(--border-dashed)]',
+                      ].join(' ')}
+                    />
+                    <span
+                      className={[
+                        'text-[11px] leading-tight truncate max-w-full',
+                        isActive
+                          ? 'font-bold text-[var(--text-primary)]'
+                          : 'font-medium text-[var(--text-secondary)]',
+                      ].join(' ')}
+                    >
+                      {item.label}
+                    </span>
+                  </>
+                )}
+              </NavLink>
+            ))}
+          </div>
+        </nav>
+      ) : null}
     </div>
   )
 }

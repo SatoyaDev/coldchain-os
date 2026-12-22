@@ -72,6 +72,10 @@ export function formatCatalogDisplayTitle(item) {
   return item?.title || 'Stroberi Bedugul'
 }
 
+export function formatMobileCatalogTitle(item) {
+  return formatCatalogDisplayTitle(item).replace(/^Stroberi\s+/i, '').trim()
+}
+
 export function formatShortProductLabel(item) {
   const pid = item?.product_id || item?.catalog_key
   if (pid && SHORT_LABEL_BY_PRODUCT_ID[pid]) {
