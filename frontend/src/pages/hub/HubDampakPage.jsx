@@ -441,8 +441,176 @@ export default function HubDampakPage() {
         </div>
       ) : null}
 
-      {/* Tampilan Desktop (>= md) — identik tanpa perubahan */}
-      <div className="hidden md:block space-y-7">
+      {/* Tampilan Tablet (md sampai < lg): 2x2 KPI + 2 kolom Nota per petani */}
+      <div className="hidden md:block lg:hidden space-y-5">
+        {/* Header Halaman 1 baris + paragraf penjelas */}
+        <header className="space-y-3">
+          <div className="flex items-end justify-between gap-3">
+            <div>
+              <p className="text-xs font-medium text-[var(--text-secondary)]">
+                Pengelola Hub
+              </p>
+              <h1 className="mt-0.5 text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+                Kas Kelompok &amp; Dampak
+              </h1>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0 pb-0.5">
+              <Badge uppercase>HANYA BACA</Badge>
+              <Badge uppercase>ESTIMASI BERDASARKAN DATA SIMULASI</Badge>
+            </div>
+          </div>
+
+          <p className="text-sm leading-relaxed text-[var(--text-secondary)]">
+            Hub dikelola kelompok tani. Halaman ini hanya mencatat hak tiap
+            petani dan dampak dari pesanan yang sudah Terselesaikan; bukan fitur
+            pembayaran atau pembagian kas.
+          </p>
+        </header>
+
+        {/* 4 Kartu KPI dalam grid 2x2 */}
+        <section
+          aria-label="Ringkasan Kas Kelompok dan Dampak"
+          className="grid grid-cols-2 gap-4"
+        >
+          <StatCard
+            label="Kas kelompok tani"
+            value={kasNetValue}
+            subtext={
+              pageLoading
+                ? 'Memuat kas kelompok...'
+                : 'Setelah hak petani & logistik'
+            }
+            className="rounded-2xl"
+          />
+          <StatCard
+            label="Susut pangan terhindar"
+            value={foodLossAvoidedValue}
+            subtext={foodLossSubtext}
+            className="rounded-2xl"
+          />
+          <StatCard
+            label="Harga petani vs baseline"
+            value={farmerPriceUpliftValue}
+            subtext={farmerPriceSubtext}
+            className="rounded-2xl"
+          />
+          <StatCard
+            label="Biaya logistik per kg"
+            value={logisticsCostValue}
+            subtext={logisticsSubtext}
+            className="rounded-2xl"
+          />
+        </section>
+
+        {/* Bagian Nota per Petani — grid 2 kolom */}
+        <section aria-label="Nota per petani" className="space-y-4">
+          <h2 className="text-base font-bold text-[var(--text-primary)]">
+            Nota per petani
+          </h2>
+
+          {pageLoading ? (
+            <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 text-sm text-[var(--text-secondary)]">
+              Memuat daftar nota per petani...
+            </div>
+          ) : statements.length === 0 ? (
+            <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-1.5">
+              <h3 className="text-base font-bold text-[var(--text-primary)]">
+                Belum ada nota petani tercatat
+              </h3>
+              <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+                Nota petani akan muncul secara otomatis setelah terdapat setoran
+                batch dan penjualan online pada pesanan berstatus Terselesaikan.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-4 items-start">
+              {statements.map((statement) => {
+                const lines = Array.isArray(statement.lines)
+                  ? statement.lines
+                  : []
+                const floorPriceLabel = getStatementFloorPriceLabel(lines)
+
+                return (
+                  <article
+                    key={`tablet-statement-${statement.farmer_name}`}
+                    className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-3.5"
+                  >
+                    <div>
+                      <h3 className="text-base font-bold text-[var(--text-primary)]">
+                        Nota: {statement.farmer_name}
+                      </h3>
+                      <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+                        {asOfDateLabel
+                          ? `Periode s.d. ${asOfDateLabel} · harga dasar ${floorPriceLabel}`
+                          : `Harga dasar ${floorPriceLabel}`}
+                      </p>
+                    </div>
+
+                    {/* Tabel ringkas 3 kolom: Batch, Kg terjual, Subtotal */}
+                    <div className="overflow-hidden rounded-xl border border-[var(--border-default)]">
+                      <table className="w-full text-left border-collapse">
+                        <thead>
+                          <tr className="bg-[var(--bg-subtle)] border-b border-[var(--border-default)] text-xs font-semibold text-[var(--text-primary)]">
+                            <th className="px-3.5 py-2.5">Batch</th>
+                            <th className="px-3.5 py-2.5">Kg terjual</th>
+                            <th className="px-3.5 py-2.5">Subtotal</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[var(--border-default)] bg-[var(--bg-surface)] text-xs text-[var(--text-primary)]">
+                          {lines.length === 0 ? (
+                            <tr>
+                              <td
+                                colSpan={3}
+                                className="px-3.5 py-3.5 text-xs text-[var(--text-secondary)]"
+                              >
+                                Belum ada penjualan selesai.
+                              </td>
+                            </tr>
+                          ) : (
+                            lines.map((line) => (
+                              <tr key={`tablet-line-${line.batch_id}`}>
+                                <td className="px-3.5 py-2.5 font-medium whitespace-nowrap">
+                                  {formatShortBatchId(line.batch_id)}
+                                </td>
+                                <td className="px-3.5 py-2.5 whitespace-nowrap">
+                                  {formatWeight(line.sold_kg)}
+                                </td>
+                                <td className="px-3.5 py-2.5 whitespace-nowrap">
+                                  {formatRupiah(line.amount)}
+                                </td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* Baris highlight subtle Total hak petani */}
+                    <div className="rounded-xl bg-[var(--bg-subtle)] px-4 py-3 flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-[var(--text-primary)]">
+                        Total hak petani
+                      </span>
+                      <span className="text-xl font-bold tracking-tight text-[var(--text-primary)]">
+                        {formatRupiah(statement.farmer_payable_amount ?? 0)}
+                      </span>
+                    </div>
+
+                    {/* Catatan kaki muted */}
+                    <p className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                      Pencatatan hak petani berdasarkan harga dasar. Pembagian
+                      kas ditentukan kelompok tani.
+                    </p>
+                  </article>
+                )
+              })}
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* Tampilan Desktop (>= lg) — identik tanpa perubahan */}
+      <div className="hidden lg:block space-y-7">
       {/* Header Halaman */}
       <header className="space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">

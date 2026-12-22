@@ -262,9 +262,138 @@ export default function RejectRecommendationModal({
         </div>
       </div>
 
-      {/* Modal Tengah Desktop (>= md) — identik tanpa perubahan */}
+      {/* Modal Terpusat Tablet (md sampai < lg) persis desain Rencana – Tolak (alasan cepat) tablet */}
       <div
-        className="hidden md:flex fixed inset-0 z-50 items-center justify-center bg-[var(--text-primary)]/45 p-4"
+        className="hidden md:flex lg:hidden fixed inset-0 z-50 items-center justify-center bg-[var(--text-primary)]/45 p-6"
+        onClick={() => {
+          if (!submitting) {
+            onClose()
+          }
+        }}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="reject-plan-tablet-title"
+      >
+        <div
+          className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 shadow-xl"
+          onClick={(event) => event.stopPropagation()}
+        >
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {/* Header */}
+            <div className="space-y-1.5">
+              <h2
+                id="reject-plan-tablet-title"
+                className="text-xl font-bold tracking-tight text-[var(--text-primary)]"
+              >
+                Tolak rencana pengiriman
+                {shortTripDate ? ` ${shortTripDate}` : ''}
+              </h2>
+              <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                ID rencana: {recommendation.recommendation_id} (REC =
+                rekomendasi, AI = disusun oleh agen AI, {recSeq} = nomor urut).
+                Pilih alasan cepat atau tulis sendiri; AI menyusun ulang dan
+                alasan Anda tercatat di riwayat diskusi.
+              </p>
+            </div>
+
+            {/* 4 Kartu Opsi Radio Alasan Cepat */}
+            <div
+              className="space-y-2.5"
+              role="radiogroup"
+              aria-label="Alasan cepat penolakan"
+            >
+              {quickReasons.map((reason) => {
+                const isSelected = selectedQuickReason === reason
+                return (
+                  <button
+                    key={`tablet-${reason}`}
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    disabled={submitting}
+                    onClick={() => handleSelectQuick(reason)}
+                    className={[
+                      'w-full flex items-center gap-3 rounded-xl border px-3.5 py-3 text-left text-sm transition-colors',
+                      isSelected
+                        ? 'border-[var(--text-primary)] bg-[var(--bg-subtle)] font-medium text-[var(--text-primary)]'
+                        : 'border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]',
+                    ].join(' ')}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={[
+                        'w-4 h-4 rounded-full border flex items-center justify-center shrink-0 bg-[var(--bg-surface)]',
+                        isSelected
+                          ? 'border-[var(--text-primary)]'
+                          : 'border-[var(--border-dashed)]',
+                      ].join(' ')}
+                    >
+                      {isSelected ? (
+                        <span className="w-2 h-2 rounded-full bg-[var(--btn-primary-bg)]" />
+                      ) : null}
+                    </span>
+                    <span>{reason}</span>
+                  </button>
+                )
+              })}
+            </div>
+
+            {/* Input Alasan lain */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="reject-custom-reason-tablet"
+                  className="block text-xs font-medium text-[var(--text-secondary)]"
+                >
+                  Alasan lain (1–300 karakter, wajib jika tidak memilih di atas)
+                </label>
+                {customReason.length > 0 ? (
+                  <span className="text-[11px] text-[var(--text-secondary)]">
+                    {customReason.length}/300
+                  </span>
+                ) : null}
+              </div>
+              <input
+                id="reject-custom-reason-tablet"
+                type="text"
+                maxLength={300}
+                disabled={submitting}
+                value={customReason}
+                onChange={handleCustomChange}
+                placeholder="Tulis alasan Anda..."
+                className="w-full h-11 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/60 focus:outline-none focus:border-[var(--text-primary)]"
+              />
+            </div>
+
+            {/* Tombol bawah rata kanan */}
+            <div className="pt-1 flex items-center justify-end gap-2.5">
+              <Button
+                variant="secondary"
+                size="md"
+                disabled={submitting}
+                onClick={onClose}
+                className="rounded-xl px-5"
+              >
+                Batal
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                size="md"
+                loading={submitting}
+                disabled={submitting || !isReasonValid}
+                className="rounded-xl px-5"
+              >
+                Kirim Penolakan
+              </Button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      {/* Modal Tengah Desktop (>= lg) — identik tanpa perubahan */}
+      <div
+        className="hidden lg:flex fixed inset-0 z-50 items-center justify-center bg-[var(--text-primary)]/45 p-4"
         onClick={() => {
           if (!submitting) {
             onClose()

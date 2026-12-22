@@ -792,8 +792,367 @@ export default function HubOperasionalPage() {
         </div>
       ) : null}
 
-      {/* ==================== TAMPILAN DESKTOP (>= md) — IDENTIK ==================== */}
-      <div className="hidden md:block space-y-6">
+      {/* ==================== TAMPILAN TABLET (md sampai < lg) ==================== */}
+      <div className="hidden md:block lg:hidden space-y-5">
+        {/* Header */}
+        <header>
+          <p className="text-xs font-medium text-[var(--text-secondary)]">
+            Operasional
+          </p>
+          <h1 className="mt-0.5 text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+            Pesanan &amp; Operasional
+          </h1>
+        </header>
+
+        {/* 4 Tab Bersegmen 1 Baris (grid 4 kolom) */}
+        <div
+          role="tablist"
+          aria-label="Sub-menu operasional pesanan tablet"
+          className="grid grid-cols-4"
+        >
+          {OPERATIONAL_TABS.map((tab, idx) => {
+            const isActive = activeTab === tab.id
+            const count = countsByTab[tab.id] || 0
+            return (
+              <button
+                key={`tablet-tab-${tab.id}`}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => setActiveTab(tab.id)}
+                className={[
+                  'relative flex items-center justify-center px-3 py-3 text-xs leading-snug text-center border transition-colors',
+                  idx > 0 ? '-ml-px' : '',
+                  isActive
+                    ? 'z-10 bg-[var(--bg-subtle)] border-[var(--text-primary)] font-bold text-[var(--text-primary)]'
+                    : 'z-0 bg-[var(--bg-surface)] border-[var(--border-default)] font-medium text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]/50',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
+              >
+                {tab.label} ({count})
+              </button>
+            )
+          })}
+        </div>
+
+        {/* Konten Tab Tablet */}
+        {isLoading ? (
+          <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 text-sm text-[var(--text-secondary)]">
+            Memuat daftar operasional pesanan...
+          </div>
+        ) : groupedTrips.length === 0 ? (
+          <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-3">
+            <div className="space-y-1">
+              <h2 className="text-base font-bold text-[var(--text-primary)]">
+                {operations.length === 0
+                  ? 'Belum ada rencana pengiriman yang disetujui'
+                  : 'Tidak ada pesanan pada tab ini'}
+              </h2>
+              <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
+                {operations.length === 0
+                  ? 'Pesanan baru muncul di menu Operasional setelah rencana pengiriman disetujui. Buka halaman Rencana untuk meninjau dan menyetujui draf rencana dari AI.'
+                  : activeTab === 'SEDANG_DISIAPKAN'
+                    ? 'Semua pesanan pada rencana aktif sudah disiapkan atau sedang dikirim.'
+                    : activeTab === 'SIAP_DIKIRIM'
+                      ? 'Belum ada pesanan berstatus Siap Dikirim. Centang pesanan pada tab Produk yang Harus Disiapkan terlebih dahulu.'
+                      : activeTab === 'SEDANG_DIKIRIM'
+                        ? 'Belum ada pesanan yang sedang dikirim. Berangkatkan rencana yang sudah disetujui untuk memulai pengiriman.'
+                        : 'Belum ada pesanan yang selesai dikonfirmasi pembeli.'}
+              </p>
+            </div>
+            {operations.length === 0 ? (
+              <div>
+                <Button variant="primary" size="sm" to="/hub/rencana">
+                  Buka Rencana Pengiriman
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {groupedTrips.map((group) => {
+              const checkedReadyCount = group.tasks.filter((task) =>
+                Boolean(selectedReadyIds[task.order_id])
+              ).length
+              const checkedDispatchCount = group.tasks.filter(
+                (task) => !unselectedDispatchIds[task.order_id]
+              ).length
+              const isGroupBusy =
+                busyGroupId === `ready-${group.trip_recommendation_id}` ||
+                busyGroupId === `dispatch-${group.trip_recommendation_id}`
+              const showCheckbox =
+                activeTab === 'SEDANG_DISIAPKAN' || activeTab === 'SIAP_DIKIRIM'
+
+              return (
+                <section
+                  key={`tablet-group-${group.trip_recommendation_id}`}
+                  aria-label={`Rencana ${group.trip_recommendation_id}`}
+                  className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-4"
+                >
+                  {/* Header Kartu Grup */}
+                  <div className="flex items-center justify-between gap-3">
+                    <h2 className="text-base font-bold text-[var(--text-primary)]">
+                      Rencana {group.trip_recommendation_id} ·{' '}
+                      {formatLongWitaDate(group.trip_date)}
+                    </h2>
+                    <Badge uppercase className="shrink-0">
+                      {getGroupHeaderBadge(group)}
+                    </Badge>
+                  </div>
+
+                  {/* Daftar Baris Pesanan Horizontal */}
+                  <div className="space-y-4">
+                    {group.tasks.map((task) => {
+                      const orderType = orderTypeMap.get(task.order_id)
+                      const batchItems = Array.isArray(task.batch_items)
+                        ? task.batch_items
+                        : []
+                      const isChecked =
+                        activeTab === 'SEDANG_DISIAPKAN'
+                          ? Boolean(selectedReadyIds[task.order_id])
+                          : !unselectedDispatchIds[task.order_id]
+                      const isArrived =
+                        task.arrived_at !== null &&
+                        task.arrived_at !== undefined
+
+                      return (
+                        <div
+                          key={`tablet-row-${activeTab}-${task.order_id}`}
+                          className="flex items-center gap-3"
+                        >
+                          {/* Checkbox Kiri (Tab 1 & Tab 2) */}
+                          {showCheckbox ? (
+                            <div className="shrink-0">
+                              <MonochromeCheckbox
+                                id={`select-tablet-${activeTab}-${task.order_id}`}
+                                checked={isChecked}
+                                disabled={Boolean(busyGroupId)}
+                                onChange={() =>
+                                  activeTab === 'SEDANG_DISIAPKAN'
+                                    ? toggleReadySelection(task.order_id)
+                                    : toggleDispatchSelection(task.order_id)
+                                }
+                                ariaLabel={`Pilih pesanan ${task.order_id}`}
+                              />
+                            </div>
+                          ) : null}
+
+                          {/* 4 Kolom Horizontal Rapi di 834px */}
+                          <div className="flex-1 min-w-0 grid grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)_minmax(0,1.25fr)_auto] gap-3 items-center">
+                            {/* Kolom 1: Order ID · Order Type + Batch & sumber */}
+                            <div className="space-y-0.5 min-w-0">
+                              <p className="text-xs font-bold text-[var(--text-primary)] truncate">
+                                {task.order_id}
+                                {orderType ? ` · ${orderType}` : ''}
+                              </p>
+                              <div className="space-y-0.5">
+                                {batchItems.map((item) => {
+                                  const sourceLabel =
+                                    item.current_location === 'COLD_STORAGE'
+                                      ? 'Cold Storage'
+                                      : 'Hub'
+                                  const showSource =
+                                    activeTab === 'SEDANG_DISIAPKAN' ||
+                                    activeTab === 'SIAP_DIKIRIM'
+                                  return (
+                                    <p
+                                      key={`tablet-batch-${task.order_id}-${item.trip_stop_cargo_id}-${item.batch_id}`}
+                                      className="text-[11px] text-[var(--text-secondary)] truncate"
+                                    >
+                                      {item.batch_id}
+                                      {showSource ? ` · ${sourceLabel}` : ''}
+                                    </p>
+                                  )
+                                })}
+                              </div>
+                            </div>
+
+                            {/* Kolom 2: Lokasi asal & berat + kategori/grade */}
+                            <div className="space-y-1 min-w-0">
+                              {batchItems.map((item) => {
+                                const hasActual =
+                                  item.actual_kg !== null &&
+                                  item.actual_kg !== undefined
+                                const displayKg = hasActual
+                                  ? item.actual_kg
+                                  : item.expected_kg
+                                const shrinkageDiff =
+                                  item.is_reweighed &&
+                                  hasActual &&
+                                  item.actual_kg !== item.expected_kg
+                                    ? Math.round(
+                                        (item.expected_kg - item.actual_kg) *
+                                          100
+                                      ) / 100
+                                    : 0
+                                const gradeLabel = getBatchGradeLabel(
+                                  item,
+                                  batchMap
+                                )
+
+                                return (
+                                  <div
+                                    key={`tablet-loc-${task.order_id}-${item.trip_stop_cargo_id}-${item.batch_id}`}
+                                    className="space-y-0.5"
+                                  >
+                                    <p className="text-xs text-[var(--text-primary)] leading-snug">
+                                      {item.location_detail}
+                                    </p>
+                                    <p className="text-[11px] text-[var(--text-secondary)]">
+                                      {formatWeight(displayKg)} {gradeLabel}
+                                      {item.is_reweighed
+                                        ? shrinkageDiff > 0
+                                          ? ` · aktual (susut ${formatWeight(shrinkageDiff)})`
+                                          : ' · berat aktual'
+                                        : ''}
+                                    </p>
+                                  </div>
+                                )
+                              })}
+                            </div>
+
+                            {/* Kolom 3: Tujuan -> Penerima & ETA / Tiba / Diterima */}
+                            <div className="space-y-0.5 min-w-0">
+                              <p className="text-xs text-[var(--text-primary)] leading-snug">
+                                {task.destination_name} → {task.recipient_name}
+                              </p>
+                              <p className="text-[11px] text-[var(--text-secondary)]">
+                                {activeTab === 'SEDANG_DIKIRIM'
+                                  ? isArrived
+                                    ? `Tiba ${formatClockDot(task.arrived_at)}`
+                                    : `ETA ${formatClockDot(task.eta)}`
+                                  : activeTab === 'SELESAI'
+                                    ? `Diterima ${
+                                        task.received_at
+                                          ? formatWitaDateTime(task.received_at)
+                                          : '—'
+                                      }`
+                                    : `ETA ${formatClockDot(task.eta)}`}
+                              </p>
+                            </div>
+
+                            {/* Kolom 4 (rata kanan): Aksi / Pill Status */}
+                            <div className="flex items-center justify-end shrink-0">
+                              {activeTab === 'SEDANG_DISIAPKAN' ? (
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
+                                  disabled={
+                                    Boolean(busyGroupId) ||
+                                    batchItems.length === 0
+                                  }
+                                  onClick={() => setReweighTask(task)}
+                                  className="rounded-xl whitespace-nowrap"
+                                >
+                                  Timbang Ulang
+                                </Button>
+                              ) : null}
+
+                              {activeTab === 'SIAP_DIKIRIM' ? (
+                                <Badge uppercase className="text-[10px]">
+                                  SIAP DIKIRIM
+                                </Badge>
+                              ) : null}
+
+                              {activeTab === 'SEDANG_DIKIRIM' ? (
+                                <Badge
+                                  uppercase
+                                  className="text-[10px] px-2.5 py-1"
+                                >
+                                  {isArrived
+                                    ? 'TELAH TIBA · MENUNGGU KONFIRMASI'
+                                    : 'DALAM PERJALANAN'}
+                                </Badge>
+                              ) : null}
+
+                              {activeTab === 'SELESAI' ? (
+                                <Badge uppercase className="text-[10px]">
+                                  SELESAI
+                                </Badge>
+                              ) : null}
+                            </div>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+
+                  {/* Footer Kartu Tablet sesuai Tab */}
+                  {activeTab === 'SEDANG_DISIAPKAN' ? (
+                    <div className="pt-1 flex items-center justify-between gap-4">
+                      <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                        Tandai siap hanya jika seluruh alokasi pesanan sudah
+                        terpenuhi. Siap dikirim wajib sebelum tombol Berangkat
+                        aktif.
+                      </p>
+                      <Button
+                        variant="primary"
+                        size="md"
+                        loading={
+                          busyGroupId ===
+                          `ready-${group.trip_recommendation_id}`
+                        }
+                        disabled={checkedReadyCount === 0 || isGroupBusy}
+                        onClick={() => handleMarkGroupReady(group)}
+                        className="shrink-0 rounded-xl"
+                      >
+                        Pesanan Sudah Disiapkan ({checkedReadyCount})
+                      </Button>
+                    </div>
+                  ) : null}
+
+                  {activeTab === 'SIAP_DIKIRIM' ? (
+                    <div className="pt-1 flex items-center justify-between gap-4">
+                      <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                        Semua pesanan sudah disiapkan. Tekan setelah truk
+                        benar-benar berangkat; pesanan pindah ke Sedang Dikirim.
+                      </p>
+                      <Button
+                        variant="primary"
+                        size="md"
+                        loading={
+                          busyGroupId ===
+                          `dispatch-${group.trip_recommendation_id}`
+                        }
+                        disabled={
+                          checkedDispatchCount === 0 ||
+                          group.trip_status !== 'DISETUJUI' ||
+                          isGroupBusy
+                        }
+                        onClick={() => handleDispatchGroup(group)}
+                        className="shrink-0 rounded-xl"
+                      >
+                        Berangkatkan Truk
+                      </Button>
+                    </div>
+                  ) : null}
+
+                  {activeTab === 'SEDANG_DIKIRIM' ? (
+                    <div className="rounded-xl bg-[var(--bg-subtle)] p-3 flex items-center gap-3">
+                      <Badge
+                        variant="outline"
+                        uppercase
+                        className="shrink-0 bg-[var(--bg-surface)] text-[var(--text-primary)]"
+                      >
+                        INFO
+                      </Badge>
+                      <p className="text-xs leading-relaxed text-[var(--text-primary)]">
+                        Pesanan menjadi Terselesaikan hanya setelah pembeli
+                        menekan konfirmasi diterima. Pengelola tidak dapat
+                        menyelesaikannya atas nama pembeli.
+                      </p>
+                    </div>
+                  ) : null}
+                </section>
+              )
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* ==================== TAMPILAN DESKTOP (>= lg) — IDENTIK ==================== */}
+      <div className="hidden lg:block space-y-6">
         {/* Header */}
         <header>
           <p className="text-xs font-medium text-[var(--text-secondary)]">
