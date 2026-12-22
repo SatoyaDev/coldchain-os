@@ -1122,10 +1122,714 @@ export default function BuyerCheckoutPage() {
         </form>
       )}
 
-      {/* ==================== TAMPILAN DESKTOP (>= md) — IDENTIK ==================== */}
+      {/* ==================== TAMPILAN TABLET (md sampai < lg) ==================== */}
+      {isMobileCartView ? (
+        /* Tablet: Keranjang Saya (834px) */
+        <div className="hidden md:block lg:hidden space-y-5">
+          {/* Header 1 Baris: Breadcrumb + Judul kiri, Pill Item kanan */}
+          <header className="space-y-1">
+            <nav
+              aria-label="Breadcrumb keranjang tablet"
+              className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]"
+            >
+              <Link
+                to="/pembeli/katalog"
+                className="hover:text-[var(--text-primary)] hover:underline"
+              >
+                Pembeli
+              </Link>
+              <span aria-hidden="true">›</span>
+              <span className="text-[var(--text-primary)]">Keranjang</span>
+            </nav>
+
+            <div className="flex items-center justify-between gap-4">
+              <h1 className="text-[28px] font-bold tracking-tight leading-tight text-[var(--text-primary)]">
+                Keranjang Saya
+              </h1>
+              <Badge variant="neutral" uppercase className="shrink-0">
+                {cartItems.length} ITEM
+              </Badge>
+            </div>
+          </header>
+
+          {cartItems.length === 0 ? (
+            <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-8 text-center space-y-3">
+              <h2 className="text-base font-bold text-[var(--text-primary)]">
+                Keranjang masih kosong
+              </h2>
+              <p className="text-xs leading-relaxed text-[var(--text-secondary)] max-w-md mx-auto">
+                Tambahkan stroberi segar dari E-Katalog untuk mulai memesan atau
+                ajukan Pre-Order untuk jumlah besar.
+              </p>
+              <div className="pt-2 flex items-center justify-center gap-3">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  to="/pembeli/katalog"
+                  className="rounded-xl px-5 py-2.5 text-xs font-semibold"
+                >
+                  Kembali ke Katalog
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  to="/pembeli/checkout?mode=PRE_ORDER&from=cart"
+                  className="rounded-xl px-5 py-2.5 text-xs font-semibold"
+                >
+                  Ajukan Pre-Order
+                </Button>
+              </div>
+            </section>
+          ) : (
+            <div className="grid grid-cols-12 gap-5 items-start">
+              {/* Kolom Kiri (7/12): Daftar Kartu Item Keranjang */}
+              <div className="col-span-7 space-y-3">
+                {cartItems.map((item) => {
+                  const displayTitle = formatCatalogDisplayTitle(item)
+                  const latestProd = catalogById.get(
+                    item.product_id || item.catalog_key
+                  )
+                  const availStock = Number(
+                    latestProd?.available_stock_kg ?? item.available_kg ?? 0
+                  )
+                  const isChecked = !deselectedKeys.includes(item.catalog_key)
+
+                  return (
+                    <article
+                      key={`tablet-cart-${item.catalog_key}`}
+                      className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 space-y-3.5"
+                    >
+                      {/* Baris Atas: Checkbox + Kotak Thumbnail Monokrom + Info Produk */}
+                      <div className="flex items-center gap-3.5">
+                        <label className="relative inline-flex items-center justify-center shrink-0 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() =>
+                              toggleMobileItemSelection(item.catalog_key)
+                            }
+                            aria-label={`Pilih ${displayTitle}`}
+                            className="sr-only"
+                          />
+                          <span
+                            aria-hidden="true"
+                            className={[
+                              'inline-flex h-5 w-5 items-center justify-center rounded-md border transition-colors',
+                              isChecked
+                                ? 'border-[var(--text-primary)] bg-[var(--bg-surface)] text-[var(--text-primary)]'
+                                : 'border-[var(--border-default)] bg-[var(--bg-surface)] text-transparent',
+                            ].join(' ')}
+                          >
+                            <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                          </span>
+                        </label>
+
+                        <div className="w-14 h-14 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-default)] shrink-0" />
+
+                        <div className="min-w-0 flex-1">
+                          <h2 className="text-sm font-bold text-[var(--text-primary)] truncate">
+                            {displayTitle}
+                          </h2>
+                          <p className="mt-0.5 text-xs text-[var(--text-secondary)] truncate">
+                            {formatRupiah(item.price_per_kg)} / kg · stok{' '}
+                            {formatWeight(availStock)}
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Baris Bawah: Stepper Kuantitas kiri + Tombol Hapus kanan */}
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="inline-flex items-center h-10 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-1">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateQty(
+                                item.catalog_key,
+                                Math.max(0.5, roundKgValue(item.qty_kg - 1))
+                              )
+                            }
+                            aria-label={`Kurangi ${displayTitle}`}
+                            className="inline-flex h-8 w-9 items-center justify-center rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                          >
+                            <Minus className="w-3.5 h-3.5" />
+                          </button>
+
+                          <span className="px-3 text-sm font-semibold text-[var(--text-primary)] tabular-nums whitespace-nowrap">
+                            {formatWeight(item.qty_kg)}
+                          </span>
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateQty(
+                                item.catalog_key,
+                                roundKgValue(item.qty_kg + 1)
+                              )
+                            }
+                            aria-label={`Tambah ${displayTitle}`}
+                            className="inline-flex h-8 w-9 items-center justify-center rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          type="button"
+                          onClick={() => removeItem(item.catalog_key)}
+                          className="rounded-xl px-4 h-10 text-xs font-semibold shrink-0"
+                        >
+                          Hapus
+                        </Button>
+                      </div>
+                    </article>
+                  )
+                })}
+              </div>
+
+              {/* Kolom Kanan (5/12): Ringkasan, Simulasi, 3 Tombol Bertumpuk */}
+              <div className="col-span-5 space-y-4">
+                <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-3">
+                  <h2 className="text-base font-bold text-[var(--text-primary)]">
+                    Ringkasan
+                  </h2>
+
+                  {mobileSelectedSubtotals.length === 0 ? (
+                    <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
+                      <span>Belum ada item dipilih</span>
+                      <span className="tabular-nums">Rp0</span>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {mobileSelectedSubtotals.map((item) => (
+                        <div
+                          key={`tablet-cart-sum-${item.catalog_key}`}
+                          className="flex items-center justify-between gap-2 text-xs"
+                        >
+                          <span className="text-[var(--text-secondary)] truncate">
+                            {formatWeight(item.qty_kg)}{' '}
+                            {formatShortProductLabel(item)}
+                          </span>
+                          <span className="font-medium text-[var(--text-primary)] tabular-nums shrink-0">
+                            {formatRupiah(item.subtotal)}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <div className="mt-3 rounded-xl bg-[var(--bg-subtle)] px-4 py-3.5 flex items-center justify-between gap-2">
+                    <span className="text-sm font-bold text-[var(--text-primary)]">
+                      Total
+                    </span>
+                    <span className="text-xl font-bold tracking-tight text-[var(--text-primary)] tabular-nums">
+                      {formatRupiah(mobileSelectedGrandTotal)}
+                    </span>
+                  </div>
+                </section>
+
+                {/* Banner Simulasi Monokrom */}
+                <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] px-4 py-3.5 space-y-2">
+                  <div className="flex justify-center">
+                    <Badge
+                      variant="outline"
+                      uppercase
+                      className="text-[10px] text-[var(--text-primary)]"
+                    >
+                      PEMBAYARAN DISIMULASIKAN
+                    </Badge>
+                  </div>
+                  <p className="text-xs leading-snug text-[var(--text-primary)]">
+                    Tidak ada transaksi uang sungguhan. Ini prototipe untuk
+                    demonstrasi.
+                  </p>
+                </div>
+
+                {/* 3 Tombol Lebar Penuh Bertumpuk */}
+                <div className="space-y-2.5">
+                  <Button
+                    variant="primary"
+                    type="button"
+                    fullWidth
+                    disabled={mobileSelectedItems.length === 0}
+                    onClick={() => setSearchParams({ from: 'cart' })}
+                    className="rounded-xl py-3 text-sm font-semibold"
+                  >
+                    Lanjut ke Checkout
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    type="button"
+                    fullWidth
+                    onClick={() =>
+                      setSearchParams({ mode: 'PRE_ORDER', from: 'cart' })
+                    }
+                    className="rounded-xl py-3 text-sm font-semibold"
+                  >
+                    Ajukan Pre-Order
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    type="button"
+                    fullWidth
+                    to="/pembeli/katalog"
+                    className="rounded-xl py-3 text-sm font-semibold"
+                  >
+                    Kembali ke Katalog
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+        /* Tablet: Checkout REGULER & PRE_ORDER (834px) */
+        <form
+          onSubmit={(event) =>
+            handleSubmitOrder(
+              event,
+              mobileSelectedItems,
+              deselectedKeys.length > 0
+            )
+          }
+          className="hidden md:block lg:hidden space-y-5"
+        >
+          {/* Header 1 Baris: Breadcrumb + Judul kiri, Pill Mode kanan */}
+          <header className="space-y-1">
+            <nav
+              aria-label="Breadcrumb checkout tablet"
+              className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]"
+            >
+              <Link
+                to="/pembeli/checkout?view=cart"
+                className="hover:text-[var(--text-primary)] hover:underline"
+              >
+                Keranjang
+              </Link>
+              <span aria-hidden="true">›</span>
+              <span className="text-[var(--text-primary)]">Checkout</span>
+            </nav>
+
+            <div className="flex items-center justify-between gap-4">
+              <h1 className="text-[28px] font-bold tracking-tight leading-tight text-[var(--text-primary)]">
+                {isPreOrder
+                  ? 'Pre-Order: Ajukan ke Pengelola'
+                  : 'Checkout Pesanan'}
+              </h1>
+              <Badge variant="neutral" className="shrink-0">
+                {isPreOrder ? 'PRE_ORDER' : 'REGULER'}
+              </Badge>
+            </div>
+          </header>
+
+          {/* Grid 2 Kolom Asimetris (7/12 kiri, 5/12 kanan) */}
+          <div className="grid grid-cols-12 gap-5 items-start">
+            {/* Kolom Kiri (7/12): Item Pesanan + Data Penerima */}
+            <div className="col-span-7 space-y-4">
+              {/* Kartu 1: Item pesanan */}
+              <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-base font-bold text-[var(--text-primary)]">
+                    Item pesanan
+                  </h2>
+                  {isPreOrder && mobileSelectedItems.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => setShowAddProductRow((prev) => !prev)}
+                      className="text-xs font-medium text-[var(--text-primary)] underline underline-offset-2"
+                    >
+                      {showAddProductRow
+                        ? 'Selesai ubah'
+                        : '+ Tambah / ubah produk'}
+                    </button>
+                  ) : null}
+                </div>
+
+                {mobileSelectedItems.length === 0 && !isPreOrder ? (
+                  <div className="rounded-xl border border-dashed border-[var(--border-dashed)] bg-[var(--bg-subtle)] p-5 text-center space-y-2.5">
+                    <p className="text-xs text-[var(--text-secondary)]">
+                      Keranjang belanja masih kosong.
+                    </p>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      to="/pembeli/katalog"
+                      className="rounded-xl"
+                    >
+                      Kembali ke E-Katalog
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="divide-y divide-[var(--border-default)]">
+                    {mobileSelectedItems.map((item) => {
+                      const displayTitle = formatCatalogDisplayTitle(item)
+                      const isFlashSaleInPreOrder =
+                        isPreOrder &&
+                        (item.category || '').toUpperCase() === 'FLASH_SALE'
+
+                      return (
+                        <div
+                          key={`tablet-checkout-item-${item.catalog_key}`}
+                          className="py-3 first:pt-0 last:pb-0 flex items-center justify-between gap-3"
+                        >
+                          <div className="flex items-center gap-3.5 min-w-0">
+                            <div className="w-12 h-12 rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-default)] shrink-0" />
+                            <div className="min-w-0">
+                              <p className="text-sm font-bold text-[var(--text-primary)] truncate">
+                                {displayTitle}
+                              </p>
+                              <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+                                {formatRupiah(item.price_per_kg)} / kg
+                              </p>
+                              {isFlashSaleInPreOrder ? (
+                                <p className="mt-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
+                                  Pre-Order hanya untuk produk Premium.
+                                </p>
+                              ) : null}
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            {isPreOrder && showAddProductRow ? (
+                              <>
+                                <div className="inline-flex items-center rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] h-8 px-0.5">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      updateQty(
+                                        item.catalog_key,
+                                        Math.max(
+                                          0.5,
+                                          roundKgValue(item.qty_kg - 5)
+                                        )
+                                      )
+                                    }
+                                    aria-label={`Kurangi ${displayTitle}`}
+                                    className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                                  >
+                                    <Minus className="w-3 h-3" />
+                                  </button>
+                                  <input
+                                    type="number"
+                                    step="any"
+                                    inputMode="decimal"
+                                    aria-label={`Jumlah kg ${displayTitle} tablet`}
+                                    value={item.qty_kg}
+                                    onChange={(e) => {
+                                      const parsed = roundKgValue(
+                                        e.target.value
+                                      )
+                                      if (parsed > 0) {
+                                        updateQty(item.catalog_key, parsed)
+                                      }
+                                    }}
+                                    className="w-11 bg-transparent text-center text-xs font-semibold text-[var(--text-primary)] focus:outline-none tabular-nums"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      updateQty(
+                                        item.catalog_key,
+                                        roundKgValue(item.qty_kg + 5)
+                                      )
+                                    }
+                                    aria-label={`Tambah ${displayTitle}`}
+                                    className="inline-flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-primary)] hover:bg-[var(--bg-subtle)]"
+                                  >
+                                    <Plus className="w-3 h-3" />
+                                  </button>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={() => removeItem(item.catalog_key)}
+                                  aria-label={`Hapus ${displayTitle}`}
+                                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-default)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--text-primary)]"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </>
+                            ) : (
+                              <span className="text-sm font-bold text-[var(--text-primary)] tabular-nums">
+                                {formatWeight(item.qty_kg)}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+
+                {/* Panel Tambah Produk khusus Mode PRE_ORDER Tablet */}
+                {isPreOrder &&
+                (mobileSelectedItems.length === 0 || showAddProductRow) ? (
+                  <div className="rounded-xl border border-dashed border-[var(--border-dashed)] bg-[var(--bg-subtle)] p-3.5 space-y-2.5">
+                    <p className="text-xs font-semibold text-[var(--text-primary)]">
+                      + Tambah produk Premium ke pengajuan
+                    </p>
+                    <div className="grid grid-cols-12 gap-2 items-end">
+                      <div className="col-span-6 space-y-1">
+                        <label
+                          htmlFor="tablet-preorder-product-select"
+                          className="block text-[11px] text-[var(--text-secondary)]"
+                        >
+                          Produk Premium
+                        </label>
+                        <select
+                          id="tablet-preorder-product-select"
+                          value={preOrderProductId}
+                          onChange={(e) => setPreOrderProductId(e.target.value)}
+                          className="w-full h-9 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--text-primary)]"
+                        >
+                          {preOrderSelectableProducts.map((prod) => (
+                            <option
+                              key={`tablet-po-${prod.product_id}`}
+                              value={prod.product_id}
+                            >
+                              {formatCatalogDisplayTitle(prod)} (
+                              {formatRupiah(prod.price_per_kg)}/kg · stok{' '}
+                              {formatWeight(prod.available_stock_kg)})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="col-span-3 space-y-1">
+                        <label
+                          htmlFor="tablet-preorder-qty-input"
+                          className="block text-[11px] text-[var(--text-secondary)]"
+                        >
+                          Jumlah (kg)
+                        </label>
+                        <input
+                          id="tablet-preorder-qty-input"
+                          type="number"
+                          step="any"
+                          inputMode="decimal"
+                          value={preOrderQtyInput}
+                          onChange={(e) => setPreOrderQtyInput(e.target.value)}
+                          className="w-full h-9 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface)] px-2.5 text-xs text-[var(--text-primary)] focus:outline-none focus:border-[var(--text-primary)]"
+                        />
+                      </div>
+
+                      <div className="col-span-3">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          fullWidth
+                          onClick={handleAddPreOrderProduct}
+                          className="h-9 rounded-lg text-xs font-semibold"
+                        >
+                          Tambah
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
+              </section>
+
+              {/* Kartu 2: Data penerima */}
+              <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-4">
+                <h2 className="text-base font-bold text-[var(--text-primary)]">
+                  Data penerima
+                </h2>
+
+                {/* Baris 1: 2 kolom */}
+                <div className="grid grid-cols-2 gap-3.5">
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="tablet-recipient-name"
+                      className="block text-xs text-[var(--text-secondary)]"
+                    >
+                      Nama penerima
+                    </label>
+                    <input
+                      id="tablet-recipient-name"
+                      type="text"
+                      required
+                      placeholder="Pak Made Santosa"
+                      value={recipientName}
+                      onChange={(e) => setRecipientName(e.target.value)}
+                      className="w-full h-11 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--text-primary)]"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="tablet-recipient-phone"
+                      className="block text-xs text-[var(--text-secondary)]"
+                    >
+                      Nomor HP penerima
+                    </label>
+                    <input
+                      id="tablet-recipient-phone"
+                      type="tel"
+                      required
+                      placeholder="0812-xxxx-xxxx"
+                      value={recipientPhone}
+                      onChange={(e) => setRecipientPhone(e.target.value)}
+                      className="w-full h-11 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--text-primary)]"
+                    />
+                  </div>
+                </div>
+
+                {/* Baris 2: Lokasi pengiriman */}
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="tablet-delivery-location"
+                    className="block text-xs text-[var(--text-secondary)]"
+                  >
+                    Lokasi pengiriman
+                  </label>
+                  <select
+                    id="tablet-delivery-location"
+                    required
+                    disabled={loadingInit || locations.length === 0}
+                    value={deliveryLocationId}
+                    onChange={handleLocationChange}
+                    className="w-full h-11 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--text-primary)] disabled:opacity-50"
+                  >
+                    {locations.map((loc) => (
+                      <option
+                        key={`tablet-loc-${loc.location_id}`}
+                        value={loc.location_id}
+                      >
+                        {loc.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Baris 3: Tanggal kirim */}
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="tablet-checkout-delivery-date"
+                    className="block text-xs text-[var(--text-secondary)]"
+                  >
+                    {isPreOrder ? 'Tanggal kirim yang diminta' : 'Tanggal kirim'}
+                  </label>
+                  <input
+                    id="tablet-checkout-delivery-date"
+                    type="date"
+                    required
+                    min={todayStr || undefined}
+                    value={selectedDeliveryDate}
+                    onChange={(e) => setSelectedDeliveryDate(e.target.value)}
+                    className="w-full h-11 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--text-primary)]"
+                  />
+                  <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                    {isPreOrder
+                      ? 'Jadwal akhir ditentukan setelah negosiasi.'
+                      : 'Tanggal kirim mengikuti lead time kategori produk; tanggal yang terlalu dekat ditolak dengan penjelasan.'}
+                  </p>
+                </div>
+              </section>
+            </div>
+
+            {/* Kolom Kanan (5/12): Ringkasan, Simulasi, Pratinjau WA (PRE_ORDER), 2 Tombol */}
+            <div className="col-span-5 space-y-4">
+              {/* Kartu Ringkasan */}
+              <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-3">
+                <h2 className="text-base font-bold text-[var(--text-primary)]">
+                  Ringkasan
+                </h2>
+
+                {mobileSelectedSubtotals.length === 0 ? (
+                  <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
+                    <span>Belum ada item dipilih</span>
+                    <span className="tabular-nums">Rp0</span>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {mobileSelectedSubtotals.map((item) => (
+                      <div
+                        key={`tablet-co-sum-${item.catalog_key}`}
+                        className="flex items-center justify-between gap-2 text-xs"
+                      >
+                        <span className="text-[var(--text-secondary)] truncate">
+                          Subtotal {formatWeight(item.qty_kg)}{' '}
+                          {formatShortProductLabel(item)}
+                        </span>
+                        <span className="font-medium text-[var(--text-primary)] tabular-nums shrink-0">
+                          {formatRupiah(item.subtotal)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div className="mt-3 rounded-xl bg-[var(--bg-subtle)] px-4 py-3.5 flex items-center justify-between gap-2">
+                  <span className="text-sm font-bold text-[var(--text-primary)]">
+                    {isPreOrder ? 'Perkiraan' : 'Total'}
+                  </span>
+                  <span className="text-xl font-bold tracking-tight text-[var(--text-primary)] tabular-nums">
+                    {formatRupiah(mobileSelectedGrandTotal)}
+                  </span>
+                </div>
+              </section>
+
+              {/* Banner Simulasi Monokrom */}
+              <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] px-4 py-3.5 space-y-2">
+                <div className="flex justify-center">
+                  <Badge
+                    variant="outline"
+                    uppercase
+                    className="text-[10px] text-[var(--text-primary)]"
+                  >
+                    PEMBAYARAN DISIMULASIKAN
+                  </Badge>
+                </div>
+                <p className="text-xs leading-snug text-[var(--text-primary)]">
+                  Tidak ada transaksi uang sungguhan. Ini prototipe untuk
+                  demonstrasi.
+                </p>
+              </div>
+
+              {/* Khusus PRE_ORDER: Kartu Pratinjau Pesan WhatsApp */}
+              {isPreOrder ? (
+                <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-3">
+                  <h2 className="text-base font-bold text-[var(--text-primary)]">
+                    Pratinjau pesan WhatsApp
+                  </h2>
+                  <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] p-3.5 text-xs leading-relaxed text-[var(--text-primary)]">
+                    {mobileWhatsappPreviewText}
+                  </div>
+                </section>
+              ) : null}
+
+              {/* 2 Tombol Lebar Penuh Bertumpuk */}
+              <div className="space-y-2.5">
+                <Button
+                  type="submit"
+                  variant="primary"
+                  fullWidth
+                  loading={submitting}
+                  disabled={loadingInit || mobileSelectedItems.length === 0}
+                  className="rounded-xl py-3 text-sm font-semibold"
+                >
+                  {isPreOrder ? 'Kirim Pengajuan' : 'Buat Pesanan'}
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  fullWidth
+                  onClick={handleMobileCheckoutBack}
+                  className="rounded-xl py-3 text-sm font-semibold"
+                >
+                  Kembali
+                </Button>
+              </div>
+            </div>
+          </div>
+        </form>
+      )}
+
+      {/* ==================== TAMPILAN DESKTOP (>= lg) — IDENTIK ==================== */}
       <form
         onSubmit={(event) => handleSubmitOrder(event, cartItems, false)}
-        className="hidden md:block space-y-6"
+        className="hidden lg:block space-y-6"
       >
       {/* Header & Breadcrumb */}
       <header className="space-y-1.5">

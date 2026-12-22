@@ -89,8 +89,74 @@ export default function BuyerLayout() {
         </header>
       ) : null}
 
-      {/* Top Navbar Desktop (>= md) — identik tanpa perubahan */}
-      <header className="hidden md:block sticky top-0 z-30 border-b border-[var(--border-default)] bg-[var(--bg-surface)]">
+      {/* Top Navbar Tablet (md sampai < lg) — 1 baris sticky */}
+      <header className="hidden md:block lg:hidden sticky top-0 z-30 border-b border-[var(--border-default)] bg-[var(--bg-surface)]">
+        <div className="px-6">
+          <div className="flex h-16 items-center justify-between gap-4">
+            <Link to="/pembeli/katalog" className="shrink-0 leading-tight">
+              <span className="block text-lg font-bold tracking-tight text-[var(--text-primary)]">
+                ColdChain OS
+              </span>
+              <span className="block text-xs text-[var(--text-secondary)]">
+                E-Katalog Pembeli
+              </span>
+            </Link>
+
+            <nav
+              aria-label="Navigasi Tablet Pembeli"
+              className="flex items-center gap-6 h-full"
+            >
+              {BUYER_NAV_ITEMS.map((item) => (
+                <NavLink
+                  key={`tablet-${item.to}`}
+                  to={item.to}
+                  className={({ isActive }) => {
+                    const active =
+                      isActive ||
+                      (item.to === '/pembeli/katalog' &&
+                        (location.pathname.startsWith('/pembeli/checkout') ||
+                          location.pathname.startsWith('/pembeli/keranjang')))
+                    return [
+                      'inline-flex items-center h-full px-2 text-sm whitespace-nowrap transition-colors border-b-2 -mb-px',
+                      active
+                        ? 'border-[var(--text-primary)] font-semibold text-[var(--text-primary)]'
+                        : 'border-transparent font-normal text-[var(--text-secondary)] hover:text-[var(--text-primary)]',
+                    ].join(' ')
+                  }}
+                >
+                  {item.label}
+                </NavLink>
+              ))}
+            </nav>
+
+            <div className="flex items-center gap-3 shrink-0">
+              <Link
+                to="/pembeli/checkout?view=cart"
+                aria-label={`Keranjang (${totalItemCount} item)`}
+                className="relative inline-flex h-10 w-10 items-center justify-center rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] transition-colors"
+              >
+                <ShoppingCart className="w-5 h-5" />
+                {totalItemCount > 0 ? (
+                  <span className="absolute top-0.5 right-0 inline-flex min-w-[18px] h-[18px] items-center justify-center rounded-[var(--radius-pill)] bg-[var(--btn-primary-bg)] px-1 text-[10px] font-bold leading-none text-[var(--btn-primary-text)]">
+                    {totalItemCount}
+                  </span>
+                ) : null}
+              </Link>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={handleSwitchRole}
+                className="rounded-xl px-4 py-2 text-xs font-semibold"
+              >
+                Keluar
+              </Button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      {/* Top Navbar Desktop (>= lg) — identik tanpa perubahan */}
+      <header className="hidden lg:block sticky top-0 z-30 border-b border-[var(--border-default)] bg-[var(--bg-surface)]">
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
           <div className="flex h-16 items-center justify-between gap-4">
             <Link to="/pembeli/katalog" className="shrink-0 leading-tight">

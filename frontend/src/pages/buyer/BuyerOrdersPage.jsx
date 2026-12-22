@@ -1,7 +1,8 @@
 import { Fragment, useEffect, useState } from 'react'
 import { Check } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
-import { confirmOrderReceipt, getOrders } from '../../services/api'
+import { useCart } from '../../context/CartContext'
+import { confirmOrderReceipt, getOrders, resetDemo } from '../../services/api'
 import { formatRupiah, formatWeight } from '../../utils/formatters'
 import Badge from '../../components/ui/Badge'
 import Button from '../../components/ui/Button'
@@ -191,10 +192,12 @@ function getMobileProgressConfig(status) {
 export default function BuyerOrdersPage() {
   const { refreshTrigger, triggerRefresh, showToast, handleApiError } =
     useAppData()
+  const { clearCart } = useCart()
 
   const [orders, setOrders] = useState([])
   const [loadingOrders, setLoadingOrders] = useState(true)
   const [confirmingOrderId, setConfirmingOrderId] = useState(null)
+  const [resettingDemo, setResettingDemo] = useState(false)
   const [selectedOrderId, setSelectedOrderId] = useState(null)
   const [cancelTargetOrder, setCancelTargetOrder] = useState(null)
   const [cancellingOrderId, setCancellingOrderId] = useState(null)
@@ -284,6 +287,23 @@ export default function BuyerOrdersPage() {
       }
     } catch {
       showToast('Gagal menyalin draf pesan ke clipboard.', 'error')
+    }
+  }
+
+  const handleResetDemo = async () => {
+    setResettingDemo(true)
+    try {
+      const result = await resetDemo()
+      clearCart()
+      await triggerRefresh()
+      showToast(
+        result?.message || 'Data demo dikembalikan ke kondisi awal.',
+        'success'
+      )
+    } catch (error) {
+      handleApiError(error, 'Gagal mereset data demo.')
+    } finally {
+      setResettingDemo(false)
     }
   }
 
@@ -506,8 +526,272 @@ export default function BuyerOrdersPage() {
         onClose={() => setCancelTargetOrder(null)}
       />
 
-      {/* ==================== TAMPILAN DESKTOP (>= md) ==================== */}
-      <div className="hidden md:block space-y-6">
+      {/* ==================== TAMPILAN TABLET (md sampai < lg) ==================== */}
+      <div className="hidden md:block lg:hidden space-y-5">
+        {/* Header 1 Baris: Pembeli + Pesanan Saya kiri, Reset Demo kanan */}
+        <header className="flex items-end justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-xs font-medium text-[var(--text-secondary)]">
+              Pembeli
+            </p>
+            <h1 className="mt-0.5 text-[28px] font-bold tracking-tight leading-tight text-[var(--text-primary)]">
+              Pesanan Saya
+            </h1>
+          </div>
+
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={resettingDemo}
+            onClick={handleResetDemo}
+            className="rounded-xl px-4 py-2.5 text-xs font-semibold shrink-0"
+          >
+            Reset Demo
+          </Button>
+        </header>
+
+        {/* Banner Simulasi 1 Baris */}
+        <SimulatedPaymentBar className="rounded-xl" />
+
+        {/* Daftar Kartu Pesanan Vertikal */}
+        {loadingOrders && orders.length === 0 ? (
+          <div className="space-y-4">
+            {[1, 2, 3].map((idx) => (
+              <div
+                key={`tablet-order-skeleton-${idx}`}
+                className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-3"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div className="h-5 w-32 rounded-[var(--radius-sm)] bg-[var(--bg-subtle)]" />
+                  <div className="h-5 w-20 rounded-[var(--radius-pill)] bg-[var(--bg-subtle)]" />
+                </div>
+                <div className="h-4 w-2/3 rounded-[var(--radius-sm)] bg-[var(--bg-subtle)]" />
+                <div className="h-6 w-full rounded-[var(--radius-sm)] bg-[var(--bg-subtle)]" />
+              </div>
+            ))}
+          </div>
+        ) : orders.length === 0 ? (
+          <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-8 text-center space-y-3">
+            <p className="text-sm text-[var(--text-secondary)]">
+              Belum ada pesanan yang tercatat.
+            </p>
+            <Button
+              variant="primary"
+              size="sm"
+              to="/pembeli/katalog"
+              className="rounded-xl px-5 py-2.5 text-xs font-semibold"
+            >
+              Lihat E-Katalog
+            </Button>
+          </section>
+        ) : (
+          <section
+            aria-label="Daftar pesanan pembeli tablet"
+            className="space-y-4"
+          >
+            {orders.map((order) => {
+              const steps =
+                order.order_type === 'PRE_ORDER'
+                  ? PRE_ORDER_STEPS
+                  : REGULER_STEPS
+              const activeStepIndex = steps.findIndex(
+                (s) => s.key === order.delivery_status
+              )
+              const shrinkageNote = getShrinkageAdjustmentNote(order)
+
+              const isShippingArrived =
+                order.delivery_status === 'SEDANG_DIKIRIM' &&
+                order.arrived_at != null
+              const isShippingOnWay =
+                order.delivery_status === 'SEDANG_DIKIRIM' &&
+                order.arrived_at == null
+              const isWaitingNegotiation =
+                order.delivery_status === 'MENUNGGU_NEGOSIASI'
+              const isReadyToShip = order.delivery_status === 'SIAP_DIKIRIM'
+
+              return (
+                <article
+                  key={`tablet-${order.order_id}`}
+                  className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-3.5"
+                >
+                  {/* Header Kartu + Metadata */}
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-3">
+                      <h2 className="text-base font-bold text-[var(--text-primary)]">
+                        {order.order_id}
+                      </h2>
+                      <Badge variant="neutral">{order.order_type}</Badge>
+                    </div>
+
+                    <p className="text-xs text-[var(--text-secondary)]">
+                      {buildOrderSubtitle(order)}
+                    </p>
+
+                    {shrinkageNote ? (
+                      <p className="text-xs text-[var(--text-secondary)] bg-[var(--bg-subtle)] border border-[var(--border-default)] rounded-[var(--radius-sm)] px-2.5 py-1.5 inline-block mt-1">
+                        {shrinkageNote}
+                      </p>
+                    ) : null}
+                  </div>
+
+                  {/* Stepper Progres Horizontal Rapi 1 Baris (834px tanpa terpotong) */}
+                  <ol className="flex items-center gap-2 w-full">
+                    {steps.map((step, index) => {
+                      const isDoneOrActive =
+                        activeStepIndex >= 0 && index <= activeStepIndex
+                      const isCurrent = index === activeStepIndex
+
+                      return (
+                        <Fragment key={`tablet-${order.order_id}-${step.key}`}>
+                          <li className="flex items-center gap-1.5 shrink-0">
+                            {isDoneOrActive ? (
+                              <span
+                                aria-hidden="true"
+                                className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[var(--btn-primary-bg)] text-[var(--btn-primary-text)] shrink-0"
+                              >
+                                <Check
+                                  className="w-3.5 h-3.5"
+                                  strokeWidth={2.5}
+                                />
+                              </span>
+                            ) : (
+                              <span
+                                aria-hidden="true"
+                                className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] text-xs font-medium text-[var(--text-secondary)] shrink-0"
+                              >
+                                {index + 1}
+                              </span>
+                            )}
+
+                            <span
+                              className={[
+                                'text-xs whitespace-nowrap',
+                                isCurrent
+                                  ? 'font-bold text-[var(--text-primary)]'
+                                  : isDoneOrActive
+                                    ? 'font-medium text-[var(--text-primary)]'
+                                    : 'font-normal text-[var(--text-secondary)]',
+                              ].join(' ')}
+                            >
+                              {step.label}
+                            </span>
+                          </li>
+
+                          {index < steps.length - 1 ? (
+                            <span
+                              aria-hidden="true"
+                              className={[
+                                'h-px flex-1 min-w-3 max-w-8',
+                                index < activeStepIndex
+                                  ? 'bg-[var(--border-dashed)]'
+                                  : 'bg-[var(--border-default)]',
+                              ].join(' ')}
+                            />
+                          ) : null}
+                        </Fragment>
+                      )
+                    })}
+                  </ol>
+
+                  {/* Keterangan Status & Tombol Konfirmasi Diterima (tanpa tombol/modal pembatalan) */}
+                  {isShippingArrived ? (
+                    <div className="space-y-3">
+                      <p className="text-xs font-medium text-[var(--text-primary)]">
+                        Pesanan telah tiba. Mohon konfirmasi jika barang sudah
+                        Anda terima.
+                      </p>
+                      <div className="flex justify-end">
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          loading={confirmingOrderId === order.order_id}
+                          onClick={() => handleConfirmReceipt(order.order_id)}
+                          className="rounded-xl px-5 py-2.5 text-xs font-semibold"
+                        >
+                          Konfirmasi Diterima
+                        </Button>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {isShippingOnWay ? (
+                    <div className="space-y-3">
+                      <p className="text-xs text-[var(--text-secondary)]">
+                        Pesanan sedang dalam perjalanan. Konfirmasi Diterima
+                        aktif setelah pesanan tiba di lokasi Anda.
+                      </p>
+                      <div className="flex justify-end">
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          disabled
+                          className="rounded-xl px-5 py-2.5 text-xs font-semibold"
+                        >
+                          Konfirmasi Diterima
+                        </Button>
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {isReadyToShip ? (
+                    <p className="text-xs text-[var(--text-secondary)]">
+                      Pesanan sudah disiapkan dan menunggu jadwal keberangkatan
+                      armada.
+                    </p>
+                  ) : null}
+
+                  {isWaitingNegotiation ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-medium text-[var(--text-primary)]">
+                        Menunggu pengelola menghubungi Anda untuk negosiasi (via
+                        WhatsApp).
+                      </p>
+                      {order.whatsapp_url || order.whatsapp_draft_message ? (
+                        <div className="flex items-center gap-3 shrink-0">
+                          {order.whatsapp_draft_message ? (
+                            <button
+                              type="button"
+                              onClick={() => handleCopyDraftMessage(order)}
+                              className="text-xs font-medium text-[var(--text-secondary)] underline underline-offset-2 hover:text-[var(--text-primary)]"
+                            >
+                              Salin Pesan
+                            </button>
+                          ) : null}
+                          {order.whatsapp_url ? (
+                            <a
+                              href={order.whatsapp_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="text-xs font-semibold text-[var(--text-primary)] underline underline-offset-2"
+                            >
+                              Buka WhatsApp
+                            </a>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </article>
+              )
+            })}
+          </section>
+        )}
+
+        {/* Tombol Kembali ke Katalog Rata Kanan */}
+        <div className="flex justify-end pt-1">
+          <Button
+            variant="secondary"
+            size="sm"
+            to="/pembeli/katalog"
+            className="rounded-xl px-5 py-2.5 text-xs font-semibold"
+          >
+            Kembali ke Katalog
+          </Button>
+        </div>
+      </div>
+
+      {/* ==================== TAMPILAN DESKTOP (>= lg) ==================== */}
+      <div className="hidden lg:block space-y-6">
         {/* Header Halaman */}
       <header>
         <p className="text-xs font-medium text-[var(--text-secondary)]">

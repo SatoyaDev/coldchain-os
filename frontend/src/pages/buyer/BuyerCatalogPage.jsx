@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { Minus, Plus } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
 import { useCart } from '../../context/CartContext'
@@ -41,7 +41,8 @@ function getCardDescription(tier) {
  * Mengikuti tata letak monokrom wireframe Pembeli – E-Katalog.
  */
 export default function BuyerCatalogPage() {
-  const { environment, refreshTrigger, showToast, handleApiError } =
+  const navigate = useNavigate()
+  const { environment, refreshTrigger, setRole, showToast, handleApiError } =
     useAppData()
   const {
     selectedDeliveryDate,
@@ -243,6 +244,11 @@ export default function BuyerCatalogPage() {
     )
   }
 
+  const handleBackToRoleSelect = () => {
+    setRole(null)
+    navigate('/')
+  }
+
   return (
     <>
       {/* Tampilan Mobile (< md) — Wireframe Monokrom 390px */}
@@ -388,8 +394,256 @@ export default function BuyerCatalogPage() {
         </section>
       </div>
 
-      {/* Tampilan Desktop (>= md) — identik tanpa perubahan */}
-      <div className="hidden md:block space-y-6">
+      {/* Tampilan Tablet (md sampai < lg) — Wireframe Monokrom 834px */}
+      <div className="hidden md:block lg:hidden space-y-5">
+        {/* Header 1 Baris + Subteks Lead Time */}
+        <header className="space-y-2">
+          <div className="flex items-end justify-between gap-4">
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-[var(--text-secondary)]">
+                Pembeli
+              </p>
+              <h1 className="mt-0.5 text-[28px] font-bold tracking-tight leading-tight text-[var(--text-primary)]">
+                E-Katalog Stroberi Bedugul
+              </h1>
+            </div>
+
+            <div className="flex items-center gap-3 shrink-0">
+              <label
+                htmlFor="tablet-catalog-delivery-date"
+                className="text-sm text-[var(--text-secondary)] whitespace-nowrap"
+              >
+                Tanggal kirim
+              </label>
+              <select
+                id="tablet-catalog-delivery-date"
+                value={useAutoDeliveryDate ? 'AUTO' : selectedDeliveryDate}
+                onChange={handleMobileDateChange}
+                className="h-10 min-w-[196px] rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3.5 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--text-primary)]"
+              >
+                <option value="AUTO">Otomatis per produk</option>
+                {mobileDateOptions.map((opt) => (
+                  <option key={`tablet-${opt.value}`} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+            Stok yang tampil hanya yang masih layak jual pada tanggal kirim
+            pilihan Anda. Lead time mengikuti kategori produk.
+          </p>
+        </header>
+
+        {/* Banner Simulasi Monokrom */}
+        <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] px-4 py-3 space-y-1.5">
+          <div className="flex justify-center">
+            <Badge
+              variant="outline"
+              uppercase
+              className="text-[10px] text-[var(--text-primary)]"
+            >
+              PEMBAYARAN DISIMULASIKAN
+            </Badge>
+          </div>
+          <p className="text-xs leading-snug text-[var(--text-primary)]">
+            Tidak ada transaksi uang sungguhan. Ini prototipe untuk demonstrasi.
+          </p>
+        </div>
+
+        {/* Grid 2 Kolom Kartu Produk Tablet */}
+        {loadingCatalog && products.length === 0 ? (
+          <div className="grid grid-cols-2 gap-4">
+            {[1, 2, 3, 4].map((idx) => (
+              <div
+                key={`tablet-cat-skeleton-${idx}`}
+                className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 space-y-3"
+              >
+                <div className="w-full aspect-[16/9] rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-default)]" />
+                <div className="h-5 w-20 rounded-[var(--radius-pill)] bg-[var(--bg-subtle)]" />
+                <div className="h-4 w-3/4 rounded-[var(--radius-sm)] bg-[var(--bg-subtle)]" />
+                <div className="h-6 w-1/2 rounded-[var(--radius-sm)] bg-[var(--bg-subtle)]" />
+                <div className="h-10 w-full rounded-xl bg-[var(--bg-subtle)]" />
+              </div>
+            ))}
+          </div>
+        ) : (
+          <section
+            aria-label="Daftar produk stroberi tablet"
+            className="grid grid-cols-2 gap-4"
+          >
+            {products.map((product) => {
+              const availKg = Number(product.available_stock_kg || 0)
+              const isOutOfStock = availKg <= 0
+              const displayTitle = formatCatalogDisplayTitle(product)
+              const shelfLifeText =
+                product.min_remaining_shelf_life_hours !== null &&
+                product.min_remaining_shelf_life_hours !== undefined
+                  ? formatHours(
+                      Math.round(product.min_remaining_shelf_life_hours)
+                    )
+                  : '-'
+
+              return (
+                <article
+                  key={`tablet-${product.product_id}`}
+                  className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 flex flex-col justify-between"
+                >
+                  <div>
+                    {/* Kotak Placeholder Monokrom */}
+                    <div className="w-full aspect-[16/9] rounded-xl bg-[var(--bg-subtle)] border border-[var(--border-default)] flex items-center justify-center text-xs text-[var(--text-secondary)]">
+                      Foto produk
+                    </div>
+
+                    {/* Pill Kategori */}
+                    <div className="mt-3.5">
+                      <Badge variant="neutral">
+                        {formatTierPillLabel(product.tier)}
+                      </Badge>
+                    </div>
+
+                    {/* Nama Produk & Harga */}
+                    <h2 className="mt-2.5 text-[15px] font-bold text-[var(--text-primary)]">
+                      {displayTitle}
+                    </h2>
+                    <p className="mt-1 text-xl font-bold tracking-tight text-[var(--text-primary)] tabular-nums">
+                      {formatRupiah(product.price_per_kg)} / kg
+                    </p>
+
+                    {/* Baris 2 Sisi Stok & Kesegaran */}
+                    <div className="mt-2.5 flex items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
+                      <span>Stok {formatWeight(availKg)}</span>
+                      <span>Segar ± {shelfLifeText}</span>
+                    </div>
+
+                    {/* Deskripsi Singkat */}
+                    <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)] min-h-[2.25rem]">
+                      {getCardDescription(product.tier)}
+                    </p>
+                  </div>
+
+                  {/* Baris Bawah Sejajar: Stepper Kiri + Tombol Primer Kanan */}
+                  <div className="mt-3.5 space-y-2">
+                    <div className="flex items-center gap-2.5">
+                      <div className="inline-flex items-center h-10 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-1 shrink-0">
+                        <button
+                          type="button"
+                          disabled={isOutOfStock}
+                          onClick={() => handleStepQty(product, -1)}
+                          aria-label={`Kurangi jumlah ${displayTitle}`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          <Minus className="w-3.5 h-3.5" />
+                        </button>
+
+                        <div className="flex items-center px-1">
+                          <input
+                            type="number"
+                            step="any"
+                            inputMode="decimal"
+                            disabled={isOutOfStock}
+                            aria-label={`Jumlah kg ${displayTitle} tablet`}
+                            value={qtyInputs[product.product_id] ?? ''}
+                            onChange={(e) =>
+                              handleQtyInputChange(
+                                product.product_id,
+                                e.target.value
+                              )
+                            }
+                            className="w-10 bg-transparent text-center text-sm font-medium text-[var(--text-primary)] focus:outline-none disabled:opacity-50 tabular-nums"
+                          />
+                          <span className="text-xs text-[var(--text-secondary)] pr-0.5">
+                            kg
+                          </span>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={isOutOfStock}
+                          onClick={() => handleStepQty(product, 1)}
+                          aria-label={`Tambah jumlah ${displayTitle}`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-subtle)] disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      <Button
+                        variant="primary"
+                        disabled={isOutOfStock}
+                        onClick={() => handleAddToCart(product)}
+                        className="flex-1 h-10 rounded-xl text-sm font-semibold px-3"
+                      >
+                        {isOutOfStock ? 'Stok Habis' : '+ Keranjang'}
+                      </Button>
+                    </div>
+
+                    {isOutOfStock ? (
+                      <p className="text-[11px] text-[var(--text-secondary)] leading-snug">
+                        Stok habis untuk tanggal ini.{' '}
+                        <Link
+                          to="/pembeli/checkout?mode=PRE_ORDER"
+                          className="underline font-medium text-[var(--text-primary)]"
+                        >
+                          Ajukan Pre-Order
+                        </Link>
+                      </p>
+                    ) : null}
+                  </div>
+                </article>
+              )
+            })}
+          </section>
+        )}
+
+        {/* Banner Pre-Order Penuh di Bawah Grid */}
+        <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-5 py-4 flex items-center justify-between gap-4">
+          <div className="min-w-0 space-y-0.5">
+            <h2 className="text-sm font-bold text-[var(--text-primary)]">
+              Butuh jumlah besar atau stok tidak cukup?
+            </h2>
+            <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+              Ajukan Pre-Order; pengelola hub akan menghubungi Anda untuk
+              negosiasi harga dan jadwal.
+            </p>
+          </div>
+
+          <Button
+            variant="secondary"
+            size="sm"
+            to="/pembeli/checkout?mode=PRE_ORDER"
+            className="rounded-xl px-5 py-2.5 text-xs font-semibold shrink-0"
+          >
+            Ajukan Pre-Order
+          </Button>
+        </section>
+
+        {/* Baris Aksi Bawah: Kembali ke Pilih Peran (kiri) & Lanjut ke Checkout (kanan) */}
+        <div className="flex items-center justify-between gap-4 pt-1">
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={handleBackToRoleSelect}
+            className="rounded-xl px-5 py-2.5 text-xs font-semibold"
+          >
+            Kembali ke Pilih Peran
+          </Button>
+
+          <Button
+            variant="primary"
+            size="sm"
+            to="/pembeli/checkout"
+            className="rounded-xl px-5 py-2.5 text-xs font-semibold"
+          >
+            Lanjut ke Checkout
+          </Button>
+        </div>
+      </div>
+
+      {/* Tampilan Desktop (>= lg) — identik tanpa perubahan */}
+      <div className="hidden lg:block space-y-6">
       {/* Header Halaman + Pemilih Tanggal Kirim */}
       <header className="space-y-2">
         <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
