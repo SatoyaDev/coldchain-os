@@ -101,6 +101,21 @@ function getMobileLocationText(batch) {
   return 'Hub'
 }
 
+function getTabletStatusBadge(batch) {
+  if (batch.status === 'MENUNGGU_KEPUTUSAN_ALOKASI') {
+    return 'MENUNGGU KEPUTUSAN'
+  }
+  return getMobileStatusBadge(batch)
+}
+
+function getCompactMaturityPill(maturityLevel, grade) {
+  const shortLabel =
+    maturityLevel === 'SIAP_EKSPOR'
+      ? 'SIAP EKSPOR'
+      : (MATURITY_LABELS[maturityLevel] || maturityLevel || '-').toUpperCase()
+  return `${shortLabel} · ${grade}`
+}
+
 function getActiveFlashSaleTier(batch, schedule) {
   if (!Array.isArray(schedule) || schedule.length === 0) {
     return null
@@ -133,12 +148,16 @@ export default function BatchDetailModal({
   onOpenAdvisory,
   onOpenUpdatePrice,
   hasActiveAdvisory = false,
+  disableEscapeClose = false,
   handleApiError,
 }) {
   const [weightLogs, setWeightLogs] = useState([])
   const [loadingLogs, setLoadingLogs] = useState(false)
 
   useEffect(() => {
+    if (disableEscapeClose) {
+      return undefined
+    }
     const onKeyDown = (event) => {
       if (event.key === 'Escape') {
         onClose()
@@ -146,7 +165,7 @@ export default function BatchDetailModal({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
+  }, [onClose, disableEscapeClose])
 
   useEffect(() => {
     if (!batch?.batch_id) {
@@ -542,9 +561,360 @@ export default function BatchDetailModal({
         </div>
       </div>
 
-      {/* Modal Desktop (>= md) — identik tanpa perubahan */}
+      {/* Tampilan Halaman Detail Batch Tablet (md sampai < lg) persis desain Stok – Detail Batch */}
+      <div className="hidden md:block lg:hidden space-y-5">
+        {/* Header 1 Baris Tablet */}
+        <header className="flex items-end justify-between gap-4">
+          <div>
+            <nav
+              aria-label="Breadcrumb detail batch"
+              className="flex items-center gap-1.5 text-xs text-[var(--text-secondary)]"
+            >
+              <button
+                type="button"
+                onClick={onClose}
+                className="font-medium hover:text-[var(--text-primary)] hover:underline"
+              >
+                Stok
+              </button>
+              <span aria-hidden="true">›</span>
+              <span>{batch.batch_id}</span>
+            </nav>
+            <h1 className="mt-0.5 text-2xl font-bold tracking-tight text-[var(--text-primary)]">
+              Detail Batch
+            </h1>
+          </div>
+
+          <Badge
+            uppercase
+            className="px-3 py-1 text-[11px] font-bold shrink-0"
+          >
+            {getTabletStatusBadge(batch)}
+          </Badge>
+        </header>
+
+        {/* Grid 2 Kolom Kartu Detail Batch Tablet */}
+        <div className="grid grid-cols-2 gap-4 items-start">
+          {/* Kolom Kiri: Ringkasan batch + Harga */}
+          <div className="space-y-4">
+            {/* Kartu Ringkasan batch */}
+            <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-[15px] font-bold text-[var(--text-primary)]">
+                  Ringkasan batch
+                </h2>
+                <Badge
+                  uppercase
+                  className="text-[10px] font-bold px-2.5 py-0.5 shrink-0"
+                >
+                  {getCompactMaturityPill(batch.maturity_level, batch.grade)}
+                </Badge>
+              </div>
+
+              <p className="text-xs text-[var(--text-secondary)]">
+                {batch.farmer_name} · {formatWeight(displayKg)} · di{' '}
+                {getMobileLocationText(batch)}
+              </p>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="text-[var(--text-secondary)]">
+                    Sisa umur simpan
+                  </span>
+                  <span className="font-bold text-[var(--text-primary)] tabular-nums">
+                    {hours === null ? '—' : formatHours(hours)}
+                  </span>
+                </div>
+                <div
+                  role="progressbar"
+                  aria-label={`Sisa umur simpan ${batch.batch_id}`}
+                  aria-valuenow={hours === null ? 0 : Math.round(hours)}
+                  aria-valuemin={0}
+                  aria-valuemax={MAX_SHELF_LIFE_HOURS}
+                  className="h-1.5 w-full rounded-[var(--radius-pill)] bg-[var(--progress-track)] overflow-hidden"
+                >
+                  <div
+                    className="h-full rounded-[var(--radius-pill)] bg-[var(--progress-fill)] transition-all"
+                    style={{ width: `${progressPercent}%` }}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <Badge
+                  uppercase
+                  className="text-[10px] font-bold px-2.5 py-1"
+                >
+                  {mobileSellableBadgeText}
+                </Badge>
+              </div>
+            </section>
+
+            {/* Kartu Harga (non-EKSPOR) atau Ringkasan Ekspor (EKSPOR) */}
+            {showMobilePricingCard ? (
+              <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-3">
+                <h2 className="text-[15px] font-bold text-[var(--text-primary)]">
+                  Harga
+                </h2>
+
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-xs text-[var(--text-secondary)]">
+                    Harga jual
+                  </span>
+                  <span className="text-2xl font-bold tracking-tight text-[var(--text-primary)] tabular-nums">
+                    {formatRupiah(batch.recommended_price_per_kg)} / kg
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs text-[var(--text-secondary)]">
+                    Harga dasar petani {formatRupiah(batch.floor_price_per_kg)}
+                  </span>
+                  <Badge
+                    uppercase
+                    className="text-[10px] font-bold px-2.5 py-0.5 shrink-0"
+                  >
+                    TERLINDUNGI
+                  </Badge>
+                </div>
+
+                {activeTier ? (
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    Tier diskon aktif: ≤ {activeTier.max_hours} jam, diskon{' '}
+                    {activeTier.discount_percent}%.
+                  </p>
+                ) : schedule && schedule.length > 0 ? (
+                  <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                    Jadwal flash sale:{' '}
+                    {schedule
+                      .map(
+                        (tier) =>
+                          `≤${tier.max_hours}j (${tier.discount_percent}% → ${formatRupiah(tier.price_per_kg)})`
+                      )
+                      .join(' · ')}
+                  </p>
+                ) : (
+                  <p className="text-xs text-[var(--text-secondary)]">
+                    Sumber harga:{' '}
+                    {batch.price_source === 'MANUAL'
+                      ? 'Manual (dikonfirmasi petani)'
+                      : 'Otomatis sesuai jadwal'}.
+                  </p>
+                )}
+              </section>
+            ) : (
+              <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-3">
+                <h2 className="text-[15px] font-bold text-[var(--text-primary)]">
+                  Informasi Ekspor &amp; Bobot
+                </h2>
+                <dl className="space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <dt className="text-[var(--text-secondary)]">Bobot awal</dt>
+                    <dd className="font-medium text-[var(--text-primary)] tabular-nums">
+                      {formatWeight(batch.weight_kg)}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <dt className="text-[var(--text-secondary)]">
+                      Harga dasar petani
+                    </dt>
+                    <dd className="font-medium text-[var(--text-primary)] tabular-nums">
+                      {formatRupiah(batch.floor_price_per_kg)} / kg
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <dt className="text-[var(--text-secondary)]">
+                      Status pengiriman
+                    </dt>
+                    <dd className="font-medium text-[var(--text-primary)] text-right">
+                      {String(batch.status || '-').replace(/_/g, ' ')}
+                    </dd>
+                  </div>
+                </dl>
+              </section>
+            )}
+          </div>
+
+          {/* Kolom Kanan: Rincian margin hub / kg + Saran AI */}
+          <div className="space-y-4">
+            {showMobilePricingCard ? (
+              <section
+                className={[
+                  'rounded-2xl border p-5 space-y-3',
+                  isNegativeMargin
+                    ? 'border-[var(--border-warning)] bg-[var(--bg-warning-subtle)]'
+                    : 'border-[var(--border-default)] bg-[var(--bg-surface)]',
+                ].join(' ')}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-[15px] font-bold text-[var(--text-primary)]">
+                    Rincian margin hub / kg
+                  </h2>
+                  {isNegativeMargin ? (
+                    <Badge
+                      uppercase
+                      variant="outline"
+                      className="bg-[var(--bg-surface)] text-[10px] font-bold text-[var(--text-primary)] shrink-0"
+                    >
+                      NEGATIF
+                    </Badge>
+                  ) : (
+                    <Badge
+                      uppercase
+                      className="text-[10px] font-bold shrink-0"
+                    >
+                      POSITIF
+                    </Badge>
+                  )}
+                </div>
+
+                <dl className="space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <dt className="text-[var(--text-secondary)]">
+                      Harga jual (setelah diskon)
+                    </dt>
+                    <dd className="font-medium text-[var(--text-primary)] tabular-nums">
+                      {formatRupiah(batch.recommended_price_per_kg)}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <dt className="text-[var(--text-secondary)]">
+                      Harga dasar petani (dilindungi)
+                    </dt>
+                    <dd className="font-medium text-[var(--text-primary)] tabular-nums">
+                      − {formatRupiah(batch.floor_price_per_kg)}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <dt className="text-[var(--text-secondary)]">
+                      Biaya logistik &amp; penyimpanan
+                    </dt>
+                    <dd className="font-medium text-[var(--text-primary)] tabular-nums">
+                      −{' '}
+                      {formatRupiah(
+                        batch.estimated_logistics_and_storage_cost_per_kg
+                      )}
+                    </dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 pt-1 font-bold text-[var(--text-primary)]">
+                    <dt>Margin hub</dt>
+                    <dd className="tabular-nums">
+                      {isNegativeMargin
+                        ? `− ${formatRupiah(Math.abs(netMargin))}`
+                        : formatRupiah(netMargin)}
+                    </dd>
+                  </div>
+                </dl>
+
+                <p className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                  {isNegativeMargin
+                    ? 'Petani tetap menerima harga dasar penuh. Selisih negatif ini mengurangi kas kelompok tani (hub dikelola kelompok tani).'
+                    : 'Petani tetap menerima harga dasar penuh. Selisih positif ini menjadi tambahan kas kelompok tani (hub dikelola kelompok tani).'}
+                </p>
+              </section>
+            ) : null}
+
+            {/* Kartu Saran AI (border putus-putus) */}
+            {aiAdviceMessage ? (
+              <section className="rounded-2xl border border-dashed border-[var(--border-dashed)] bg-[var(--bg-surface)] p-5 space-y-3">
+                <AiBadge />
+                <h2 className="text-[15px] font-bold text-[var(--text-primary)]">
+                  Saran AI
+                </h2>
+                <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                  {aiAdviceMessage}
+                </p>
+              </section>
+            ) : null}
+
+            {/* Riwayat Timbang Ulang bila ada */}
+            {!loadingLogs && weightLogs.length > 0 ? (
+              <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-2.5">
+                <h2 className="text-sm font-bold text-[var(--text-primary)]">
+                  Riwayat timbang ulang ({weightLogs.length})
+                </h2>
+                <div className="space-y-1.5">
+                  {weightLogs.slice(0, 3).map((log) => (
+                    <p
+                      key={`tablet-log-${log.log_id}`}
+                      className="text-xs leading-relaxed text-[var(--text-secondary)]"
+                    >
+                      {SHRINKAGE_REASON_LABELS[log.reason] || log.reason}:{' '}
+                      {formatWeight(log.expected_kg)} →{' '}
+                      {formatWeight(log.actual_kg)} (susut{' '}
+                      {formatWeight(log.shrinkage_kg)})
+                    </p>
+                  ))}
+                </div>
+              </section>
+            ) : null}
+          </div>
+        </div>
+
+        {/* Baris Aksi Bawah Tablet */}
+        <div className="flex items-center justify-between gap-3 pt-1">
+          <div>
+            {isCatalogAvailable ? (
+              <Button
+                variant="secondary"
+                onClick={() => onOpenUpdatePrice?.(batch)}
+                className="rounded-xl px-5"
+              >
+                Ubah Harga
+              </Button>
+            ) : canRecordOfflineSale && !hasActiveAdvisory ? (
+              <Button
+                variant="secondary"
+                onClick={() => onOpenOfflineSale?.(batch)}
+                className="rounded-xl px-5"
+              >
+                Catat Penjualan Offline
+              </Button>
+            ) : (
+              <Button
+                variant="secondary"
+                onClick={onClose}
+                className="rounded-xl px-5"
+              >
+                Kembali ke Stok
+              </Button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            {hasActiveAdvisory ? (
+              <Button
+                variant="primary"
+                onClick={() => onOpenAdvisory?.(batch)}
+                className="rounded-xl px-5"
+              >
+                Buka Pilihan Advisory
+              </Button>
+            ) : isPendingAlloc ? (
+              <Button
+                variant="primary"
+                to="/hub/input-setoran?step=3"
+                onClick={onClose}
+                className="rounded-xl px-5"
+              >
+                Tinjau Alokasi
+              </Button>
+            ) : canRecordOfflineSale && isCatalogAvailable ? (
+              <Button
+                variant="secondary"
+                onClick={() => onOpenOfflineSale?.(batch)}
+                className="rounded-xl px-5"
+              >
+                Catat Penjualan Offline
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      </div>
+
+      {/* Modal Desktop (>= lg) — identik tanpa perubahan */}
       <div
-        className="hidden md:flex fixed inset-0 z-40 items-center justify-center bg-[var(--text-primary)]/45 p-4"
+        className="hidden lg:flex fixed inset-0 z-40 items-center justify-center bg-[var(--text-primary)]/45 p-4"
         onClick={onClose}
         role="dialog"
         aria-modal="true"
