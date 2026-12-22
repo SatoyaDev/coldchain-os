@@ -18,7 +18,7 @@ const MOBILE_BUYER_BOTTOM_NAV_ITEMS = [
  * Layout monokrom untuk rute Pembeli (/pembeli/*) sesuai wireframe Komponen.
  */
 export default function BuyerLayout() {
-  const { setRole } = useAppData()
+  const { setRole, orders } = useAppData()
   const { totalItemCount } = useCart()
   const location = useLocation()
   const navigate = useNavigate()
@@ -34,6 +34,10 @@ export default function BuyerLayout() {
     location.pathname.startsWith('/pembeli/pesanan/')
 
   const mobilePageTitle = isOrdersRoute ? 'Pesanan Saya' : 'E-Katalog'
+  const mobileOrderCount = Array.isArray(orders) ? orders.length : 0
+  const mobilePageSubtitle = isOrdersRoute
+    ? `${mobileOrderCount} pesanan`
+    : 'Stroberi Bedugul'
 
   const mainClassName = isMobileFocusRoute
     ? 'flex-1 mx-auto w-full max-w-6xl px-0 py-0 md:px-6 md:py-7'
@@ -55,7 +59,7 @@ export default function BuyerLayout() {
                 {mobilePageTitle}
               </span>
               <span className="block text-[11px] text-[var(--text-secondary)] truncate">
-                Stroberi Bedugul
+                {mobilePageSubtitle}
               </span>
             </div>
 

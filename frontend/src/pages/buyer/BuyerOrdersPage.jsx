@@ -6,6 +6,8 @@ import { formatRupiah, formatWeight } from '../../utils/formatters'
 import Badge from '../../components/ui/Badge'
 import Button from '../../components/ui/Button'
 import SimulatedPaymentBar from '../../components/buyer/SimulatedPaymentBar'
+import BuyerOrderDetailMobile from '../../components/buyer/BuyerOrderDetailMobile'
+import CancelOrderSheet from '../../components/buyer/CancelOrderSheet'
 import {
   copyTextToClipboard,
   formatShortDayMonth,
@@ -98,17 +100,104 @@ function getShrinkageAdjustmentNote(order) {
   )}.`
 }
 
+const MOBILE_STATUS_PILL_LABELS = {
+  MENUNGGU_NEGOSIASI: 'MENUNGGU NEGOSIASI',
+  SEDANG_DISIAPKAN: 'DISIAPKAN',
+  SIAP_DIKIRIM: 'SIAP DIKIRIM',
+  SEDANG_DIKIRIM: 'DIKIRIM',
+  SELESAI: 'SELESAI',
+  DIBATALKAN: 'DIBATALKAN',
+}
+
+function getMobileOrderCompactItems(order) {
+  const items = Array.isArray(order?.items) ? order.items : []
+  if (items.length === 0) {
+    return '-'
+  }
+  return items
+    .map((it) => {
+      const billableKg =
+        it.actual_qty_kg !== null && it.actual_qty_kg !== undefined
+          ? it.actual_qty_kg
+          : it.qty_kg
+      return `${formatWeight(billableKg)} ${formatShortProductLabel(it)}`
+    })
+    .join(', ')
+}
+
+function buildMobileOrderSummary(order) {
+  const items = Array.isArray(order?.items) ? order.items : []
+  const compactItems = getMobileOrderCompactItems(order)
+  const destinationName =
+    order.delivery_location_name || order.buyer_name || 'Pembeli'
+
+  if (order.delivery_status === 'SEDANG_DIKIRIM') {
+    const pricePart =
+      items.length === 1
+        ? `${formatRupiah(items[0].price_per_kg)} / kg`
+        : formatRupiah(order.total_amount)
+    return `${destinationName} · ${compactItems} · ${pricePart}`
+  }
+
+  if (order.delivery_status === 'MENUNGGU_NEGOSIASI') {
+    return `${compactItems} · diminta kirim ${formatShortDayMonth(
+      order.requested_delivery_date
+    )}`
+  }
+
+  if (
+    order.delivery_status === 'SEDANG_DISIAPKAN' ||
+    order.delivery_status === 'SIAP_DIKIRIM'
+  ) {
+    return `${compactItems} · kirim ${formatShortDayMonth(
+      order.delivery_date || order.requested_delivery_date
+    )}`
+  }
+
+  if (order.delivery_status === 'SELESAI') {
+    return `${compactItems} · diterima ${formatShortDayMonth(
+      order.received_at || order.delivery_date
+    )}`
+  }
+
+  if (order.delivery_status === 'DIBATALKAN') {
+    return `${compactItems} · dibatalkan`
+  }
+
+  return compactItems
+}
+
+function getMobileProgressConfig(status) {
+  switch (status) {
+    case 'MENUNGGU_NEGOSIASI':
+      return { total: 5, filled: 1 }
+    case 'SEDANG_DISIAPKAN':
+      return { total: 4, filled: 1 }
+    case 'SIAP_DIKIRIM':
+      return { total: 4, filled: 2 }
+    case 'SEDANG_DIKIRIM':
+      return { total: 4, filled: 3 }
+    case 'SELESAI':
+      return { total: 4, filled: 4 }
+    default:
+      return null
+  }
+}
+
 /**
  * Halaman Pesanan Saya untuk Pembeli (rute /pembeli/pesanan).
  * Mengikuti wireframe Pembeli – Pesanan Saya.
  */
 export default function BuyerOrdersPage() {
-  const { refreshTrigger, refreshAllData, showToast, handleApiError } =
+  const { refreshTrigger, triggerRefresh, showToast, handleApiError } =
     useAppData()
 
   const [orders, setOrders] = useState([])
   const [loadingOrders, setLoadingOrders] = useState(true)
   const [confirmingOrderId, setConfirmingOrderId] = useState(null)
+  const [selectedOrderId, setSelectedOrderId] = useState(null)
+  const [cancelTargetOrder, setCancelTargetOrder] = useState(null)
+  const [cancellingOrderId, setCancellingOrderId] = useState(null)
 
   useEffect(() => {
     let cancelled = false
@@ -153,7 +242,7 @@ export default function BuyerOrdersPage() {
         `Pesanan ${orderId} telah dikonfirmasi diterima dan berstatus Selesai.`,
         'success'
       )
-      await refreshAllData()
+      await triggerRefresh()
     } catch (error) {
       handleApiError(error, 'Gagal mengonfirmasi penerimaan pesanan.')
     } finally {
@@ -169,6 +258,22 @@ export default function BuyerOrdersPage() {
     )
   }
 
+  const handleConfirmCancelMobile = (order) => {
+    if (!order) {
+      return
+    }
+    setCancellingOrderId(order.order_id)
+    try {
+      handleCancelOrderClick(order.order_id)
+      setCancelTargetOrder(null)
+    } finally {
+      setCancellingOrderId(null)
+    }
+  }
+
+  const selectedOrder =
+    orders.find((order) => order.order_id === selectedOrderId) || null
+
   const handleCopyDraftMessage = async (order) => {
     try {
       const ok = await copyTextToClipboard(order.whatsapp_draft_message)
@@ -183,8 +288,227 @@ export default function BuyerOrdersPage() {
   }
 
   return (
-    <div className="space-y-6">
-      {/* Header Halaman */}
+    <>
+      {/* ==================== TAMPILAN MOBILE (< md) ==================== */}
+      <div className="md:hidden space-y-3">
+        {/* Banner simulasi monokrom */}
+        <div className="rounded-xl bg-[var(--bg-subtle)] p-3.5 flex items-center gap-3">
+          <span className="inline-flex items-center justify-center rounded-[var(--radius-pill)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-[var(--text-primary)] shrink-0">
+            PEMBAYARAN DISIMULASIKAN
+          </span>
+          <p className="text-xs leading-snug text-[var(--text-primary)]">
+            Tanpa transaksi uang sungguhan.
+          </p>
+        </div>
+
+        {/* Daftar Kartu Pesanan Mobile */}
+        {loadingOrders && orders.length === 0 ? (
+          <div className="space-y-3 pb-24">
+            {[1, 2, 3].map((idx) => (
+              <div
+                key={`mobile-order-skeleton-${idx}`}
+                className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="h-5 w-36 rounded-[var(--radius-sm)] bg-[var(--bg-subtle)]" />
+                  <div className="h-5 w-20 rounded-[var(--radius-pill)] bg-[var(--bg-subtle)]" />
+                </div>
+                <div className="h-4 w-3/4 rounded-[var(--radius-sm)] bg-[var(--bg-subtle)]" />
+                <div className="h-1.5 w-full rounded-full bg-[var(--bg-subtle)]" />
+              </div>
+            ))}
+          </div>
+        ) : orders.length === 0 ? (
+          <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 text-center space-y-3">
+            <p className="text-sm font-semibold text-[var(--text-primary)]">
+              Belum ada pesanan
+            </p>
+            <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+              Pesanan stroberi Anda akan muncul di sini setelah checkout dari
+              E-Katalog.
+            </p>
+            <div className="pt-1">
+              <Button
+                variant="primary"
+                fullWidth
+                to="/pembeli/katalog"
+                className="rounded-xl py-3 text-sm font-semibold"
+              >
+                Lihat E-Katalog
+              </Button>
+            </div>
+          </section>
+        ) : (
+          <section
+            aria-label="Daftar pesanan pembeli mobile"
+            className="space-y-3 pb-24"
+          >
+            {orders.map((order) => {
+              const statusPillLabel =
+                MOBILE_STATUS_PILL_LABELS[order.delivery_status] ||
+                order.delivery_status
+              const summaryText = buildMobileOrderSummary(order)
+              const progressConfig = getMobileProgressConfig(
+                order.delivery_status
+              )
+              const isShipping = order.delivery_status === 'SEDANG_DIKIRIM'
+              const isShippingArrived = isShipping && order.arrived_at != null
+              const isWaitingNegotiation =
+                order.delivery_status === 'MENUNGGU_NEGOSIASI'
+              const isPreparing = order.delivery_status === 'SEDANG_DISIAPKAN'
+              const isCancelled = order.delivery_status === 'DIBATALKAN'
+
+              return (
+                <article
+                  key={`mobile-${order.order_id}`}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => setSelectedOrderId(order.order_id)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault()
+                      setSelectedOrderId(order.order_id)
+                    }
+                  }}
+                  className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-4 space-y-2.5 cursor-pointer active:bg-[var(--bg-subtle)] transition-colors"
+                >
+                  {/* Baris 1: ID + tipe di kiri, status pill di kanan */}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 flex-wrap min-w-0">
+                      <h2 className="text-[15px] font-bold tracking-tight text-[var(--text-primary)]">
+                        {order.order_id}
+                      </h2>
+                      <span className="inline-flex items-center justify-center rounded-[var(--radius-pill)] border border-[var(--border-default)] bg-[var(--bg-subtle)] px-2.5 py-0.5 text-[11px] font-semibold tracking-wide text-[var(--text-primary)]">
+                        {order.order_type}
+                      </span>
+                    </div>
+                    <span className="inline-flex items-center justify-center rounded-[var(--radius-pill)] border border-[var(--border-default)] bg-[var(--bg-subtle)] px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-[var(--text-primary)] shrink-0">
+                      {statusPillLabel}
+                    </span>
+                  </div>
+
+                  {/* Baris 2: Ringkasan muted */}
+                  <p className="text-xs leading-relaxed text-[var(--text-secondary)] break-words">
+                    {summaryText}
+                  </p>
+
+                  {/* Baris 3: Progress bar bersegmen atau keterangan dibatalkan */}
+                  {isCancelled ? (
+                    <p className="text-xs text-[var(--text-secondary)]">
+                      Pesanan dibatalkan.
+                    </p>
+                  ) : progressConfig ? (
+                    <div
+                      aria-label={`Progres pesanan ${progressConfig.filled} dari ${progressConfig.total}`}
+                      className={[
+                        'grid gap-1.5 pt-0.5',
+                        progressConfig.total === 5
+                          ? 'grid-cols-5'
+                          : 'grid-cols-4',
+                      ].join(' ')}
+                    >
+                      {Array.from({ length: progressConfig.total }).map(
+                        (_, segIdx) => (
+                          <span
+                            key={`seg-${order.order_id}-${segIdx}`}
+                            aria-hidden="true"
+                            className={[
+                              'h-1 rounded-full',
+                              segIdx < progressConfig.filled
+                                ? 'bg-[var(--progress-fill)]'
+                                : 'bg-[var(--progress-track)]',
+                            ].join(' ')}
+                          />
+                        )
+                      )}
+                    </div>
+                  ) : null}
+
+                  {/* Baris 4: Catatan & tombol aksi sesuai status */}
+                  {isShipping ? (
+                    <div
+                      className="space-y-2.5 pt-0.5"
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      <p className="text-xs leading-snug text-[var(--text-secondary)]">
+                        {isShippingArrived
+                          ? 'Tekan setelah pesanan tiba dan Anda terima.'
+                          : 'Pesanan sedang dalam perjalanan. Tombol aktif setelah pesanan tiba.'}
+                      </p>
+                      <Button
+                        type="button"
+                        variant="primary"
+                        fullWidth
+                        disabled={!isShippingArrived}
+                        loading={confirmingOrderId === order.order_id}
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          handleConfirmReceipt(order.order_id)
+                        }}
+                        className="rounded-xl py-3 text-sm font-semibold"
+                      >
+                        Pesanan Selesai
+                      </Button>
+                    </div>
+                  ) : null}
+
+                  {isWaitingNegotiation ? (
+                    <p className="text-xs leading-snug text-[var(--text-secondary)] pt-0.5">
+                      Pengelola akan menghubungi Anda via WhatsApp.
+                    </p>
+                  ) : null}
+
+                  {isPreparing ? (
+                    <div
+                      className="pt-0.5"
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        fullWidth
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          setCancelTargetOrder(order)
+                        }}
+                        className="rounded-xl py-3 text-sm font-semibold"
+                      >
+                        Batalkan Pesanan
+                      </Button>
+                    </div>
+                  ) : null}
+                </article>
+              )
+            })}
+          </section>
+        )}
+      </div>
+
+      {/* Sub-layar Penuh Detail Pesanan Mobile (< md) */}
+      <BuyerOrderDetailMobile
+        order={selectedOrder}
+        confirmingOrderId={confirmingOrderId}
+        isCancelSheetOpen={Boolean(cancelTargetOrder)}
+        onClose={() => setSelectedOrderId(null)}
+        onConfirmReceipt={handleConfirmReceipt}
+        onOpenCancelSheet={(order) => setCancelTargetOrder(order)}
+      />
+
+      {/* Bottom Sheet Batalkan Pesanan Mobile (< md) */}
+      <CancelOrderSheet
+        key={cancelTargetOrder?.order_id || 'cancel-sheet-closed'}
+        order={cancelTargetOrder}
+        loading={
+          Boolean(cancelTargetOrder) &&
+          cancellingOrderId === cancelTargetOrder.order_id
+        }
+        onConfirm={handleConfirmCancelMobile}
+        onClose={() => setCancelTargetOrder(null)}
+      />
+
+      {/* ==================== TAMPILAN DESKTOP (>= md) ==================== */}
+      <div className="hidden md:block space-y-6">
+        {/* Header Halaman */}
       <header>
         <p className="text-xs font-medium text-[var(--text-secondary)]">
           Pembeli
@@ -409,6 +733,7 @@ export default function BuyerOrdersPage() {
           })}
         </section>
       )}
-    </div>
+      </div>
+    </>
   )
 }
