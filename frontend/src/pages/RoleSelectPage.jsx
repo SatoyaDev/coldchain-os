@@ -1,5 +1,6 @@
 import { useNavigate } from 'react-router-dom'
 import { useAppData } from '../context/AppDataContext'
+import AiBadge from '../components/ui/AiBadge'
 import Button from '../components/ui/Button'
 
 /**
@@ -86,22 +87,27 @@ export default function RoleSelectPage() {
         </main>
       </div>
 
-      {/* Tampilan Desktop (>= md) — identik tanpa perubahan */}
-      <div className="hidden md:flex min-h-screen flex-col items-center justify-center px-4 sm:px-6 py-12">
+      {/* Tampilan Tablet (md..<lg) & Desktop (>=lg) */}
+      <div className="hidden md:flex min-h-screen flex-col items-center justify-center px-8 lg:px-6 py-12">
         <div className="w-full max-w-3xl flex flex-col items-center">
-          <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-[var(--text-primary)] text-center">
+          <h1 className="text-4xl font-bold tracking-tight text-[var(--text-primary)] text-center">
             ColdChain OS
           </h1>
 
-          <div className="mt-10 w-full grid grid-cols-1 md:grid-cols-2 gap-6">
+          {/* Pill AI khusus Tablet (md..<lg) */}
+          <div className="mt-4 lg:hidden">
+            <AiBadge />
+          </div>
+
+          <div className="mt-9 lg:mt-10 w-full grid grid-cols-2 gap-6 items-start lg:items-stretch">
             {/* Kartu Pengelola Hub */}
-            <section className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 sm:p-7 flex flex-col justify-between">
+            <section className="rounded-2xl lg:rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 lg:p-7 flex flex-col justify-between">
               <div>
-                <div className="w-14 h-14 rounded-[var(--radius-lg)] bg-[var(--bg-subtle)] flex items-center justify-center text-xs font-medium text-[var(--text-secondary)] select-none">
+                <div className="w-14 h-14 rounded-xl lg:rounded-[var(--radius-lg)] bg-[var(--bg-subtle)] border border-[var(--border-default)] lg:border-0 flex items-center justify-center text-xs font-medium text-[var(--text-secondary)] select-none">
                   ikon
                 </div>
 
-                <h2 className="mt-5 text-xl font-bold text-[var(--text-primary)]">
+                <h2 className="mt-4 lg:mt-5 text-xl font-bold text-[var(--text-primary)]">
                   Pengelola Hub
                 </h2>
                 <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
@@ -111,20 +117,25 @@ export default function RoleSelectPage() {
               </div>
 
               <div className="mt-6">
-                <Button variant="primary" fullWidth onClick={handleSelectHub}>
+                <Button
+                  variant="primary"
+                  fullWidth
+                  onClick={handleSelectHub}
+                  className="rounded-xl py-3 font-semibold lg:rounded-[var(--radius-md)] lg:py-2.5 lg:font-medium"
+                >
                   Masuk sebagai Pengelola Hub
                 </Button>
               </div>
             </section>
 
             {/* Kartu Pembeli */}
-            <section className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 sm:p-7 flex flex-col justify-between">
+            <section className="rounded-2xl lg:rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 lg:p-7 flex flex-col justify-between">
               <div>
-                <div className="w-14 h-14 rounded-[var(--radius-lg)] bg-[var(--bg-subtle)] flex items-center justify-center text-xs font-medium text-[var(--text-secondary)] select-none">
+                <div className="w-14 h-14 rounded-xl lg:rounded-[var(--radius-lg)] bg-[var(--bg-subtle)] border border-[var(--border-default)] lg:border-0 flex items-center justify-center text-xs font-medium text-[var(--text-secondary)] select-none">
                   ikon
                 </div>
 
-                <h2 className="mt-5 text-xl font-bold text-[var(--text-primary)]">
+                <h2 className="mt-4 lg:mt-5 text-xl font-bold text-[var(--text-primary)]">
                   Pembeli
                 </h2>
                 <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
@@ -134,7 +145,12 @@ export default function RoleSelectPage() {
               </div>
 
               <div className="mt-6">
-                <Button variant="primary" fullWidth onClick={handleSelectBuyer}>
+                <Button
+                  variant="primary"
+                  fullWidth
+                  onClick={handleSelectBuyer}
+                  className="rounded-xl py-3 font-semibold lg:rounded-[var(--radius-md)] lg:py-2.5 lg:font-medium"
+                >
                   Masuk sebagai Pembeli
                 </Button>
               </div>

@@ -50,16 +50,23 @@ const DEFAULT_GRADE_PRICING = {
 }
 
 const STEP_META = [
-  { number: 1, label: 'Setoran', title: 'Langkah 1: Daftar Setoran' },
+  {
+    number: 1,
+    label: 'Setoran',
+    title: 'Langkah 1: Daftar Setoran',
+    tabletTitle: 'Langkah 1: Daftar Setoran',
+  },
   {
     number: 2,
     label: 'Harga',
     title: 'Langkah 2: Penentuan Harga per Grade',
+    tabletTitle: 'Langkah 2: Penentuan Harga',
   },
   {
     number: 3,
     label: 'Alokasi',
     title: 'Langkah 3: Rekomendasi Alokasi per Batch',
+    tabletTitle: 'Langkah 3: Rekomendasi Alokasi',
   },
 ]
 
@@ -494,29 +501,33 @@ export default function HubSetoranPage() {
         </div>
       </div>
 
-      {/* Header Halaman + Stepper 3 Langkah Desktop (>= md) — identik tanpa perubahan */}
-      <header className="hidden md:flex md:items-end justify-between gap-4">
-        <div>
+      {/* Header Halaman + Stepper 3 Langkah Tablet (md..<lg) & Desktop (>=lg) */}
+      <header className="hidden md:flex items-center lg:items-end justify-between gap-4">
+        <div className="min-w-0">
           <p className="text-xs font-medium text-[var(--text-secondary)]">
             Input Setoran
           </p>
-          <h1 className="mt-0.5 text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)]">
-            {currentStepMeta.title}
+          <h1 className="mt-0.5 text-2xl lg:text-3xl font-bold tracking-tight text-[var(--text-primary)]">
+            <span className="lg:hidden">{currentStepMeta.tabletTitle}</span>
+            <span className="hidden lg:inline">{currentStepMeta.title}</span>
           </h1>
         </div>
 
         {/* Stepper (1) Setoran — (2) Harga — (3) Alokasi */}
-        <nav aria-label="Langkah input setoran" className="flex items-center">
-          <ol className="flex items-center gap-2 sm:gap-3">
+        <nav
+          aria-label="Langkah input setoran"
+          className="flex items-center shrink-0"
+        >
+          <ol className="flex items-center gap-2.5 lg:gap-3">
             {STEP_META.map((item, idx) => {
               const isActive = item.number === step
               const isPast = item.number < step
               return (
                 <li
                   key={item.number}
-                  className="flex items-center gap-2 sm:gap-3"
+                  className="flex items-center gap-2.5 lg:gap-3"
                 >
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5 lg:gap-2">
                     <span
                       className={[
                         'inline-flex items-center justify-center w-6 h-6 rounded-full text-xs font-bold transition-colors',
@@ -531,7 +542,7 @@ export default function HubSetoranPage() {
                     </span>
                     <span
                       className={[
-                        'text-xs sm:text-sm whitespace-nowrap',
+                        'text-xs lg:text-sm whitespace-nowrap',
                         isActive
                           ? 'font-bold text-[var(--text-primary)]'
                           : 'font-medium text-[var(--text-secondary)]',
@@ -544,7 +555,7 @@ export default function HubSetoranPage() {
                   {idx < STEP_META.length - 1 ? (
                     <span
                       aria-hidden="true"
-                      className="h-px w-6 sm:w-10 bg-[var(--border-default)]"
+                      className="h-px w-6 lg:w-10 bg-[var(--border-default)]"
                     />
                   ) : null}
                 </li>

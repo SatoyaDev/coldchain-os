@@ -15,6 +15,7 @@ import {
   formatTemp,
   formatWeight,
 } from '../../utils/formatters'
+import AiBadge from '../../components/ui/AiBadge'
 import Badge from '../../components/ui/Badge'
 import Button from '../../components/ui/Button'
 import DecisionCard from '../../components/ui/DecisionCard'
@@ -97,6 +98,87 @@ function getColdStorageTempSubtext(csSim) {
     return `Waspada · aman ${minSafe}–${maxSafe} °C`
   }
   return `Aman ${minSafe}–${maxSafe} °C`
+}
+
+function HubDecisionItem({
+  variant = 'task',
+  title,
+  badge,
+  description,
+  primaryButtonProps,
+  secondaryButtonProps,
+}) {
+  const isAi = variant === 'ai'
+  const { label: primaryLabel, ...primaryRest } = primaryButtonProps
+  const { label: secondaryLabel, ...secondaryRest } = secondaryButtonProps
+
+  return (
+    <>
+      {/* Kartu Keputusan Tablet (md sampai < lg): tombol bertumpuk lebar penuh */}
+      <article
+        className={[
+          'lg:hidden rounded-2xl p-5 space-y-3.5',
+          isAi
+            ? 'border border-dashed border-[var(--border-dashed)] bg-[var(--bg-subtle)]/35'
+            : 'border border-[var(--border-default)] bg-[var(--bg-surface)]',
+        ].join(' ')}
+      >
+        {isAi ? <AiBadge /> : null}
+        <div className="space-y-2">
+          <h3 className="text-[15px] font-bold text-[var(--text-primary)] leading-snug">
+            {title}
+          </h3>
+          {badge ? (
+            <div>
+              <Badge uppercase>{badge}</Badge>
+            </div>
+          ) : null}
+        </div>
+        <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+          {description}
+        </p>
+        <div className="pt-1 flex flex-col gap-2">
+          <Button
+            variant="primary"
+            size="sm"
+            fullWidth
+            className="rounded-xl py-2.5 text-xs font-semibold"
+            {...primaryRest}
+          >
+            {primaryLabel}
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            fullWidth
+            className="rounded-xl py-2.5 text-xs font-semibold"
+            {...secondaryRest}
+          >
+            {secondaryLabel}
+          </Button>
+        </div>
+      </article>
+
+      {/* Kartu Keputusan Desktop (>= lg) — identik tanpa perubahan */}
+      <DecisionCard
+        className="hidden lg:flex"
+        variant={variant}
+        title={title}
+        badge={badge}
+        description={description}
+        actions={
+          <>
+            <Button variant="primary" size="sm" {...primaryRest}>
+              {primaryLabel}
+            </Button>
+            <Button variant="secondary" size="sm" {...secondaryRest}>
+              {secondaryLabel}
+            </Button>
+          </>
+        }
+      />
+    </>
+  )
 }
 
 /**
@@ -719,253 +801,243 @@ export default function HubDashboardPage() {
         </section>
       </div>
 
-      {/* Tampilan Desktop (>= md) — identik tanpa perubahan */}
-      <div className="hidden md:block space-y-7">
-      {/* Header Halaman */}
-      <header>
-        <p className="text-xs font-medium text-[var(--text-secondary)]">
-          Pengelola Hub
-        </p>
-        <h1 className="mt-0.5 text-2xl sm:text-3xl font-bold tracking-tight text-[var(--text-primary)]">
-          Beranda
-        </h1>
-      </header>
+      {/* Tampilan Tablet (md..<lg) & Desktop (>=lg) */}
+      <div className="hidden md:block space-y-5 lg:space-y-7">
+        {/* Header Halaman */}
+        <header>
+          <p className="text-xs font-medium text-[var(--text-secondary)]">
+            Pengelola Hub
+          </p>
+          <h1 className="mt-0.5 text-2xl lg:text-3xl font-bold tracking-tight text-[var(--text-primary)]">
+            Beranda
+          </h1>
+        </header>
 
-      {/* 4 KPI StatCard Sejajar */}
-      <section
-        aria-label="Ringkasan Stok dan Lingkungan"
-        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
-      >
-        <StatCard
-          label="Total Stok"
-          value={loading ? '...' : formatWeight(stockMetrics.totalKg)}
-          subtext={loading ? 'Memuat data stok...' : stockSubtext}
-        />
-        <StatCard
-          label="Batch Kritis"
-          value={loading ? '...' : `${stockMetrics.criticalCount} batch`}
-          subtext="Sisa umur < 48 jam"
-        />
-        <StatCard
-          label="Cuaca BMKG"
-          value={
-            loading || !weather ? '...' : formatTempWithSpace(weather.temperature_c)
-          }
-          subtext={
-            loading || !weather
-              ? 'Memuat cuaca...'
-              : `${weather.condition} · lembap ${weather.humidity_percent}%`
-          }
-          alertText={weather?.is_fallback_static ? 'Fallback statis' : null}
-        />
-        <StatCard
-          label="Suhu Cold Storage"
-          value={
-            loading || !csSim ? '...' : formatTempWithSpace(csSim.current_temp_c)
-          }
-          subtext={getColdStorageTempSubtext(csSim)}
-        />
-      </section>
+        {/* 4 KPI StatCard Sejajar */}
+        <section
+          aria-label="Ringkasan Stok dan Lingkungan"
+          className="grid grid-cols-4 gap-3 lg:gap-4"
+        >
+          <StatCard
+            label="Total Stok"
+            value={loading ? '...' : formatWeight(stockMetrics.totalKg)}
+            subtext={loading ? 'Memuat data stok...' : stockSubtext}
+            className="px-4 py-3.5 lg:px-5 lg:py-4"
+          />
+          <StatCard
+            label="Batch Kritis"
+            value={loading ? '...' : `${stockMetrics.criticalCount} batch`}
+            subtext="Sisa umur < 48 jam"
+            className="px-4 py-3.5 lg:px-5 lg:py-4"
+          />
+          <StatCard
+            label="Cuaca BMKG"
+            value={
+              loading || !weather
+                ? '...'
+                : formatTempWithSpace(weather.temperature_c)
+            }
+            subtext={
+              loading || !weather
+                ? 'Memuat cuaca...'
+                : `${weather.condition} · lembap ${weather.humidity_percent}%`
+            }
+            alertText={weather?.is_fallback_static ? 'Fallback statis' : null}
+            className="px-4 py-3.5 lg:px-5 lg:py-4"
+          />
+          <StatCard
+            label="Suhu Cold Storage"
+            value={
+              loading || !csSim
+                ? '...'
+                : formatTempWithSpace(csSim.current_temp_c)
+            }
+            subtext={getColdStorageTempSubtext(csSim)}
+            className="px-4 py-3.5 lg:px-5 lg:py-4"
+          />
+        </section>
 
-      {/* Bagian Keputusan yang Menunggu */}
-      <section aria-label="Keputusan yang menunggu Anda" className="space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="text-lg font-bold text-[var(--text-primary)]">
-            Keputusan yang menunggu Anda
-          </h2>
-          <Badge uppercase>{`${totalWaitingCount} MENUNGGU`}</Badge>
+        {/* Tombol Primer + Input Setoran khusus Tablet (md..<lg) */}
+        <div className="lg:hidden">
+          <Button
+            variant="primary"
+            fullWidth
+            to="/hub/input-setoran"
+            className="rounded-xl py-3 text-sm font-semibold"
+          >
+            + Input Setoran
+          </Button>
         </div>
 
-        {/* Grid 2 Kolom Persis Wireframe: Kiri (1, 3, 5) | Kanan (2, 4, Legenda) */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
-          {/* Kolom Kiri */}
-          <div className="space-y-4">
-            {/* Kartu 1 (AI / dashed) */}
-            <DecisionCard
-              variant="ai"
-              title="1. Rencana pengiriman menunggu persetujuan"
-              badge={
-                firstPendingPlan
-                  ? firstPendingPlan.status === 'DIREVISI_AI'
-                    ? 'DIREVISI AI'
-                    : 'MENUNGGU PERSETUJUAN'
-                  : 'SEMUA DIPROSES'
-              }
-              description={loading ? 'Memuat rencana pengiriman...' : card1Description}
-              actions={
-                <>
-                  <Button variant="primary" size="sm" to="/hub/rencana">
-                    Tinjau Rencana
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    to={
-                      firstPendingPlan
-                        ? `/hub/rencana?replan=${encodeURIComponent(firstPendingPlan.recommendation_id)}`
-                        : '/hub/rencana'
-                    }
-                  >
-                    Susun Ulang
-                  </Button>
-                </>
-              }
-            />
-
-            {/* Kartu 3 (AI / dashed) */}
-            <DecisionCard
-              variant="ai"
-              title="3. Batch menunggu keputusan alokasi"
-              badge="SETORAN BARU"
-              description={loading ? 'Memuat antrean setoran...' : card3Description}
-              actions={
-                <>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    to="/hub/input-setoran?step=3"
-                  >
-                    Tinjau Alokasi
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    loading={
-                      Boolean(firstPendingBatch) &&
-                      busyCardId === `alloc-${firstPendingBatch.batch_id}`
-                    }
-                    disabled={
-                      Boolean(busyCardId) ||
-                      !firstPendingBatch ||
-                      !firstPendingRecRoute ||
-                      isFirstBatchAnalyzing
-                    }
-                    onClick={() => {
-                      if (firstPendingBatch) {
-                        handleApproveAllocation(firstPendingBatch)
-                      }
-                    }}
-                  >
-                    Setujui Rekomendasi
-                  </Button>
-                </>
-              }
-            />
-
-            {/* Kartu 5 (Manual / solid) */}
-            <DecisionCard
-              variant="task"
-              title='5. Pesanan menunggu "Siap Dikirim"'
-              badge={`${preparingQueue.length} PESANAN`}
-              description={loading ? 'Memuat daftar pesanan...' : card5Description}
-              actions={
-                <>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    loading={
-                      Boolean(firstPreparingOrder) &&
-                      busyCardId === `ready-${firstPreparingOrder.order_id}`
-                    }
-                    disabled={Boolean(busyCardId) || !firstPreparingOrder}
-                    onClick={() => {
-                      if (firstPreparingOrder) {
-                        handleMarkReadyToShip(firstPreparingOrder.order_id)
-                      }
-                    }}
-                  >
-                    Pesanan Sudah Disiapkan
-                  </Button>
-                  <Button variant="secondary" size="sm" to="/hub/operasional">
-                    Lihat Operasional
-                  </Button>
-                </>
-              }
-            />
+        {/* Bagian Keputusan yang Menunggu */}
+        <section aria-label="Keputusan yang menunggu Anda" className="space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="text-lg font-bold text-[var(--text-primary)]">
+              Keputusan yang menunggu Anda
+            </h2>
+            <Badge uppercase>{`${totalWaitingCount} MENUNGGU`}</Badge>
           </div>
 
-          {/* Kolom Kanan */}
-          <div className="space-y-4">
-            {/* Kartu 2 (Manual / solid) */}
-            <DecisionCard
-              variant="task"
-              title="2. Pre-order menunggu negosiasi"
-              badge="PRE-ORDER"
-              description={loading ? 'Memuat antrean pre-order...' : card2Description}
-              actions={
-                <>
-                  <Button variant="primary" size="sm" to="/hub/negosiasi">
-                    Catat Kesepakatan
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    href={firstPreOrder?.whatsapp_url || undefined}
-                    target="_blank"
-                    disabled={!firstPreOrder?.whatsapp_url}
-                  >
-                    Buka WhatsApp
-                  </Button>
-                </>
-              }
-            />
+          {/* Grid 2 Kolom: Kiri (1, 3, 5) | Kanan (2, 4, Legenda) */}
+          <div className="grid grid-cols-2 gap-4 items-start">
+            {/* Kolom Kiri */}
+            <div className="space-y-4">
+              {/* Kartu 1 (AI / dashed) */}
+              <HubDecisionItem
+                variant="ai"
+                title="1. Rencana pengiriman menunggu persetujuan"
+                badge={
+                  firstPendingPlan
+                    ? firstPendingPlan.status === 'DIREVISI_AI'
+                      ? 'DIREVISI AI'
+                      : 'MENUNGGU PERSETUJUAN'
+                    : 'SEMUA DIPROSES'
+                }
+                description={
+                  loading ? 'Memuat rencana pengiriman...' : card1Description
+                }
+                primaryButtonProps={{
+                  label: 'Tinjau Rencana',
+                  to: '/hub/rencana',
+                }}
+                secondaryButtonProps={{
+                  label: 'Susun Ulang',
+                  to: firstPendingPlan
+                    ? `/hub/rencana?replan=${encodeURIComponent(firstPendingPlan.recommendation_id)}`
+                    : '/hub/rencana',
+                }}
+              />
 
-            {/* Kartu 4 (AI / dashed) */}
-            <DecisionCard
-              variant="ai"
-              title="4. Advisory stok: batas simpan di hub"
-              badge="BATAS SIMPAN"
-              description={loading ? 'Memeriksa batas simpan hub...' : card4Description}
-              actions={
-                <>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    loading={
-                      Boolean(firstAdvisoryBatch) &&
-                      busyCardId === `adv-${firstAdvisoryBatch.batch_id}`
+              {/* Kartu 3 (AI / dashed) */}
+              <HubDecisionItem
+                variant="ai"
+                title="3. Batch menunggu keputusan alokasi"
+                badge="SETORAN BARU"
+                description={
+                  loading ? 'Memuat antrean setoran...' : card3Description
+                }
+                primaryButtonProps={{
+                  label: 'Tinjau Alokasi',
+                  to: '/hub/input-setoran?step=3',
+                }}
+                secondaryButtonProps={{
+                  label: 'Setujui Rekomendasi',
+                  loading:
+                    Boolean(firstPendingBatch) &&
+                    busyCardId === `alloc-${firstPendingBatch.batch_id}`,
+                  disabled:
+                    Boolean(busyCardId) ||
+                    !firstPendingBatch ||
+                    !firstPendingRecRoute ||
+                    isFirstBatchAnalyzing,
+                  onClick: () => {
+                    if (firstPendingBatch) {
+                      handleApproveAllocation(firstPendingBatch)
                     }
-                    disabled={Boolean(busyCardId) || !firstAdvisoryBatch}
-                    onClick={() => {
-                      if (firstAdvisoryBatch) {
-                        handleMoveToColdStorage(firstAdvisoryBatch)
-                      }
-                    }}
-                  >
-                    Pindahkan ke Cold Storage
-                  </Button>
-                  <Button variant="secondary" size="sm" to="/hub/stok">
-                    Lihat Pilihan
-                  </Button>
-                </>
-              }
-            />
+                  },
+                }}
+              />
 
-            {/* Kartu Legenda (solid) */}
-            <aside className="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-2">
-              <h3 className="text-sm font-bold text-[var(--text-primary)]">
-                Cara membaca kartu
-              </h3>
-              <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-                Garis putus-putus + penanda AI = rekomendasi AI yang menunggu
-                keputusan Anda.
-              </p>
-              <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-                Garis solid = tugas yang Anda kerjakan sendiri. Semua keputusan
-                akhir ada di Anda.
-              </p>
-            </aside>
+              {/* Kartu 5 (Manual / solid) */}
+              <HubDecisionItem
+                variant="task"
+                title='5. Pesanan menunggu "Siap Dikirim"'
+                badge={`${preparingQueue.length} PESANAN`}
+                description={
+                  loading ? 'Memuat daftar pesanan...' : card5Description
+                }
+                primaryButtonProps={{
+                  label: 'Pesanan Sudah Disiapkan',
+                  loading:
+                    Boolean(firstPreparingOrder) &&
+                    busyCardId === `ready-${firstPreparingOrder.order_id}`,
+                  disabled: Boolean(busyCardId) || !firstPreparingOrder,
+                  onClick: () => {
+                    if (firstPreparingOrder) {
+                      handleMarkReadyToShip(firstPreparingOrder.order_id)
+                    }
+                  },
+                }}
+                secondaryButtonProps={{
+                  label: 'Lihat Operasional',
+                  to: '/hub/operasional',
+                }}
+              />
+            </div>
+
+            {/* Kolom Kanan */}
+            <div className="space-y-4">
+              {/* Kartu 2 (Manual / solid) */}
+              <HubDecisionItem
+                variant="task"
+                title="2. Pre-order menunggu negosiasi"
+                badge="PRE-ORDER"
+                description={
+                  loading ? 'Memuat antrean pre-order...' : card2Description
+                }
+                primaryButtonProps={{
+                  label: 'Catat Kesepakatan',
+                  to: '/hub/negosiasi',
+                }}
+                secondaryButtonProps={{
+                  label: 'Buka WhatsApp',
+                  href: firstPreOrder?.whatsapp_url || undefined,
+                  target: '_blank',
+                  disabled: !firstPreOrder?.whatsapp_url,
+                }}
+              />
+
+              {/* Kartu 4 (AI / dashed) */}
+              <HubDecisionItem
+                variant="ai"
+                title="4. Advisory stok: batas simpan di hub"
+                badge="BATAS SIMPAN"
+                description={
+                  loading ? 'Memeriksa batas simpan hub...' : card4Description
+                }
+                primaryButtonProps={{
+                  label: 'Pindahkan ke Cold Storage',
+                  loading:
+                    Boolean(firstAdvisoryBatch) &&
+                    busyCardId === `adv-${firstAdvisoryBatch.batch_id}`,
+                  disabled: Boolean(busyCardId) || !firstAdvisoryBatch,
+                  onClick: () => {
+                    if (firstAdvisoryBatch) {
+                      handleMoveToColdStorage(firstAdvisoryBatch)
+                    }
+                  },
+                }}
+                secondaryButtonProps={{
+                  label: 'Lihat Pilihan',
+                  to: '/hub/stok',
+                }}
+              />
+
+              {/* Kartu Legenda (solid) */}
+              <aside className="rounded-2xl lg:rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-2">
+                <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                  Cara membaca kartu
+                </h3>
+                <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                  Garis putus-putus + penanda AI = rekomendasi AI yang menunggu
+                  keputusan Anda.
+                </p>
+                <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                  Garis solid = tugas yang Anda kerjakan sendiri. Semua
+                  keputusan akhir ada di Anda.
+                </p>
+              </aside>
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* Catatan Kaki */}
-      <footer className="pt-2">
-        <p className="text-xs text-[var(--text-secondary)]">
-          Keterangan: AI memberikan rekomendasi beserta alasan; pengelola hub
-          memutuskan. Semua angka adalah data simulasi.
-        </p>
-      </footer>
+        {/* Catatan Kaki */}
+        <footer className="pt-1 lg:pt-2">
+          <p className="text-xs text-[var(--text-secondary)]">
+            Keterangan: AI memberikan rekomendasi beserta alasan; pengelola hub
+            memutuskan. Semua angka adalah data simulasi.
+          </p>
+        </footer>
       </div>
     </>
   )

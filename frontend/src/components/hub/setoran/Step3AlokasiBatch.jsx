@@ -71,6 +71,32 @@ export default function Step3AlokasiBatch({
   const [selectedRoutes, setSelectedRoutes] = useState({})
   const [reasons, setReasons] = useState({})
   const [submittingMode, setSubmittingMode] = useState(null)
+  const [tabletExpandedOverrides, setTabletExpandedOverrides] = useState({})
+
+  const isTabletBatchExpanded = (batch, index) => {
+    const isAnalyzing =
+      (batch.routing_recommendation?.analysis_status || 'MENUNGGU') ===
+      'MENUNGGU'
+    if (isAnalyzing) {
+      return true
+    }
+    if (
+      Object.prototype.hasOwnProperty.call(
+        tabletExpandedOverrides,
+        batch.batch_id
+      )
+    ) {
+      return tabletExpandedOverrides[batch.batch_id]
+    }
+    return index === 0
+  }
+
+  const toggleTabletBatchExpand = (batchId, currentlyExpanded) => {
+    setTabletExpandedOverrides((prev) => ({
+      ...prev,
+      [batchId]: !currentlyExpanded,
+    }))
+  }
 
   const hasAnalyzingBatch = useMemo(
     () =>
@@ -708,8 +734,344 @@ export default function Step3AlokasiBatch({
         </div>
       </div>
 
-      {/* Tampilan Desktop (>= md) — identik tanpa perubahan */}
-      <div className="hidden md:block space-y-5">
+      {/* Tampilan Tablet (md sampai < lg) persis desain Input Setoran 3 tablet */}
+      <div className="hidden md:block lg:hidden space-y-4">
+        {/* Bar Ringkasan Atas */}
+        <section className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-5 py-4 flex items-center justify-between gap-4">
+          <div className="space-y-0.5 min-w-0">
+            <p className="text-sm font-bold text-[var(--text-primary)]">
+              {pendingBatches.length} batch menunggu keputusan alokasi
+            </p>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Setujui semua rekomendasi, atau ubah rute per batch.
+            </p>
+          </div>
+
+          <Button
+            variant="primary"
+            size="sm"
+            loading={submittingMode === 'approve_all'}
+            disabled={isSubmitting || readyBatches.length === 0}
+            onClick={handleApproveAllRecommended}
+            className="rounded-xl px-4 py-2.5 shrink-0"
+          >
+            Setujui semua rekomendasi
+          </Button>
+        </section>
+
+        {/* Daftar Kartu Batch AI Bertumpuk Vertikal */}
+        <div className="space-y-4">
+          {pendingBatches.map((batch, index) => {
+            const rec = batch.routing_recommendation
+            const analysisStatus = rec?.analysis_status || 'MENUNGGU'
+            const isAnalyzing = analysisStatus === 'MENUNGGU'
+            const maturityLabel =
+              MATURITY_LABELS[batch.maturity_level] || batch.maturity_level
+            const activeRoute = getEffectiveRoute(batch)
+            const isExpanded = isTabletBatchExpanded(batch, index)
+
+            if (!isExpanded) {
+              const suggestedRouteLabel =
+                ROUTE_LABELS[rec?.recommended_route] ||
+                rec?.recommended_route ||
+                '-'
+              return (
+                <article
+                  key={batch.batch_id}
+                  className="rounded-2xl border border-dashed border-[var(--border-dashed)] bg-[var(--bg-subtle)]/35 px-5 py-3.5"
+                >
+                  <button
+                    type="button"
+                    onClick={() => toggleTabletBatchExpand(batch.batch_id, false)}
+                    className="w-full flex items-center justify-between gap-3 text-left"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="inline-flex items-center justify-center rounded-[var(--radius-sm)] bg-[var(--btn-primary-bg)] px-1.5 py-0.5 text-[10px] font-bold tracking-wider text-[var(--btn-primary-text)] leading-none shrink-0">
+                          AI
+                        </span>
+                        <h3 className="text-sm font-bold text-[var(--text-primary)] truncate">
+                          {batch.batch_id} · {batch.farmer_name} ·{' '}
+                          {formatWeight(batch.weight_kg)} · Grade {batch.grade}{' '}
+                          · {maturityLabel}
+                        </h3>
+                      </div>
+                      <p className="text-xs text-[var(--text-secondary)]">
+                        Saran AI: {suggestedRouteLabel} (disetujui otomatis
+                        dengan &ldquo;Setujui semua&rdquo;)
+                      </p>
+                    </div>
+                    <Badge uppercase className="shrink-0">
+                      {getAnalysisBadgeLabel(analysisStatus)}
+                    </Badge>
+                  </button>
+                </article>
+              )
+            }
+
+            const optionsToRender =
+              Array.isArray(rec?.options) && rec.options.length > 0
+                ? rec.options
+                : (
+                    rec?.allowed_routes ||
+                    DEFAULT_ROUTES_BY_MATURITY[batch.maturity_level] || [
+                      'COLD_STORAGE',
+                      'LANGSUNG_JUAL',
+                    ]
+                  ).map((route) => ({
+                    route,
+                    feasible: false,
+                    projected_remaining_hours_at_sale: null,
+                    estimated_net_margin_per_kg: null,
+                    risk: null,
+                    blockers: [],
+                    notes: [],
+                  }))
+
+            return (
+              <article
+                key={batch.batch_id}
+                className="rounded-2xl border border-dashed border-[var(--border-dashed)] bg-[var(--bg-subtle)]/35 p-5 space-y-4"
+              >
+                <AiBadge />
+
+                {/* Header Batch */}
+                <div className="flex items-center justify-between gap-3">
+                  <h3 className="text-[15px] font-bold text-[var(--text-primary)]">
+                    {batch.batch_id} · {batch.farmer_name} ·{' '}
+                    {formatWeight(batch.weight_kg)} · Grade {batch.grade} ·{' '}
+                    {maturityLabel}
+                  </h3>
+                  <Badge uppercase className="shrink-0">
+                    {getAnalysisBadgeLabel(analysisStatus)}
+                  </Badge>
+                </div>
+
+                {/* 2 Kartu Opsi Rute Sejajar 2 Kolom */}
+                <div className="grid grid-cols-2 gap-3">
+                  {optionsToRender.map((option) => {
+                    const routeLabel =
+                      ROUTE_LABELS[option.route] || option.route
+                    const isRecommended =
+                      !isAnalyzing && rec?.recommended_route === option.route
+                    const isFeasible = !isAnalyzing && option.feasible !== false
+                    const isSelected =
+                      !isAnalyzing && isFeasible && activeRoute === option.route
+                    const shelfLifeLabel =
+                      option.route === 'EKSPOR'
+                        ? 'Sisa umur saat serah'
+                        : 'Sisa umur saat dijual'
+
+                    return (
+                      <button
+                        key={option.route}
+                        type="button"
+                        disabled={!isFeasible || isSubmitting}
+                        aria-pressed={isSelected}
+                        onClick={() => {
+                          if (isFeasible) {
+                            handleSelectRoute(batch.batch_id, option.route)
+                          }
+                        }}
+                        className={[
+                          'text-left rounded-xl border p-3.5 space-y-2.5 transition-colors',
+                          isAnalyzing
+                            ? 'bg-[var(--bg-surface)] border-[var(--border-default)] opacity-75 cursor-not-allowed'
+                            : !isFeasible
+                              ? 'bg-[var(--bg-subtle)] border-[var(--border-default)] opacity-75 cursor-not-allowed'
+                              : isSelected
+                                ? 'bg-[var(--bg-surface)] border-[var(--text-primary)] ring-1 ring-[var(--text-primary)]'
+                                : 'bg-[var(--bg-surface)] border-[var(--border-default)] hover:border-[var(--border-dashed)]',
+                        ].join(' ')}
+                      >
+                        {/* Judul Opsi + Radio + Badge */}
+                        <div className="space-y-1.5">
+                          <div className="flex items-center gap-2">
+                            <span
+                              aria-hidden="true"
+                              className={[
+                                'inline-flex items-center justify-center w-4 h-4 rounded-full border shrink-0',
+                                isSelected
+                                  ? 'border-[var(--text-primary)]'
+                                  : 'border-[var(--border-dashed)]',
+                              ].join(' ')}
+                            >
+                              {isSelected ? (
+                                <span className="w-2 h-2 rounded-full bg-[var(--text-primary)]" />
+                              ) : null}
+                            </span>
+
+                            <span
+                              className={[
+                                'text-sm font-bold',
+                                !isFeasible && !isAnalyzing
+                                  ? 'text-[var(--text-secondary)]'
+                                  : 'text-[var(--text-primary)]',
+                              ].join(' ')}
+                            >
+                              {routeLabel}
+                            </span>
+                          </div>
+
+                          {isRecommended ? (
+                            <div>
+                              <Badge uppercase className="text-[10px]">
+                                REKOMENDASI AI
+                              </Badge>
+                            </div>
+                          ) : null}
+
+                          {!isAnalyzing && !isFeasible ? (
+                            <div>
+                              <Badge
+                                uppercase
+                                variant="outline"
+                                className="text-[10px]"
+                              >
+                                TIDAK LAYAK
+                              </Badge>
+                            </div>
+                          ) : null}
+                        </div>
+
+                        {/* Baris Metrik */}
+                        <dl className="space-y-1 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <dt className="text-[var(--text-secondary)]">
+                              {shelfLifeLabel}
+                            </dt>
+                            <dd className="font-semibold text-[var(--text-primary)]">
+                              {isAnalyzing
+                                ? '...'
+                                : option.projected_remaining_hours_at_sale !==
+                                      null &&
+                                    option.projected_remaining_hours_at_sale !==
+                                      undefined
+                                  ? formatHours(
+                                      option.projected_remaining_hours_at_sale
+                                    )
+                                  : '—'}
+                            </dd>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2">
+                            <dt className="text-[var(--text-secondary)]">
+                              Margin bersih
+                            </dt>
+                            <dd className="font-semibold text-[var(--text-primary)]">
+                              {isAnalyzing
+                                ? '...'
+                                : option.estimated_net_margin_per_kg !== null &&
+                                    option.estimated_net_margin_per_kg !==
+                                      undefined
+                                  ? `${formatRupiah(option.estimated_net_margin_per_kg)} / kg`
+                                  : '—'}
+                            </dd>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-2">
+                            <dt className="text-[var(--text-secondary)]">
+                              Risiko
+                            </dt>
+                            <dd className="font-semibold text-[var(--text-primary)]">
+                              {isAnalyzing ? '...' : option.risk || '—'}
+                            </dd>
+                          </div>
+                        </dl>
+
+                        {/* Catatan atau Penghalang */}
+                        {!isAnalyzing &&
+                        !isFeasible &&
+                        Array.isArray(option.blockers) &&
+                        option.blockers.length > 0 ? (
+                          <p className="pt-0.5 text-xs font-medium text-[var(--border-warning)] leading-snug">
+                            Penghalang: {option.blockers.join('; ')}
+                          </p>
+                        ) : !isAnalyzing &&
+                          Array.isArray(option.notes) &&
+                          option.notes.length > 0 ? (
+                          <p className="pt-0.5 text-xs text-[var(--text-secondary)] leading-snug">
+                            {option.notes.join(' ')}
+                          </p>
+                        ) : null}
+                      </button>
+                    )
+                  })}
+                </div>
+
+                {/* Kotak Ringkasan AI */}
+                <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-3 space-y-1.5">
+                  <p className="text-xs font-bold text-[var(--text-primary)]">
+                    Ringkasan AI
+                  </p>
+                  {isAnalyzing ? (
+                    <div className="space-y-2">
+                      <p className="text-xs text-[var(--text-secondary)]">
+                        AI sedang menganalisis...
+                      </p>
+                      <div className="h-2 w-1/2 rounded-[var(--radius-sm)] bg-[var(--progress-track)] animate-pulse" />
+                      <div className="h-2 w-1/3 rounded-[var(--radius-sm)] bg-[var(--progress-track)] animate-pulse" />
+                    </div>
+                  ) : (
+                    <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
+                      {rec?.summary || 'Analisis rekomendasi alokasi selesai.'}
+                    </p>
+                  )}
+                </div>
+
+                {/* Input Alasan Opsional */}
+                {!isAnalyzing ? (
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor={`tablet-reason-${batch.batch_id}`}
+                      className="block text-xs text-[var(--text-secondary)]"
+                    >
+                      Alasan jika memilih rute berbeda dari rekomendasi
+                      (opsional)
+                    </label>
+                    <input
+                      id={`tablet-reason-${batch.batch_id}`}
+                      type="text"
+                      maxLength={300}
+                      value={reasons[batch.batch_id] || ''}
+                      placeholder="Mis. ada pembeli hotel hari ini"
+                      disabled={isSubmitting}
+                      onChange={(event) =>
+                        handleReasonChange(batch.batch_id, event.target.value)
+                      }
+                      className="w-full h-[40px] rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/60 focus:outline-none focus:border-[var(--text-primary)]"
+                    />
+                  </div>
+                ) : null}
+              </article>
+            )
+          })}
+        </div>
+
+        {/* Baris Aksi Bawah Tablet: Kembali kiri, Simpan Keputusan kanan */}
+        <div className="flex items-center justify-between gap-3 pt-1">
+          <Button
+            variant="secondary"
+            disabled={isSubmitting}
+            onClick={onBack}
+            className="rounded-xl px-5"
+          >
+            Kembali
+          </Button>
+          <Button
+            variant="primary"
+            loading={submittingMode === 'save'}
+            disabled={isSubmitting || readyBatches.length === 0}
+            onClick={handleSaveDecisions}
+            className="rounded-xl px-5"
+          >
+            Simpan Keputusan
+          </Button>
+        </div>
+      </div>
+
+      {/* Tampilan Desktop (>= lg) — identik tanpa perubahan */}
+      <div className="hidden lg:block space-y-5">
       {/* Bar Ringkasan Atas */}
       <section className="rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-5 py-4 flex flex-wrap items-center justify-between gap-4">
         <div className="space-y-0.5">
