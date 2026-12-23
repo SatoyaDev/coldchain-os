@@ -1,4 +1,14 @@
-from app.core.params import load_domain_params, load_route_matrix
+import pytest
+
+from app.core.params import clear_params_cache, load_domain_params, load_route_matrix
+
+
+@pytest.fixture(autouse=True)
+def _bersihkan_cache_params():
+    """Pastikan modifikasi di satu tes tidak bocor ke tes lain lewat cache YAML."""
+    clear_params_cache()
+    yield
+    clear_params_cache()
 
 
 def test_load_domain_params_sections() -> None:
@@ -42,3 +52,30 @@ def test_route_matrix_symmetric_lookup() -> None:
     assert forward == reverse
     assert forward["distance_km"] == 32
     assert forward["duration_minutes"] == 55
+
+
+def test_load_domain_params_returns_independent_copy() -> None:
+    """Catatan Gemini no. 1: memodifikasi hasil tidak boleh mencemari cache @lru_cache."""
+    first = load_domain_params()
+    first["shelf_life"]["q10_coefficient"]["value"] = 99.0
+    first["vehicles"]["items"].clear()
+
+    second = load_domain_params()
+
+    assert second is not first
+    assert second["shelf_life"]["q10_coefficient"]["value"] == 2.5
+    assert len(second["vehicles"]["items"]) == 3
+
+
+def test_load_route_matrix_returns_independent_copy() -> None:
+    first = load_route_matrix()
+    first["route_lookup"][("LOC-HUB-01", "LOC-CS-01")]["distance_km"] = 999
+    first["locations"].pop()
+    first["metadata"]["default_stop_dwell_minutes"] = 0
+
+    second = load_route_matrix()
+
+    assert second["route_lookup"][("LOC-HUB-01", "LOC-CS-01")]["distance_km"] == 32
+    assert second["route_lookup"][("LOC-CS-01", "LOC-HUB-01")]["distance_km"] == 32
+    assert len(second["locations"]) == 6
+    assert second["metadata"]["default_stop_dwell_minutes"] == 15

@@ -13,7 +13,7 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# Metadata seluruh model ORM; model bisnis akan diimpor di sini mulai irisan S1.
+# Metadata seluruh model ORM (14 tabel); model didaftarkan lewat `import app.models` di atas.
 target_metadata = Base.metadata
 
 
