@@ -597,6 +597,8 @@ Satu `OperationTask` per pesanan; `arrived_at` dan `received_at` disalin dari `O
 
 `capacity_used_kg` bertambah saat bongkar `KE_COLD_STORAGE` dan berkurang saat muat `DARI_COLD_STORAGE_KE_PEMBELI`.
 
+**[UBAH S5]** `weather_bmkg` mendapat tiga field tambahan (aditif): `wind_speed_kmh` (angka atau `null`), `wind_direction` (teks arah angin atau `null`), dan `attribution` (`"BMKG"` bila data dari BMKG; `null` bila data statis). UI yang menampilkan cuaca BMKG wajib mencantumkan atribusi itu.
+
 ---
 
 ## 6. Endpoint
@@ -610,6 +612,8 @@ Satu `OperationTask` per pesanan; `arrived_at` dan `received_at` disalin dari `O
 **`POST /api/simulate/temperature`** — `{ "storage_temp_c": 6.0 }` (`-5..40`, selain itu `422`: `"Suhu harus antara -5 dan 40 °C."`). `200 Batch[]` setelah hitung ulang umur simpan dan kategori.
 
 **`POST /api/simulate/advance-time`** — `{ "hours": 12 }` (`> 0` dan `<= 168`). `200 Batch[]`. Memajukan `clock.now()`, menghitung ulang umur simpan, menyelesaikan stop rencana `BERJALAN` yang `clock.now() >= eta` (efek di §4.2), mengisi `orders.arrived_at`, menjalankan *backfill* `PRE_ORDER`, dan menyelesaikan rencana saat stop terakhir selesai. **Tidak** mengubah pesanan ke `SELESAI`. Setelah dipanggil, frontend mengambil ulang `/api/ai/recommendations`, `/api/orders`, `/api/operations`, `/api/environment`.
+
+**[UBAH S4]** Sisa umur dimajukan bertahap: tiap batch dikurangi sesuai lokasinya saat itu (hub: suhu cuaca; cold storage: suhu fasilitas). Perubahan suhu lewat `simulate/temperature` berlaku untuk waktu sesudahnya, tidak menghitung ulang waktu yang sudah lewat. Penyelesaian stop rencana `BERJALAN` belum ada sampai S8.
 
 **`POST /api/demo/reset`** — tanpa isi. Mengembalikan seluruh basis data ke data seed (termasuk menghapus `weight_logs` dan pesanan buatan, `PRE_ORDER`, rencana) dan menyetel ulang jam simulasi. `200 { "status": "ok", "message": "Data demo dikembalikan ke kondisi awal." }`. Tanpa autentikasi (MVP).
 
@@ -679,6 +683,7 @@ Satu `OperationTask` per pesanan; `arrived_at` dan `received_at` disalin dari `O
 - `export_handover_date` opsional (tanggal serah ke armada ekspor, `>= tanggal(clock.now())` selain itu `422`); bila kosong dipakai default dari YAML (BR-25). Hanya dipakai bila batch diputuskan `EKSPOR`.
 - `intake_time`, `maturity_percent_assumption` opsional. `422`: `weight_kg <= 0`, biaya/margin `<= 0`, enum tidak valid, `farmer_name` kosong.
 - **Efek:** batch dibuat dengan `status = MENUNGGU_KEPUTUSAN_ALOKASI`, `storage_route = null`, `current_location = HUB`, `routing_decision_status = MENUNGGU_KEPUTUSAN`, dan `routing_recommendation` deterministik (`analysis_status = MENUNGGU`; LLM mengisi `summary` di latar belakang). Frontend menampilkan langkah 3 lalu mengambil ulang `GET /api/batches` sampai `analysis_status != MENUNGGU`. Batch belum masuk katalog dan belum masuk rencana. Kapasitas *cold storage* tidak diperiksa di sini.
+- **[UBAH S4, sementara sampai S8]** Belum ada LLM: `analysis_status` langsung `FALLBACK` dan `summary` deterministik. Polling frontend (`!= MENUNGGU`) tetap berlaku.
 - `201 Batch`.
 
 **`POST /api/batches/routing-decisions`** (langkah 3 input setoran dan keputusan ulang; BR-24)
