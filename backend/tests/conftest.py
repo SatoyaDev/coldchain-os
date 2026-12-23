@@ -1,5 +1,6 @@
 from collections.abc import Generator
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event
@@ -10,6 +11,7 @@ from app import models as _models  # noqa: F401 - pastikan seluruh model terdaft
 from app.core import clock
 from app.core.database import Base, get_db
 from app.main import app
+from app.services import weather
 
 
 @pytest.fixture
@@ -59,3 +61,20 @@ def reset_simulated_clock() -> Generator[None, None, None]:
     clock.reset()
     yield
     clock.reset()
+
+
+@pytest.fixture(autouse=True)
+def block_bmkg_network(monkeypatch: pytest.MonkeyPatch) -> Generator[None, None, None]:
+    """Tes tidak boleh menyentuh jaringan: BMKG selalu gagal kecuali tes menggantinya (S5)."""
+
+    def _refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("jaringan diblokir saat tes", request=request)
+
+    weather.clear_cache()
+    monkeypatch.setattr(
+        weather,
+        "_build_client",
+        lambda timeout: httpx.Client(transport=httpx.MockTransport(_refuse)),
+    )
+    yield
+    weather.clear_cache()

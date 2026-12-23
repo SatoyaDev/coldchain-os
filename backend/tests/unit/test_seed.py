@@ -3,11 +3,14 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
+import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.clock import to_wita
-from app.core.params import load_domain_params, load_route_matrix
+from app.core.params import load_domain_config, load_domain_params, load_route_matrix
+from app.domain.allocation import export_handover_datetime
+from app.domain.shelf_life import Phase, hours_between, remaining_after_phases
 from app.models import (
     Batch,
     BatchLocation,
@@ -152,7 +155,7 @@ def test_seed_relative_dates_orders_export_and_weight_log(db_session: Session) -
     assert b4.category is None  # type: ignore[union-attr]
     assert b4.flash_sale_schedule is None  # type: ignore[union-attr]
     assert b4.farmer_price_confirmed_at is not None  # type: ignore[union-attr]
-    assert b4.export_handover_date == sim_now.date()  # type: ignore[union-attr]
+    assert b4.export_handover_date == sim_now.date() + timedelta(days=1)  # type: ignore[union-attr]
 
     # Pemetaan ID pesanan tetap kontrak §7 rev. 4
     o1 = db_session.get(Order, f"ORD-{date_tag}-01")
@@ -290,3 +293,41 @@ def test_seed_has_no_hardcoded_domain_parameters() -> None:
                     found.append(f"{k.value}={v.value}")
 
     assert found == [], f"Angka domain YAML ditemukan tertanam di seed.py: {sorted(set(found))}"
+
+
+def test_seed_shelf_life_comes_from_domain_formula(db_session: Session) -> None:
+    """Sisa umur seed dihitung rumus Q10 (BR-06), bukan angka contoh."""
+    cfg = load_domain_config().shelf_life
+    ambient = load_domain_params()["bmkg_fallback"]["temperature_c"]["value"]
+    sim_now = to_wita(
+        datetime.fromisoformat(load_domain_params()["simulation"]["initial_simulated_now"])
+    )
+    seed(db_session)
+
+    hub = db_session.get(Batch, "BATCH-BDG-002")
+    expected = remaining_after_phases(hub.maturity_level, [Phase(2.0, ambient)], cfg)
+    assert hub.remaining_shelf_life_hours == pytest.approx(expected)
+
+    stored = db_session.get(Batch, "BATCH-BDG-001")
+    hours = hours_between(stored.intake_time, sim_now)
+    cs = db_session.get(ColdStorage, "CS-01")
+    expected = remaining_after_phases(
+        stored.maturity_level,
+        [Phase(3.5, ambient), Phase(hours - 3.5, cs.current_temp_c)],
+        cfg,
+    )
+    assert stored.remaining_shelf_life_hours == pytest.approx(expected)
+
+
+def test_seed_export_batch_still_feasible_at_handover(db_session: Session) -> None:
+    """BATCH-BDG-004 digeser ke H+1: sisa umur saat serah tetap >= batas minimum."""
+    cfg = load_domain_config()
+    seed(db_session)
+    batch = db_session.get(Batch, "BATCH-BDG-004")
+    handover = export_handover_datetime(batch.export_handover_date, cfg.planning)
+    hours = hours_between(batch.intake_time, handover)
+    ambient = batch.phase_1_ambient_temp_c
+    remaining = remaining_after_phases(
+        batch.maturity_level, [Phase(hours, ambient)], cfg.shelf_life
+    )
+    assert remaining >= cfg.shelf_life.min_remaining_on_arrival_hours
