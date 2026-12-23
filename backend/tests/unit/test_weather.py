@@ -14,6 +14,7 @@ NOW = datetime.fromisoformat("2026-12-23T04:10:00+08:00")  # = 2026-12-22T20:10Z
 def slot(utc: str, temp: float, **extra) -> dict:
     base = {
         "datetime": utc,
+        "analysis_date": "2026-12-22T12:00:00",  # posisi asli: di tiap slot
         "t": temp,
         "hu": 90,
         "weather_desc": "Berawan",
@@ -29,7 +30,6 @@ def slot(utc: str, temp: float, **extra) -> dict:
 RESPONSE = {
     "data": [
         {
-            "analysis_date": "2026-12-22T12:00:00",
             "cuaca": [
                 [slot("2026-12-22T17:00:00Z", 17.0)],
                 [slot("2026-12-22T20:00:00Z", 18.0), slot("2026-12-22T23:00:00Z", 19.0)],
