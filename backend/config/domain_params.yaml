@@ -181,8 +181,8 @@ external_services:
 
 bmkg_fallback:
   region: "Kecamatan Baturiti (Bedugul), Tabanan, Bali"
-  # WAJIB diverifikasi Yogi ke kode wilayah BMKG yang sah.
-  adm4_code: {value: "51.02.07.2001", source: "Perlu verifikasi kode wilayah Baturiti/Candikuning", status: "dummy"}
+  # Candikuning (Bedugul). Diuji Parama 23 Des 2026 ke www.bmkg.go.id; Yogi tetap perlu memverifikasi.
+  adm4_code: {value: "51.02.09.2008", source: "Uji langsung endpoint BMKG, Candikuning/Bedugul", status: "dummy"}
   temperature_c: {value: 21.5, unit: "celsius", source: "", status: "dummy"}
   humidity_percent: {value: 82, unit: "percent", source: "", status: "dummy"}
   condition: {value: "Berawan Tebal", source: "", status: "dummy"}

@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.schemas.health import HealthResponse
+from app.services import weather
 
 router = APIRouter(tags=["health"])
 
@@ -24,8 +25,8 @@ def get_health(db: Annotated[Session, Depends(get_db)]) -> HealthResponse:
         database_status = "unavailable"
 
     llm_status = "ok" if settings.gemini_api_key.strip() else "unavailable"
-    # Klien BMKG baru dibangun di S5; pada S0 selalu melaporkan fallback.
-    bmkg_status = "fallback"
+    # Status percobaan BMKG terakhir; health tidak memanggil jaringan.
+    bmkg_status = weather.last_status()
     overall_status = "ok" if database_status == "ok" else "degraded"
 
     return HealthResponse(

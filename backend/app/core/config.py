@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     cors_origins: str = ""
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash"
+    # S5: sumber cuaca BMKG; {adm4} diisi dari YAML bmkg_fallback.adm4_code.
+    bmkg_url_template: str = "https://www.bmkg.go.id/publik/cuaca/{adm4}"
+    bmkg_cache_ttl_seconds: int = 3600
     domain_params_path: Path = Path("config/domain_params.yaml")
     route_matrix_path: Path = Path("config/route_matrix.yaml")
 

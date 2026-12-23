@@ -6,8 +6,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.api.batches import router as batches_router
+from app.api.demo import router as demo_router
+from app.api.environment import router as environment_router
 from app.api.health import router as health_router
+from app.api.master import router as master_router
+from app.api.simulate import router as simulate_router
 from app.core.config import get_settings
+from app.domain.errors import DomainRuleError
+from app.services.errors import InputError, NotFoundError
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +57,16 @@ def register_exception_handlers(application: FastAPI) -> None:
             content={"detail": _format_validation_error(exc)},
         )
 
+    def _fixed_status(status_code: int):
+        async def handler(_request: Request, exc: Exception) -> JSONResponse:
+            return JSONResponse(status_code=status_code, content={"detail": str(exc)})
+
+        return handler
+
+    application.add_exception_handler(DomainRuleError, _fixed_status(400))
+    application.add_exception_handler(NotFoundError, _fixed_status(404))
+    application.add_exception_handler(InputError, _fixed_status(422))
+
     @application.exception_handler(Exception)
     async def unhandled_exception_handler(
         _request: Request,
@@ -79,7 +96,15 @@ def create_app() -> FastAPI:
     )
 
     register_exception_handlers(application)
-    application.include_router(health_router, prefix="/api")
+    for router in (
+        health_router,
+        batches_router,
+        environment_router,
+        simulate_router,
+        master_router,
+        demo_router,
+    ):
+        application.include_router(router, prefix="/api")
 
     return application
 

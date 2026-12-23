@@ -1,0 +1,141 @@
+"""Timbang ulang dan log susut (BR-19).
+
+Invarian: ``weight = available + alokasi + shrinkage + offline``. ``susut = expected - actual``.
+Dengan pesanan: alokasi dikurangi susut, ``actual_qty = actual_qty|qty - susut``,
+``subtotal = ROUND_HALF_UP(actual_qty * harga)``, tanpa top-up. Tanpa pesanan: stok bebas
+dikurangi. ``capacity_used_kg`` hanya berkurang untuk stok di cold storage (minimal 0).
+"""
+
+from decimal import Decimal
+
+from sqlalchemy.orm import Session
+
+from app.core import clock
+from app.domain.errors import DomainRuleError
+from app.domain.pricing import round_half_up
+from app.models import Batch, BatchWeightLog, Order, TripStop, TripStopCargo
+from app.models.enums import BatchLocation, BatchStatus, DeliveryStatus
+from app.repositories import batch as batch_repo
+from app.repositories import order as order_repo
+from app.schemas.batch import ReweighIn, ReweighOut, WeightLogOut
+from app.services import order_view
+from app.services.backfill import kg
+from app.services.batch import require_batch, views
+from app.services.errors import NotFoundError
+
+
+def log_out(log: BatchWeightLog) -> WeightLogOut:
+    columns = {name: getattr(log, name) for name in WeightLogOut.model_fields if name != "log_id"}
+    return WeightLogOut(log_id=log.id, **columns)
+
+
+def weight_logs(db: Session, batch_id: str) -> list[WeightLogOut]:
+    require_batch(db, batch_id)
+    return [log_out(log) for log in batch_repo.weight_logs(db, batch_id)]
+
+
+def _links(db: Session, batch: Batch, data: ReweighIn) -> tuple[Order | None, TripStopCargo | None]:
+    """Memeriksa keberadaan dan kecocokan pesanan, stop, dan muatan."""
+    order = cargo = None
+    if data.order_id is not None:
+        order = order_repo.get(db, data.order_id)
+        if order is None:
+            raise NotFoundError(f"Pesanan {data.order_id} tidak ditemukan.")
+    if data.trip_stop_id is not None and db.get(TripStop, data.trip_stop_id) is None:
+        raise NotFoundError("Titik pemberhentian tidak ditemukan.")
+    if data.trip_stop_cargo_id is not None:
+        cargo = db.get(TripStopCargo, data.trip_stop_cargo_id)
+        if cargo is None:
+            raise NotFoundError("Muatan tidak ditemukan.")
+        if (
+            cargo.batch_id != batch.batch_id
+            or cargo.order_id != data.order_id
+            or (data.trip_stop_id is not None and cargo.trip_stop_id != data.trip_stop_id)
+        ):
+            raise DomainRuleError("Muatan tidak cocok dengan batch atau pesanan.")
+    return order, cargo
+
+
+def _apply_to_order(
+    db: Session, batch: Batch, order: Order, expected: Decimal, shrink: Decimal
+) -> str:
+    """Mengurangi alokasi, menghitung ulang tagihan, dan mengembalikan peringatan."""
+    if order.delivery_status == DeliveryStatus.SELESAI:
+        raise DomainRuleError("Pesanan sudah selesai; berat tidak dapat diubah.")
+    pairs = [
+        (item, row)
+        for item in order_repo.items_of(db, order.order_id)
+        for row in order_repo.allocations_of_item(db, item.id)
+        if row.batch_id == batch.batch_id
+    ]
+    if sum((kg(row.qty_kg) for _, row in pairs), Decimal("0")) != expected:
+        raise DomainRuleError("Berat tercatat tidak sama dengan alokasi pesanan saat ini.")
+    left = shrink
+    messages = []
+    for item, row in pairs:
+        cut = min(left, kg(row.qty_kg))
+        if cut <= 0:
+            continue
+        row.qty_kg = kg(row.qty_kg) - cut
+        base = item.actual_qty_kg if item.actual_qty_kg is not None else item.qty_kg
+        item.actual_qty_kg = kg(base) - cut
+        item.subtotal = round_half_up(kg(item.actual_qty_kg) * item.price_per_kg)
+        left -= cut
+        messages.append(
+            f"Pesanan {order.order_id} menerima {float(item.actual_qty_kg)} kg dari "
+            f"{float(item.qty_kg)} kg dipesan (susut {float(cut)} kg). Tagihan disesuaikan."
+        )
+    db.flush()
+    order.total_amount = sum(i.subtotal for i in order_repo.items_of(db, order.order_id))
+    order.updated_at = clock.now()
+    return " ".join(messages)
+
+
+def reweigh(db: Session, batch_id: str, data: ReweighIn) -> ReweighOut:
+    batch = require_batch(db, batch_id, for_update=True)
+    expected, actual = kg(data.expected_kg), kg(data.actual_kg)
+    if actual > expected:
+        raise DomainRuleError("Berat aktual tidak boleh melebihi berat tercatat.")
+    if actual == expected:
+        raise DomainRuleError("Tidak ada selisih berat untuk dicatat.")
+    order, cargo = _links(db, batch, data)
+    shrink = expected - actual
+    now = clock.now()
+    warnings = []
+    if order is not None:
+        warnings.append(_apply_to_order(db, batch, order, expected, shrink))
+    else:
+        if expected > kg(batch.available_kg):
+            raise DomainRuleError("Berat tercatat melebihi stok bebas.")
+        batch.available_kg = kg(batch.available_kg) - shrink
+        if batch.available_kg == 0 and not batch_repo.has_active_allocation(db, batch_id):
+            batch.status = BatchStatus.HABIS_TERJUAL
+    batch.total_shrinkage_kg = kg(batch.total_shrinkage_kg) + shrink
+    batch.updated_at = now
+    if batch.current_location == BatchLocation.COLD_STORAGE and batch.cold_storage:
+        used = kg(batch.cold_storage.capacity_used_kg)
+        batch.cold_storage.capacity_used_kg = max(used - shrink, Decimal("0.00"))
+    if cargo is not None:
+        cargo.actual_qty_kg = actual
+    log = BatchWeightLog(
+        batch_id=batch_id,
+        order_id=data.order_id,
+        trip_stop_id=data.trip_stop_id,
+        trip_stop_cargo_id=data.trip_stop_cargo_id,
+        recorded_location=data.recorded_location,
+        expected_kg=expected,
+        actual_kg=actual,
+        shrinkage_kg=shrink,
+        reason=data.reason,
+        notes=data.notes,
+        recorded_at=now,
+    )
+    db.add(log)
+    db.commit()
+    return ReweighOut(
+        log=log_out(log),
+        batch=views(db, [batch])[0],
+        order=order_view.to_out(db, order) if order else None,
+        shortage_kg=shrink if order else Decimal("0.00"),
+        warnings=warnings,
+    )
