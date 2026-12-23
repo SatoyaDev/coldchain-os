@@ -1,6 +1,7 @@
 """Tes mesin umur simpan Q10 dua fase, kategori BR-02, dan umur layak jual BR-23."""
 
-from datetime import datetime, timedelta
+import dataclasses
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -93,3 +94,42 @@ def test_sellable_until_is_wita_and_accepts_naive_now(cfg: DomainConfig) -> None
 def test_hours_between() -> None:
     assert hours_between(NOW, NOW + timedelta(minutes=90)) == pytest.approx(1.5)
     assert hours_between(NOW, NOW - timedelta(hours=2)) == pytest.approx(-2.0)
+
+
+# =============================================================================================
+# Pass perbaikan tinjauan Gemini
+# =============================================================================================
+
+
+def test_behavior_follows_replaced_config_values(cfg: DomainConfig) -> None:
+    sl = cfg.shelf_life
+    assert decay_rate(12.0, dataclasses.replace(sl, q10_coefficient=3.0)) == pytest.approx(3.0)
+    assert decay_rate(12.0, dataclasses.replace(sl, reference_temp_c=12.0)) == pytest.approx(1.0)
+
+    no_loss = dataclasses.replace(sl, transit_shelf_life_loss_hours=0.0)
+    assert is_sellable(24.0, no_loss) is True
+    assert is_sellable(24.0, sl) is False
+
+    strict = dataclasses.replace(sl, min_remaining_on_arrival_hours=48.0)  # batas = 56 jam
+    assert is_sellable(56.0, strict) is True
+    assert is_sellable(55.99, strict) is False
+
+    wide = dataclasses.replace(sl, flash_sale_threshold_hours=120.0)
+    assert categorize(100.0, wide) == ProductCategory.FLASH_SALE
+    assert categorize(100.0, sl) == ProductCategory.PREMIUM
+
+
+def test_sellable_until_treats_naive_as_wita_not_utc(cfg: DomainConfig) -> None:
+    naive = datetime(2026, 12, 19, 12, 0)
+    as_wita = sellable_until(naive, 170.0, 2.0, cfg.shelf_life)
+    as_utc = sellable_until(naive.replace(tzinfo=UTC), 170.0, 2.0, cfg.shelf_life)
+    assert as_wita == datetime(2026, 12, 19, 12, 0, tzinfo=WITA_TZ) + timedelta(hours=138)
+    assert as_utc == datetime(2026, 12, 19, 20, 0, tzinfo=WITA_TZ) + timedelta(hours=138)
+    assert as_wita != as_utc
+
+
+@pytest.mark.parametrize("bad_q10", [0.0, -2.5, float("inf"), float("nan")])
+def test_decay_rate_rejects_invalid_q10(cfg: DomainConfig, bad_q10: float) -> None:
+    broken = dataclasses.replace(cfg.shelf_life, q10_coefficient=bad_q10)
+    with pytest.raises(ValueError, match="q10_coefficient"):
+        decay_rate(AMBIENT, broken)

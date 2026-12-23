@@ -11,16 +11,24 @@ membandingkan rute. Floor diperlakukan sebagai biaya tetap.
 
 Model proyeksi per rute (``now`` = ``max(now, intake)``, batch diasumsikan di hub sejak intake)::
 
-    sisa_kini        = basis - jam_sejak_intake * laju_hub
+    sisa_kini        = current_remaining_hours            bila diberikan (mis. suhu berubah
+                                                          sejak intake; dihitung service), atau
+                     = basis - jam_sejak_intake * laju_hub   bila None (suhu konstan)
     kategori         = categorize(sisa_kini)                  # kategori saat setoran
     target_jual      = intake_time + min_lead_time_days[kategori]        (BR-24/BR-26)
 
-    LANGSUNG_JUAL    sisa_jual = basis - jam(intake -> max(target_jual, now)) * laju_hub
+    LANGSUNG_JUAL    sisa_jual = sisa_kini - max(0, jam(now -> max(target_jual, now))) * laju_hub
     COLD_STORAGE     tiba      = now + transit_hub_ke_CS                  (dwell = now - intake)
                      sisa_jual = sisa_kini - transit*laju_hub - jam_di_CS*laju_CS
                      jam_di_CS = max(target_jual, tiba) - tiba
     EKSPOR           serah     = export_handover_date + export_handover_time
-                     sisa_jual = basis - jam(intake -> serah) * laju_hub      (tanpa susut transit)
+                     sisa_jual = sisa_kini - max(0, jam(now -> serah)) * laju_hub
+                                 (tanpa susut transit pembeli)
+
+Seluruh proyeksi berangkat dari ``sisa_kini`` (bukan dari basis) sehingga suhu yang berubah
+setelah waktu maju (``advance-time``) ikut terhitung. Serah ekspor yang sudah lewat
+diproyeksikan sebagai ``sisa_kini`` (tidak pernah melebihi sisa saat ini) dan tetap tidak
+layak karena blocker waktu serah (``export_blockers``).
 
 Kelayakan (BR-23): ``sisa_jual - transit_shelf_life_loss >= min_remaining_on_arrival``;
 EKSPOR memakai ``sisa_serah >= min_remaining_on_arrival`` karena tujuannya titik serah
@@ -79,6 +87,9 @@ class AllocationInput:
     transit_minutes_to_export: float  # dari route_matrix.yaml (hub -> titik serah ekspor)
     cold_storage_free_kg: Decimal | None = None  # sisa kapasitas; hanya untuk catatan
     export_handover_date: date | None = None  # None -> default dari YAML (BR-25)
+    # Sisa umur saat ini bila service sudah menghitungnya dari riwayat suhu (BR-06). None ->
+    # dihitung dari basis dan suhu hub konstan sejak intake (perilaku lama).
+    current_remaining_hours: float | None = None
 
 
 @dataclass(frozen=True)
@@ -195,6 +206,46 @@ def pickup_deadline_to_export(
     return export_handover_datetime(chosen, cfg) - timedelta(minutes=travel_minutes)
 
 
+# --- kelayakan rute EKSPOR -----------------------------------------------------------------
+
+
+def export_blockers(
+    remaining_at_handover_hours: float,
+    now: datetime,
+    handover: datetime,
+    transit_minutes: float,
+    cfg: ShelfLifeConfig,
+) -> list[str]:
+    """Alasan rute EKSPOR tidak layak (daftar kosong = layak). Fungsi murni.
+
+    Aturan (susut transit pembeli 8 jam TIDAK dipakai; tujuannya titik serah armada):
+
+    1. waktu serah masih terkejar: ``handover - transit >= now``;
+    2. sisa umur saat serah ``>= min_remaining_on_arrival_hours``.
+
+    Teks dan urutan pesan dipertahankan karena pesan pertama tampil ke pengguna lewat
+    ``routing-decisions``. Batas eksak (sama dengan) dinyatakan layak.
+    """
+    blockers: list[str] = []
+    pickup = to_wita(handover) - timedelta(minutes=transit_minutes)
+    if pickup < to_wita(now):
+        blockers.append("Waktu serah ke armada ekspor tidak dapat dipenuhi.")
+    if remaining_at_handover_hours < cfg.min_remaining_on_arrival_hours:
+        blockers.append("Sisa umur saat serah ke armada ekspor di bawah batas minimum.")
+    return blockers
+
+
+def is_export_feasible(
+    remaining_at_handover_hours: float,
+    now: datetime,
+    handover: datetime,
+    transit_minutes: float,
+    cfg: ShelfLifeConfig,
+) -> bool:
+    """True bila rute EKSPOR layak (tidak ada ``export_blockers``)."""
+    return not export_blockers(remaining_at_handover_hours, now, handover, transit_minutes, cfg)
+
+
 # --- rekomendasi alokasi -------------------------------------------------------------------
 
 
@@ -221,7 +272,10 @@ def recommend_routing(inp: AllocationInput, cfg: DomainConfig) -> RoutingRecomme
     hub_rate = decay_rate(inp.ambient_temp_c, sl)
     cs_rate = decay_rate(inp.cold_storage_temp_c, sl)
 
-    remaining_now = base - hours_between(intake, now) * hub_rate
+    if inp.current_remaining_hours is None:
+        remaining_now = base - hours_between(intake, now) * hub_rate
+    else:
+        remaining_now = inp.current_remaining_hours
     category = categorize(remaining_now, sl)
     lead_days = cfg.orders.min_lead_time_days[category]
     sale_target = intake + timedelta(days=lead_days)
@@ -251,7 +305,7 @@ def recommend_routing(inp: AllocationInput, cfg: DomainConfig) -> RoutingRecomme
 
     def direct_sale() -> RouteOption:
         sale_time = max(sale_target, now)
-        remaining = base - hours_between(intake, sale_time) * hub_rate
+        remaining = remaining_now - max(0.0, hours_between(now, sale_time)) * hub_rate
         feasible = is_sellable(remaining, sl)
         margin = None
         blockers: list[str] = []
@@ -297,13 +351,8 @@ def recommend_routing(inp: AllocationInput, cfg: DomainConfig) -> RoutingRecomme
             intake, cfg.planning
         )
         handover = export_handover_datetime(handover_date, cfg.planning)
-        pickup = handover - timedelta(minutes=inp.transit_minutes_to_export)
-        remaining = base - hours_between(intake, handover) * hub_rate
-        blockers: list[str] = []
-        if pickup < now:
-            blockers.append("Waktu serah ke armada ekspor tidak dapat dipenuhi.")
-        if remaining < sl.min_remaining_on_arrival_hours:
-            blockers.append("Sisa umur saat serah ke armada ekspor di bawah batas minimum.")
+        remaining = remaining_now - max(0.0, hours_between(now, handover)) * hub_rate
+        blockers = export_blockers(remaining, now, handover, inp.transit_minutes_to_export, sl)
         feasible = not blockers
         margin = None
         if feasible:
@@ -324,12 +373,10 @@ def recommend_routing(inp: AllocationInput, cfg: DomainConfig) -> RoutingRecomme
 
     best: RouteOption | None = None
     for opt in options:
-        if (
-            opt.feasible
-            and opt.score is not None
-            and (best is None or opt.score > (best.score or 0))
-        ):
-            best = opt
+        if not (opt.feasible and opt.score is not None):
+            continue
+        if best is None or (best.score is not None and opt.score > best.score):
+            best = opt  # seri dimenangkan rute yang lebih dulu di urutan YAML
 
     return RoutingRecommendation(
         recommended_route=best.route if best else None,
@@ -346,7 +393,9 @@ __all__ = [
     "classify_risk",
     "default_export_handover_date",
     "enforce_llm_choice",
+    "export_blockers",
     "export_handover_datetime",
+    "is_export_feasible",
     "pickup_deadline_to_buyer",
     "pickup_deadline_to_cold_storage",
     "pickup_deadline_to_export",

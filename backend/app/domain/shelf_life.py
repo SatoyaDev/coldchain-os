@@ -18,6 +18,7 @@ Sisa umur **tidak** di-clamp ke 0: nilai negatif sah dan dipakai sebagai proyeks
 Aturan yang tercakup: BR-02 (kategori), BR-06 (dua fase), BR-23 (umur layak jual).
 """
 
+import math
 from collections.abc import Sequence
 from datetime import datetime, timedelta
 from typing import NamedTuple
@@ -35,7 +36,14 @@ class Phase(NamedTuple):
 
 
 def decay_rate(temp_c: float, cfg: ShelfLifeConfig) -> float:
-    """Laju kuras umur simpan per jam nyata pada suhu ``temp_c`` (rumus Q10, BR-06)."""
+    """Laju kuras umur simpan per jam nyata pada suhu ``temp_c`` (rumus Q10, BR-06).
+
+    ``q10_coefficient`` harus bilangan hingga dan > 0; selain itu ``ValueError`` (kesalahan
+    konfigurasi, bukan input pengguna). Suhu ``temp_c`` sengaja tidak divalidasi di sini:
+    penanganan suhu tidak wajar adalah urusan klien BMKG/simulator (S5).
+    """
+    if not math.isfinite(cfg.q10_coefficient) or cfg.q10_coefficient <= 0:
+        raise ValueError("q10_coefficient harus bilangan hingga dan lebih dari 0.")
     return cfg.q10_coefficient ** ((temp_c - cfg.reference_temp_c) / 10.0)
 
 

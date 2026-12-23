@@ -130,7 +130,7 @@ def test_escalation_step_comes_from_yaml_config(cfg: DomainConfig) -> None:
     rec = recommend_price(Grade.B, FLOOR_B, custom)
     assert rec.escalation_steps == 1
     assert rec.adjusted_market_price_per_kg == 46200  # 42000 * 1,10
-    assert rec.recommended_price_per_kg > 29189
+    assert rec.recommended_price_per_kg == 30889  # 46.200x0,5976 + 32.340x0,3024 - 6.500
 
 
 def test_escalation_exhausted_is_infeasible_and_clamped_to_floor(cfg: DomainConfig) -> None:
@@ -221,6 +221,7 @@ def test_schedule_never_below_floor_even_with_high_floor(cfg: DomainConfig) -> N
     schedule = build_flash_sale_schedule(55000, 50000, cfg.pricing.flash_sale_tiers)
     assert all(t.price_per_kg >= 50000 for t in schedule)
     assert schedule[0].is_at_floor_price is True
+    assert all(t.is_at_floor_price for t in schedule)  # 33.000/38.500/44.000 < 50.000
 
 
 def test_schedule_rounds_half_up() -> None:
@@ -252,3 +253,79 @@ def test_selling_price_by_remaining_life(cfg: DomainConfig) -> None:
     assert at(24.01) == (ProductCategory.FLASH_SALE, 38500)
     assert at(24.0) == (ProductCategory.FLASH_SALE, 35000)
     assert at(-3.0) == (ProductCategory.FLASH_SALE, 35000)
+
+
+# =============================================================================================
+# Pass perbaikan tinjauan Gemini
+# =============================================================================================
+
+
+def test_upper_bound_exactly_equal_to_floor_is_feasible_without_escalation(
+    cfg: DomainConfig,
+) -> None:
+    # p_premium = 0,5 (alpha 1, riwayat satu nilai) -> p_flash = 0,4:
+    # 55.000 x 0,5 + 38.500 x 0,4 - 6.500 = 36.400 tepat.
+    custom = dataclasses.replace(
+        cfg.pricing, premium_share_history=(Decimal("0.5"),), forecast_alpha=Decimal("1")
+    )
+    rec = recommend_price(Grade.A, 36400, custom)
+    assert rec.is_feasible is True
+    assert rec.escalation_steps == 0
+    assert rec.warnings == ()
+    assert rec.recommended_price_per_kg == 36400
+    assert rec.is_at_floor_price is True
+
+
+def test_recommendation_changes_with_logistics_operational_and_spoilage_params(
+    cfg: DomainConfig,
+) -> None:
+    base = cfg.pricing
+    assert recommend_price(Grade.A, FLOOR_A, base).recommended_price_per_kg == 38010
+    more_logistics = dataclasses.replace(base, c_logistik_per_kg=6000)
+    assert recommend_price(Grade.A, FLOOR_A, more_logistics).recommended_price_per_kg == 37010
+    less_ops = dataclasses.replace(base, c_operasional_per_kg=500)
+    assert recommend_price(Grade.A, FLOOR_A, less_ops).recommended_price_per_kg == 39010
+    less_spoilage = dataclasses.replace(base, p_susut=Decimal("0.05"))  # p_flash = 0,3524
+    assert recommend_price(Grade.A, FLOOR_A, less_spoilage).recommended_price_per_kg == 39935
+
+
+def test_final_price_equal_to_recommendation_has_no_warning(cfg: DomainConfig) -> None:
+    rec = recommend_price(Grade.A, FLOOR_A, cfg.pricing)
+    check = evaluate_final_price(rec.recommended_price_per_kg, rec)
+    assert check.final_price_per_kg == 38010
+    assert check.warnings == ()
+    assert check.is_at_floor_price is False
+
+
+def test_schedule_with_unsorted_tiers_is_returned_sorted(cfg: DomainConfig) -> None:
+    tiers = (
+        DiscountTier(96.0, Decimal("20")),
+        DiscountTier(24.0, Decimal("40")),
+        DiscountTier(48.0, Decimal("30")),
+    )
+    schedule = build_flash_sale_schedule(55000, FLOOR_A, tiers)
+    assert [t.max_hours for t in schedule] == [24.0, 48.0, 96.0]
+    assert [t.price_per_kg for t in schedule] == [35000, 38500, 44000]
+
+
+def test_schedule_with_no_tiers_raises() -> None:
+    with pytest.raises(DomainRuleError):
+        build_flash_sale_schedule(55000, FLOOR_A, ())
+
+
+def test_flash_tier_for_does_not_depend_on_schedule_order(cfg: DomainConfig) -> None:
+    ordered = build_flash_sale_schedule(55000, FLOOR_A, cfg.pricing.flash_sale_tiers)
+    shuffled = (ordered[2], ordered[0], ordered[1])
+    for hours in (-5.0, 24.0, 24.01, 48.0, 48.01, 96.0, 200.0):
+        assert flash_tier_for(hours, shuffled) == flash_tier_for(hours, ordered)
+    assert flash_tier_for(200.0, shuffled).max_hours == 96.0  # fallback = tier tertinggi
+
+
+def test_flash_tier_for_empty_schedule_raises() -> None:
+    with pytest.raises(DomainRuleError):
+        flash_tier_for(10.0, ())
+
+
+def test_exponential_smoothing_empty_history_raises() -> None:
+    with pytest.raises(DomainRuleError):
+        exponential_smoothing((), Decimal("0.3"))
