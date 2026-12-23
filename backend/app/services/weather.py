@@ -2,7 +2,7 @@
 
 Respons: ``data[0]["cuaca"]`` adalah ``list[list[dict]]`` (per hari) yang diratakan, lalu
 dipilih slot dengan ``|datetime - sekarang|`` terkecil. ``datetime`` bersufiks ``Z`` (UTC);
-``analysis_date`` (ada di tiap slot) juga UTC tetapi tanpa sufiks. Timeout dan jumlah retry dari YAML
+``analysis_date`` (ada di tiap slot) juga UTC tanpa sufiks. Timeout dan jumlah retry dari YAML
 ``external_services.bmkg``. Data BMKG hanya berubah 2x sehari (batas 60 req/menit/IP),
 jadi hasil di-cache; kegagalan di-cache sebentar agar setiap request tidak menunggu timeout.
 
