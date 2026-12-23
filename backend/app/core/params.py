@@ -1,5 +1,6 @@
 import copy
-from decimal import Decimal
+import math
+from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -31,8 +32,9 @@ def _dec(raw: Any) -> Decimal:
 
 def _validate_forecast(pricing: dict[str, Any]) -> None:
     """Aturan: 0 <= p_premium <= 1 - p_susut (p_premium = hasil forecast), plus rentang input."""
-    # Impor di dalam fungsi: domain tidak mengimpor core, jadi arah core -> domain aman.
-    from app.domain.pricing import forecast_premium_share
+    # Impor di dalam fungsi agar ``app.core.params`` tidak memuat ``app.domain`` saat modul
+    # diimpor (``domain`` boleh mengimpor ``app.core.clock``, tetapi bukan ``core.params``).
+    from app.domain.pricing import exponential_smoothing, forecast_premium_share
 
     history = [_dec(x) for x in pricing["sales_forecast"]["premium_share_history"]["values"]]
     if not history or any(x < 0 or x > 1 for x in history):
@@ -46,11 +48,14 @@ def _validate_forecast(pricing: dict[str, Any]) -> None:
     p_susut = _dec(pricing["upper_bound_formula"]["p_susut"]["value"])
     if not (0 <= p_susut <= 1):
         raise ValueError("p_susut harus di antara 0 dan 1.")
-    p_premium = forecast_premium_share(history, alpha)
-    if not (0 <= p_premium <= 1 - p_susut):
+    # Dicek pada nilai mentah DAN nilai terbulat (yang dipakai rumus): 0,90004 dibulatkan
+    # menjadi 0,9000 sehingga lolos bila hanya nilai terbulat yang diperiksa.
+    raw = exponential_smoothing(history, alpha)
+    rounded = forecast_premium_share(history, alpha)
+    upper = 1 - p_susut
+    if not (0 <= raw <= upper and 0 <= rounded <= upper):
         raise ValueError(
-            f"Prakiraan p_premium ({p_premium}) harus berada di antara 0 dan 1 - p_susut "
-            f"({1 - p_susut})."
+            f"Prakiraan p_premium ({raw}) harus berada di antara 0 dan 1 - p_susut ({upper})."
         )
 
 
@@ -81,10 +86,18 @@ def _validate_routes(params: dict[str, Any]) -> None:
     allowed = params["allocation"]["allowed_routes"]
     if not set(_MATURITY_NAMES) <= set(allowed):
         raise ValueError(f"allocation.allowed_routes harus memuat {', '.join(_MATURITY_NAMES)}.")
+    foreign = sorted(set(allowed) - set(_MATURITY_NAMES))
+    if foreign:
+        raise ValueError(
+            "allocation.allowed_routes memuat kunci kematangan tidak dikenal: "
+            f"{', '.join(foreign)}."
+        )
     for maturity in _MATURITY_NAMES:
         routes = allowed[maturity]
         if not routes:
             raise ValueError(f"allocation.allowed_routes[{maturity}] tidak boleh kosong.")
+        if len(set(routes)) != len(routes):
+            raise ValueError(f"allocation.allowed_routes[{maturity}] memuat rute duplikat.")
         unknown = sorted(set(routes) - _ROUTE_NAMES)
         if unknown:
             raise ValueError(
@@ -93,15 +106,95 @@ def _validate_routes(params: dict[str, Any]) -> None:
             )
 
 
+def _find_non_finite(node: Any, path: str = "") -> str | None:
+    """Mencari nilai float NaN/Inf di seluruh pohon YAML; string (mis. adm4_code) diabaikan."""
+    if isinstance(node, float):
+        return None if math.isfinite(node) else path
+    if isinstance(node, dict):
+        for key, value in node.items():
+            found = _find_non_finite(value, f"{path}.{key}" if path else str(key))
+            if found:
+                return found
+    elif isinstance(node, list | tuple):
+        for index, value in enumerate(node):
+            found = _find_non_finite(value, f"{path}[{index}]")
+            if found:
+                return found
+    return None
+
+
+def _validate_numeric_ranges(params: dict[str, Any]) -> None:
+    """Aturan rentang angka tunggal (positif, non-negatif, persentase 0..100)."""
+    shelf = params["shelf_life"]
+    pricing = params["pricing"]
+    allocation = params["allocation"]
+    if _dec(shelf["q10_coefficient"]["value"]) <= 0:
+        raise ValueError("q10_coefficient harus lebih dari 0.")
+    for maturity, node in shelf["base_shelf_life_hours"].items():
+        if _dec(node["value"]) <= 0:
+            raise ValueError(f"base_shelf_life_hours[{maturity}] harus lebih dari 0.")
+    if _dec(allocation["tie_margin_percent"]["value"]) < 0:
+        raise ValueError("tie_margin_percent tidak boleh negatif.")
+    reference_discount = _dec(
+        pricing["upper_bound_formula"]["p_flash_reference_discount_percent"]["value"]
+    )
+    if not (0 <= reference_discount <= 100):
+        raise ValueError("p_flash_reference_discount_percent harus di antara 0 dan 100.")
+    if _dec(pricing["price_escalation"]["step_percent"]["value"]) < 0:
+        raise ValueError("escalation_step_percent tidak boleh negatif.")
+    if _dec(pricing["price_escalation"]["max_iterations"]["value"]) < 0:
+        raise ValueError("escalation_max_iterations tidak boleh negatif (0 berarti dimatikan).")
+
+
+def _validate_risk(allocation: dict[str, Any]) -> None:
+    """Aturan: low_min_hours >= medium_min_hours; pengali risiko > 0 (hingga dicek terpisah)."""
+    levels = allocation["risk_levels"]
+    if _dec(levels["low_min_hours"]["value"]) < _dec(levels["medium_min_hours"]["value"]):
+        raise ValueError(
+            "risk_levels.low_min_hours harus lebih besar atau sama dengan medium_min_hours."
+        )
+    for name in ("RENDAH", "SEDANG", "TINGGI"):
+        if _dec(allocation["risk_multiplier"][name]["value"]) <= 0:
+            raise ValueError(f"risk_multiplier[{name}] harus lebih dari 0.")
+
+
+def _validate_forecast_method(pricing: dict[str, Any]) -> None:
+    """Aturan: metode forecast di YAML harus yang benar-benar diimplementasikan kode."""
+    from app.domain.pricing import FORECAST_METHOD
+
+    method = pricing["sales_forecast"]["method"]
+    if method != FORECAST_METHOD:
+        raise ValueError(f"sales_forecast.method harus {FORECAST_METHOD}, bukan {method}.")
+
+
 def validate_domain_params(params: dict[str, Any]) -> None:
     """Memvalidasi aturan antar-parameter ``domain_params.yaml``; melempar ``ValueError``.
 
     Tidak mengubah ``params``. Dipanggil oleh loader sehingga YAML yang melanggar aturan
     gagal sejak aplikasi dimulai, bukan diam-diam menghasilkan harga yang salah.
+    ``KeyError``/``TypeError`` akibat struktur YAML yang rusak dibungkus menjadi
+    ``ValueError`` berbahasa Indonesia. Tidak ada kunci wajib baru yang diperkenalkan.
     """
-    _validate_forecast(params["pricing"])
-    _validate_tiers(params)
-    _validate_routes(params)
+    try:
+        non_finite = _find_non_finite(params)
+        if non_finite:
+            raise ValueError(
+                f"domain_params.yaml memuat nilai tidak hingga (NaN/Inf) pada '{non_finite}'."
+            )
+        _validate_numeric_ranges(params)
+        _validate_forecast(params["pricing"])
+        _validate_forecast_method(params["pricing"])
+        _validate_tiers(params)
+        _validate_routes(params)
+        _validate_risk(params["allocation"])
+    except KeyError as exc:
+        raise ValueError(
+            f"Struktur domain_params.yaml tidak valid atau kunci wajib hilang: kunci {exc}."
+        ) from exc
+    except (TypeError, AttributeError, InvalidOperation) as exc:
+        raise ValueError(
+            f"Struktur domain_params.yaml tidak valid atau kunci wajib hilang: {exc}."
+        ) from exc
 
 
 @lru_cache

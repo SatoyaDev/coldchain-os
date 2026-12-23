@@ -91,7 +91,10 @@ class FlashSaleTier:
 
 
 def round_half_up(value: Decimal | float | int | str) -> int:
-    """Membulatkan ke rupiah utuh dengan ``ROUND_HALF_UP`` (2,5 -> 3; bukan pembulatan bankir)."""
+    """Membulatkan ke rupiah utuh dengan ``ROUND_HALF_UP`` (2,5 -> 3; bukan pembulatan bankir).
+
+    Angka negatif dibulatkan menjauhi nol (``-2.5 -> -3``); aman untuk harga yang selalu positif.
+    """
     return int(Decimal(str(value)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
@@ -162,7 +165,13 @@ def escalate_market_price(base_price: Decimal, step: int, step_percent: Decimal)
 def recommend_price(
     grade: Grade, floor_price_per_kg: int, cfg: PricingConfig
 ) -> PriceRecommendation:
-    """Rekomendasi harga premium per grade (BR-18) dengan pengecekan floor (BR-01)."""
+    """Rekomendasi harga premium per grade (BR-18) dengan pengecekan floor (BR-01).
+
+    ``upper_bound`` dihitung dari ``Decimal`` penuh sebelum pembulatan, dan ``p_premium``
+    sudah dibulatkan 4 desimal. Pada eskalasi >= 2 langkah, hasilnya bisa berselisih Rp1
+    dari hitungan tangan yang memakai angka tampilan (``adjusted_market_price_per_kg`` dan
+    ``p_flash_price_per_kg`` yang sudah dibulatkan ke rupiah).
+    """
     p_premium = forecast_premium_share(cfg.premium_share_history, cfg.forecast_alpha)
     p_flash = Decimal(1) - p_premium - cfg.p_susut
     flash_factor = Decimal(1) - cfg.p_flash_reference_discount_percent / Decimal(100)
@@ -250,8 +259,10 @@ def build_flash_sale_schedule(
     """Jadwal harga flash sale (snapshot per batch, BR-21), urut naik menurut ``max_hours``.
 
     ``price = max(ROUND_HALF_UP(final * (1 - diskon/100)), floor)``; ``is_at_floor_price``
-    bernilai true bila harga ditahan di floor.
+    bernilai true bila harga ditahan di floor. ``tiers`` kosong -> ``DomainRuleError``.
     """
+    if not tiers:
+        raise DomainRuleError("Tier diskon flash sale tidak tersedia.")
     schedule: list[FlashSaleTier] = []
     for tier in sorted(tiers, key=lambda t: t.max_hours):
         raw = Decimal(final_price_per_kg) * (Decimal(100) - tier.discount_percent) / Decimal(100)
@@ -275,10 +286,11 @@ def flash_tier_for(remaining_hours: float, schedule: Sequence[FlashSaleTier]) ->
     """
     if not schedule:
         raise DomainRuleError("Jadwal flash sale tidak tersedia.")
-    for tier in schedule:
+    ordered = sorted(schedule, key=lambda t: t.max_hours)  # tidak bergantung urutan masukan
+    for tier in ordered:
         if tier.max_hours >= remaining_hours:
             return tier
-    return schedule[-1]
+    return ordered[-1]
 
 
 def selling_price(
