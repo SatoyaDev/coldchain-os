@@ -39,7 +39,7 @@ Lalu ikuti `docs/DEPLOY.md` untuk seed Neon dan deploy. Seed lama di Neon perlu 
 ## Temuan (domain tidak kuubah)
 1. `AllocationInput` tidak menerima sisa umur saat ini; kelayakan keputusan dihitung dari `intake_time` dengan satu suhu. Setelah suhu berubah-ubah, hasilnya bisa berbeda dari `remaining_shelf_life_hours` tersimpan.
 2. Aturan layak EKSPOR hanya ada di dalam `recommend_routing`; `batch_view` menyalinnya. Sebaiknya jadi fungsi domain.
-3. Dengan angka dummy, `SIAP_EKSPOR` selalu direkomendasikan `COLD_STORAGE`, bukan `EKSPOR` (margin Grade A ≈ 11.000 vs 8.000). Untuk Yogi, sebelum demo.
+3. Rekomendasi `SIAP_EKSPOR` bergantung pada harga final (Grade A, angka dummy): Rp38.010 (default bila `normal_price_per_kg` kosong) → `EKSPOR`; Rp52.000 → seri (dipilih `EKSPOR`); Rp55.000 → `COLD_STORAGE` (11.000 vs 8.000). Versi awal dokumen ini keliru menulis "selalu `COLD_STORAGE`".
 4. Untuk S7: REC-AI-101 bertanggal hari ini sedangkan serah BDG-004 besok; keputusan ulang batch yang ada di draf rencana (`trip_recommendation_id` kosong di seed) bisa membuat draf basi.
 5. `gemini_model` default masih model lama (S8).
 
