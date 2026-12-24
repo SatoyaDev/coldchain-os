@@ -69,6 +69,3 @@ Dampak: 2 baris + 1 tes. Hasil hanya berbeda bila suhu cuaca berubah (BMKG aktif
 Menghapus salinan aturan ekspor. Perilaku sama, termasuk batas eksak. Dampak: beberapa baris; docstring diperbarui.
 
 **Uji coba A + B di salinan sementara (tidak di-commit): 266 tetap lulus.**
-
-## Prompt Gemini
-`docs/drafts/PROMPT_GEMINI_S4_S5.md`.
