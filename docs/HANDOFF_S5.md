@@ -30,18 +30,18 @@ Deploy dan seed Neon: `docs/DEPLOY.md`.
 
 ## Keputusan yang kuambil sendiri
 ### Menunggu persetujuanmu
-1. **Catatan `[UBAH]` di `API_CONTRACT.md`** (ditulis 23 Des): field `wind_speed_kmh`, `wind_direction`, `attribution`; perilaku `advance-time`; `analysis_status = FALLBACK`. Setujui atau minta dicabut. Kalau disetujui, beri tahu Aris dan Nana.
-2. `attribution = null` saat data cuaca statis.
-3. `domain_params.yaml`: `adm4_code` menjadi `51.02.09.2008` (kode yang kamu uji; status tetap `dummy`).
-4. `delivery_date` yang sudah lewat dianggap "sekarang" saat backfill.
-5. `is_sellable` juga dihitung untuk batch yang belum diputuskan (katalog S6 wajib menyaring `status`).
-6. `hub_advisory` hanya untuk batch `TERSEDIA_DI_KATALOG` di hub dengan stok bebas > 0.
-7. Timbang ulang stok bebas sampai 0 tanpa alokasi aktif menjadi `HABIS_TERJUAL`; timbang ulang pada pesanan `SELESAI` ditolak 400.
-8. Kegagalan BMKG di-cache 60 detik.
-9. Batas panjang masukan: nama 120, telepon 30, catatan 500 karakter.
-10. `upper_bound_price_per_kg` dihitung saat dibaca, tidak disimpan.
+1. `domain_params.yaml`: `adm4_code` menjadi `51.02.09.2008` (kode yang kamu uji; status tetap `dummy`).
+2. `delivery_date` yang sudah lewat dianggap "sekarang" saat backfill.
+3. `is_sellable` juga dihitung untuk batch yang belum diputuskan (katalog S6 wajib menyaring `status`).
+4. `hub_advisory` hanya untuk batch `TERSEDIA_DI_KATALOG` di hub dengan stok bebas > 0.
+5. Timbang ulang stok bebas sampai 0 tanpa alokasi aktif menjadi `HABIS_TERJUAL`; timbang ulang pada pesanan `SELESAI` ditolak 400.
+6. Kegagalan BMKG di-cache 60 detik.
+7. Batas panjang masukan: nama 120, telepon 30, catatan 500 karakter.
+8. `upper_bound_price_per_kg` dihitung saat dibaca, tidak disimpan.
 
-### Sudah kamu setujui sebelumnya
+### Sudah kamu setujui
+**24 Desember:** ketiga catatan `[UBAH]` di `API_CONTRACT.md`: field cuaca `wind_speed_kmh`, `wind_direction`, `attribution` (`null` saat data statis); perilaku `advance-time` dan perubahan suhu; `analysis_status = FALLBACK` sampai S8. Aris dan Nana perlu diberi tahu.
+
 Ringkasan `FALLBACK` deterministik, suhu per lokasi saat `advance-time`, `httpx` sebagai dependensi utama, `notes` offline-sale tidak disimpan, satu worker.
 
 ## Belum selesai / masalah yang diketahui
