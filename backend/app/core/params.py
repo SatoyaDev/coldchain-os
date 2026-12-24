@@ -234,7 +234,8 @@ def _require_number(value: Any, label: str, *, positive: bool = True) -> None:
     if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
         raise ValueError(f"route_matrix.yaml: {label} harus berupa angka.")
     if value < 0 or (positive and value == 0):
-        raise ValueError(f"route_matrix.yaml: {label} harus lebih dari 0.")
+        rule = "harus lebih dari 0" if positive else "tidak boleh negatif"
+        raise ValueError(f"route_matrix.yaml: {label} {rule}.")
 
 
 def validate_route_matrix(data: dict[str, Any]) -> None:

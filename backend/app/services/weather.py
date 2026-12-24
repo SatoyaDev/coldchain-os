@@ -128,7 +128,8 @@ def _fetch() -> _Forecast | None:
 
 
 def _expired() -> bool:
-    return _cache is None or time.monotonic() >= _cache[0]
+    cached = _cache  # satu kali baca: thread lain bisa mengosongkannya
+    return cached is None or time.monotonic() >= cached[0]
 
 
 def _current_forecast() -> _Forecast | None:

@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import ColdStorage, Order, OrderItem, OrderItemAllocation, TripStopCargo
+from app.models import Batch, ColdStorage, Order, OrderItem, OrderItemAllocation, TripStopCargo
 from app.models.enums import DeliveryStatus
 from tests.api.conftest import assert_br19
 
@@ -153,3 +153,26 @@ def test_weight_log_records_order_item(seeded: TestClient, db_session: Session) 
     )
     assert linked.status_code == 201, linked.text
     assert linked.json()["log"]["order_item_id"] == item_id
+
+
+def test_actual_above_cargo_quantity_is_rejected(seeded: TestClient, db_session: Session) -> None:
+    cargo = cargo_of(db_session, ORDER_03)
+    cargo.qty_kg = Decimal("10.00")
+    db_session.commit()
+    response = seeded.post(URL, json=payload(trip_stop_cargo_id=cargo.id))
+    assert response.status_code == 400, response.text
+    assert response.json() == {"detail": "Berat aktual melebihi berat muatan."}
+    assert_br19(db_session, "BATCH-BDG-001")
+
+
+def test_order_reweigh_that_empties_batch_marks_it_sold_out(
+    seeded: TestClient, db_session: Session
+) -> None:
+    batch = db_session.get(Batch, "BATCH-BDG-001")
+    batch.total_offline_sold_kg += batch.available_kg
+    batch.available_kg = Decimal("0.00")
+    db_session.commit()
+    response = seeded.post(URL, json=payload(actual_kg=0))
+    assert response.status_code == 201, response.text
+    assert response.json()["batch"]["status"] == "HABIS_TERJUAL"
+    assert_br19(db_session, "BATCH-BDG-001")

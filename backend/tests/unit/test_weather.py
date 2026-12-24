@@ -228,3 +228,16 @@ def test_broken_url_template_falls_back(bmkg, monkeypatch, template: str) -> Non
         assert weather.get_weather(NOW).is_fallback
     finally:
         get_settings.cache_clear()
+
+
+def test_cache_cleared_while_checking_expiry(bmkg, monkeypatch) -> None:
+    """``demo/reset`` di thread lain bisa mengosongkan cache di tengah pengecekan."""
+    weather.get_weather(NOW)
+    real = time.monotonic
+
+    def _clear_then_read() -> float:
+        weather.clear_cache()
+        return real()
+
+    monkeypatch.setattr(weather.time, "monotonic", _clear_then_read)
+    assert weather._expired() is False

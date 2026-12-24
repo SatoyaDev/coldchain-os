@@ -101,6 +101,8 @@ def reweigh(db: Session, batch_id: str, data: ReweighIn) -> ReweighOut:
     if actual == expected:
         raise DomainRuleError("Tidak ada selisih berat untuk dicatat.")
     order, cargo = _links(db, batch, data)
+    if cargo is not None and actual > kg(cargo.qty_kg):
+        raise DomainRuleError("Berat aktual melebihi berat muatan.")
     shrink = expected - actual
     now = clock.now()
     warnings = []
@@ -112,8 +114,9 @@ def reweigh(db: Session, batch_id: str, data: ReweighIn) -> ReweighOut:
         if expected > kg(batch.available_kg):
             raise DomainRuleError("Berat tercatat melebihi stok bebas.")
         batch.available_kg = kg(batch.available_kg) - shrink
-        if batch.available_kg == 0 and not batch_repo.has_active_allocation(db, batch_id):
-            batch.status = BatchStatus.HABIS_TERJUAL
+    db.flush()
+    if batch.available_kg == 0 and not batch_repo.has_active_allocation(db, batch_id):
+        batch.status = BatchStatus.HABIS_TERJUAL
     batch.total_shrinkage_kg = kg(batch.total_shrinkage_kg) + shrink
     batch.updated_at = now
     if batch.current_location == BatchLocation.COLD_STORAGE and batch.cold_storage:
