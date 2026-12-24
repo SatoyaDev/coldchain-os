@@ -30,3 +30,8 @@ backend/openapi.json
 Thumbs.db
 .vscode/
 .idea/
+
+# Artefak tinjauan dan runtime agen
+*.diff
+SESI_*_BUNDLE.txt
+.github/modernize/

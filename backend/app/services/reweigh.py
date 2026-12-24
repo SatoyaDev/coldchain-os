@@ -58,8 +58,8 @@ def _links(db: Session, batch: Batch, data: ReweighIn) -> tuple[Order | None, Tr
 
 def _apply_to_order(
     db: Session, batch: Batch, order: Order, expected: Decimal, shrink: Decimal
-) -> str:
-    """Mengurangi alokasi, menghitung ulang tagihan, dan mengembalikan peringatan."""
+) -> tuple[str, int | None]:
+    """Mengurangi alokasi dan tagihan; mengembalikan peringatan dan item (bila hanya satu)."""
     if order.delivery_status == DeliveryStatus.SELESAI:
         raise DomainRuleError("Pesanan sudah selesai; berat tidak dapat diubah.")
     pairs = [
@@ -72,6 +72,7 @@ def _apply_to_order(
         raise DomainRuleError("Berat tercatat tidak sama dengan alokasi pesanan saat ini.")
     left = shrink
     messages = []
+    cut_items: list[int] = []
     for item, row in pairs:
         cut = min(left, kg(row.qty_kg))
         if cut <= 0:
@@ -81,6 +82,7 @@ def _apply_to_order(
         item.actual_qty_kg = kg(base) - cut
         item.subtotal = round_half_up(kg(item.actual_qty_kg) * item.price_per_kg)
         left -= cut
+        cut_items.append(item.id)
         messages.append(
             f"Pesanan {order.order_id} menerima {float(item.actual_qty_kg)} kg dari "
             f"{float(item.qty_kg)} kg dipesan (susut {float(cut)} kg). Tagihan disesuaikan."
@@ -88,7 +90,7 @@ def _apply_to_order(
     db.flush()
     order.total_amount = sum(i.subtotal for i in order_repo.items_of(db, order.order_id))
     order.updated_at = clock.now()
-    return " ".join(messages)
+    return " ".join(messages), cut_items[0] if len(set(cut_items)) == 1 else None
 
 
 def reweigh(db: Session, batch_id: str, data: ReweighIn) -> ReweighOut:
@@ -102,8 +104,10 @@ def reweigh(db: Session, batch_id: str, data: ReweighIn) -> ReweighOut:
     shrink = expected - actual
     now = clock.now()
     warnings = []
+    order_item_id = None
     if order is not None:
-        warnings.append(_apply_to_order(db, batch, order, expected, shrink))
+        message, order_item_id = _apply_to_order(db, batch, order, expected, shrink)
+        warnings.append(message)
     else:
         if expected > kg(batch.available_kg):
             raise DomainRuleError("Berat tercatat melebihi stok bebas.")
@@ -120,6 +124,7 @@ def reweigh(db: Session, batch_id: str, data: ReweighIn) -> ReweighOut:
     log = BatchWeightLog(
         batch_id=batch_id,
         order_id=data.order_id,
+        order_item_id=order_item_id,
         trip_stop_id=data.trip_stop_id,
         trip_stop_cargo_id=data.trip_stop_cargo_id,
         recorded_location=data.recorded_location,

@@ -23,6 +23,7 @@ class AiToolLog(Base):
         String(30),
         ForeignKey("trip_recommendations.recommendation_id"),
         nullable=True,
+        index=True,
     )
     step: Mapped[int | None] = mapped_column(Integer, nullable=True)
     tool_name: Mapped[str] = mapped_column(String(80), nullable=False)
@@ -53,21 +54,32 @@ class BatchWeightLog(Base):
         String(30),
         ForeignKey("batches.batch_id"),
         nullable=False,
+        index=True,
     )
     order_id: Mapped[str | None] = mapped_column(
         String(30),
         ForeignKey("orders.order_id"),
         nullable=True,
+        index=True,
     )
     trip_stop_id: Mapped[int | None] = mapped_column(
         Integer,
         ForeignKey("trip_stops.id"),
         nullable=True,
+        index=True,
     )
     trip_stop_cargo_id: Mapped[int | None] = mapped_column(
         Integer,
         ForeignKey("trip_stop_cargos.id"),
         nullable=True,
+        index=True,
+    )
+    # Item pesanan yang dipotong; null untuk stok bebas atau susut lintas beberapa item.
+    order_item_id: Mapped[int | None] = mapped_column(
+        Integer,
+        ForeignKey("order_items.id", name="fk_batch_weight_logs_order_item_id"),
+        nullable=True,
+        index=True,
     )
     recorded_location: Mapped[RecordedLocation] = mapped_column(
         enum_type(RecordedLocation, "recorded_location_enum"),

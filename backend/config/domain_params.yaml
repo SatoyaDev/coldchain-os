@@ -176,7 +176,8 @@ simulation:
   advance_time_max_hours: 168
 
 external_services:
-  bmkg: {timeout_seconds: 5, max_retries: 2}
+  # max_slot_gap_hours: slot prakiraan lebih jauh dari ini dari jam aplikasi -> data statis.
+  bmkg: {timeout_seconds: 5, max_retries: 2, max_slot_gap_hours: 3}
   llm: {timeout_seconds: 20, max_retries: 1}
 
 bmkg_fallback:

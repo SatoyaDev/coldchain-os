@@ -63,6 +63,19 @@ def _candidates(db: Session, order: Order, item: OrderItem, ambient: float) -> l
     return sorted(found, key=lambda b: (current_remaining(b), b.batch_id))
 
 
+def _allocate(db: Session, item: OrderItem, batch: Batch, take: Decimal, now: datetime) -> None:
+    """Satu baris per (item, batch): tambah ke baris lama bila sudah ada."""
+    for row in order_repo.allocations_of_item(db, item.id):
+        if row.batch_id == batch.batch_id:
+            row.qty_kg = kg(row.qty_kg) + take
+            return
+    db.add(
+        OrderItemAllocation(
+            order_item_id=item.id, batch_id=batch.batch_id, qty_kg=take, created_at=now
+        )
+    )
+
+
 def backfill_preorders(db: Session) -> None:
     """Mengalokasikan stok bebas ke PRE_ORDER yang belum penuh. Pemanggil yang commit."""
     now = clock.now()
@@ -76,14 +89,7 @@ def backfill_preorders(db: Session) -> None:
                 take = min(need, kg(batch.available_kg))
                 batch.available_kg = kg(batch.available_kg) - take
                 batch.updated_at = now
-                db.add(
-                    OrderItemAllocation(
-                        order_item_id=item.id,
-                        batch_id=batch.batch_id,
-                        qty_kg=take,
-                        created_at=now,
-                    )
-                )
+                _allocate(db, item, batch, take, now)
                 db.flush()
                 need -= take
                 if need <= 0:

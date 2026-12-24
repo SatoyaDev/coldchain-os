@@ -69,6 +69,7 @@ class Buyer(Base):
         String(30),
         ForeignKey("delivery_locations.location_id"),
         nullable=True,
+        index=True,
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
@@ -96,6 +97,7 @@ class ColdStorage(Base):
         String(30),
         ForeignKey("delivery_locations.location_id"),
         nullable=False,
+        index=True,
     )
     partner_name: Mapped[str] = mapped_column(String(120), nullable=False)
     current_temp_c: Mapped[float] = mapped_column(Float, nullable=False)

@@ -60,10 +60,19 @@ class Batch(Base):
             "recommended_price_per_kg >= floor_price_per_kg",
             name="ck_batches_recommended_ge_floor",
         ),
+        CheckConstraint(
+            "maturity_percent_assumption IS NULL OR maturity_percent_assumption BETWEEN 0 AND 100",
+            name="ck_batches_maturity_percent_range",
+        ),
     )
 
     batch_id: Mapped[str] = mapped_column(String(30), primary_key=True)
-    farmer_id: Mapped[int] = mapped_column(Integer, ForeignKey("farmers.id"), nullable=False)
+    farmer_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("farmers.id"),
+        nullable=False,
+        index=True,
+    )
     intake_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
     weight_kg: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
@@ -123,6 +132,7 @@ class Batch(Base):
         String(30),
         ForeignKey("trip_recommendations.recommendation_id"),
         nullable=True,
+        index=True,
     )
     category: Mapped[ProductCategory | None] = mapped_column(
         enum_type(ProductCategory, "product_category_enum"),
@@ -148,6 +158,7 @@ class Batch(Base):
         String(30),
         ForeignKey("cold_storages.cold_storage_id"),
         nullable=True,
+        index=True,
     )
     phase_1_source: Mapped[WeatherSource | None] = mapped_column(
         enum_type(WeatherSource, "weather_source_enum"),

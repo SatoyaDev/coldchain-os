@@ -16,11 +16,17 @@ from app.schemas.batch import BatchOut, OfflineSaleIn
 from app.services.backfill import kg
 from app.services.batch import require_batch, views
 
+_SELLABLE_STATUSES = (BatchStatus.TERSEDIA_DI_KATALOG, BatchStatus.MENUNGGU_LOGISTIK)
+
 
 def sell(db: Session, batch_id: str, data: OfflineSaleIn) -> BatchOut:
     batch = require_batch(db, batch_id, for_update=True)
     if batch.current_location != BatchLocation.HUB:
         raise DomainRuleError("Penjualan offline hanya untuk stok yang masih di hub.")
+    if batch.status not in _SELLABLE_STATUSES:
+        raise DomainRuleError(
+            "Penjualan offline hanya untuk batch di katalog atau menunggu logistik."
+        )
     qty = kg(data.qty_kg)
     if qty > kg(batch.available_kg):
         raise DomainRuleError("Jumlah melebihi stok bebas.")

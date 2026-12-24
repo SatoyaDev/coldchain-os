@@ -37,7 +37,12 @@ class Order(Base):
     __table_args__ = (CheckConstraint("total_amount >= 0", name="ck_orders_total_nonneg"),)
 
     order_id: Mapped[str] = mapped_column(String(30), primary_key=True)
-    buyer_id: Mapped[int] = mapped_column(Integer, ForeignKey("buyers.id"), nullable=False)
+    buyer_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("buyers.id"),
+        nullable=False,
+        index=True,
+    )
     order_type: Mapped[OrderType] = mapped_column(
         enum_type(OrderType, "order_type_enum"),
         nullable=False,
@@ -52,6 +57,7 @@ class Order(Base):
         String(30),
         ForeignKey("delivery_locations.location_id"),
         nullable=False,
+        index=True,
     )
     requested_delivery_date: Mapped[date] = mapped_column(Date, nullable=False)
     delivery_date: Mapped[date | None] = mapped_column(Date, nullable=True)
@@ -68,6 +74,7 @@ class Order(Base):
         String(30),
         ForeignKey("trip_recommendations.recommendation_id"),
         nullable=True,
+        index=True,
     )
     ready_to_ship_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
@@ -99,6 +106,10 @@ class OrderItem(Base):
             "actual_qty_kg IS NULL OR actual_qty_kg >= 0",
             name="ck_order_items_actual_qty_nonneg",
         ),
+        CheckConstraint(
+            "actual_qty_kg IS NULL OR actual_qty_kg <= qty_kg",
+            name="ck_order_items_actual_le_qty",
+        ),
         CheckConstraint("price_per_kg > 0", name="ck_order_items_price_pos"),
         CheckConstraint("subtotal >= 0", name="ck_order_items_subtotal_nonneg"),
     )
@@ -108,6 +119,7 @@ class OrderItem(Base):
         String(30),
         ForeignKey("orders.order_id"),
         nullable=False,
+        index=True,
     )
     product_id: Mapped[str] = mapped_column(String(30), nullable=False)
     category_code: Mapped[CategoryCode] = mapped_column(
@@ -129,18 +141,23 @@ class OrderItem(Base):
 
 class OrderItemAllocation(Base):
     __tablename__ = "order_item_allocations"
-    __table_args__ = (CheckConstraint("qty_kg >= 0", name="ck_order_item_alloc_qty_nonneg"),)
+    __table_args__ = (
+        UniqueConstraint("order_item_id", "batch_id", name="uq_order_item_alloc_item_batch"),
+        CheckConstraint("qty_kg >= 0", name="ck_order_item_alloc_qty_nonneg"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     order_item_id: Mapped[int] = mapped_column(
         Integer,
         ForeignKey("order_items.id", ondelete="RESTRICT"),
         nullable=False,
+        index=True,
     )
     batch_id: Mapped[str] = mapped_column(
         String(30),
         ForeignKey("batches.batch_id", ondelete="RESTRICT"),
         nullable=False,
+        index=True,
     )
     qty_kg: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

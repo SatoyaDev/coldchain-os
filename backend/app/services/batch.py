@@ -138,6 +138,12 @@ def update_price(db: Session, batch_id: str, data: PriceUpdateIn) -> BatchOut:
         raise DomainRuleError("Perubahan harga belum dikonfirmasi petani.")
     if batch.storage_route == StorageRoute.EKSPOR:
         raise DomainRuleError("Batch ekspor tidak dijual lewat katalog.")
+    if batch.status == BatchStatus.MENUNGGU_KEPUTUSAN_ALOKASI:
+        raise DomainRuleError("Harga belum bisa diubah: alokasi batch belum diputuskan.")
+    if batch.status == BatchStatus.HABIS_TERJUAL:
+        raise DomainRuleError("Batch sudah habis terjual.")
+    if batch.current_location in (BatchLocation.PEMBELI, BatchLocation.ARMADA_EKSPOR):
+        raise DomainRuleError("Batch sudah sampai di tujuan akhir.")
     if data.price_per_kg < batch.floor_price_per_kg:
         raise PriceBelowFloorError(batch.floor_price_per_kg)
     now = clock.now()

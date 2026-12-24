@@ -44,6 +44,19 @@ class TripRecommendation(Base):
         CheckConstraint("total_cost >= 0", name="ck_trip_rec_cost_nonneg"),
         CheckConstraint("cost_per_kg >= 0", name="ck_trip_rec_cost_per_kg_nonneg"),
         CheckConstraint("peak_load_kg >= 0", name="ck_trip_rec_peak_load_nonneg"),
+        CheckConstraint(
+            "outbound_load_utilization_percent BETWEEN 0 AND 100",
+            name="ck_trip_rec_outbound_util_range",
+        ),
+        CheckConstraint(
+            "return_load_utilization_percent BETWEEN 0 AND 100",
+            name="ck_trip_rec_return_util_range",
+        ),
+        CheckConstraint(
+            "savings_vs_separate_trips_percent IS NULL "
+            "OR savings_vs_separate_trips_percent BETWEEN 0 AND 100",
+            name="ck_trip_rec_savings_range",
+        ),
     )
 
     recommendation_id: Mapped[str] = mapped_column(String(30), primary_key=True)
@@ -64,6 +77,7 @@ class TripRecommendation(Base):
         String(30),
         ForeignKey("vehicles.vehicle_id"),
         nullable=False,
+        index=True,
     )
     departure_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     estimated_return_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -118,6 +132,7 @@ class TripStop(Base):
         String(30),
         ForeignKey("trip_recommendations.recommendation_id"),
         nullable=False,
+        index=True,
     )
     stop_no: Mapped[int] = mapped_column(Integer, nullable=False)
     leg: Mapped[TripLeg] = mapped_column(enum_type(TripLeg, "trip_stop_leg_enum"), nullable=False)
@@ -129,6 +144,7 @@ class TripStop(Base):
         String(30),
         ForeignKey("delivery_locations.location_id"),
         nullable=False,
+        index=True,
     )
     eta: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     status: Mapped[StopStatus] = mapped_column(
@@ -151,6 +167,10 @@ class TripStopCargo(Base):
             "actual_qty_kg IS NULL OR actual_qty_kg >= 0",
             name="ck_trip_stop_cargos_actual_qty_nonneg",
         ),
+        CheckConstraint(
+            "actual_qty_kg IS NULL OR actual_qty_kg <= qty_kg",
+            name="ck_trip_stop_cargos_actual_le_qty",
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -158,6 +178,7 @@ class TripStopCargo(Base):
         Integer,
         ForeignKey("trip_stops.id"),
         nullable=False,
+        index=True,
     )
     action: Mapped[CargoAction] = mapped_column(
         enum_type(CargoAction, "cargo_action_enum"),
@@ -171,11 +192,13 @@ class TripStopCargo(Base):
         String(30),
         ForeignKey("batches.batch_id"),
         nullable=False,
+        index=True,
     )
     order_id: Mapped[str | None] = mapped_column(
         String(30),
         ForeignKey("orders.order_id"),
         nullable=True,
+        index=True,
     )
     qty_kg: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     actual_qty_kg: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)

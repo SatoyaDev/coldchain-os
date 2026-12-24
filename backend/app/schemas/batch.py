@@ -1,10 +1,10 @@
 """Skema request/response batch (kontrak §5.1, §5.2, §6.2)."""
 
-from datetime import date, datetime
+from datetime import date
 from decimal import Decimal
 from typing import Annotated, Any
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
 
 from app.models.enums import (
     Grade,
@@ -17,7 +17,11 @@ from app.schemas.common import Hours, Kg, Money, PositiveKg, WitaDateTime
 from app.schemas.order import OrderOut
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
-Phone = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=30)]
+# Minimal satu digit agar tautan wa.me tidak kosong.
+Phone = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=30, pattern=r"\d"),
+]
 
 
 class PricePreviewIn(BaseModel):
@@ -69,7 +73,7 @@ class BatchCreateIn(BaseModel):
     farmer_price_confirmed: bool
     farmer_price_confirmation_notes: str | None = Field(default=None, max_length=500)
     export_handover_date: date | None = None
-    intake_time: datetime | None = None
+    intake_time: AwareDatetime | None = None
 
 
 class RoutingDecisionIn(BaseModel):
@@ -98,7 +102,7 @@ class ReweighIn(BaseModel):
     trip_stop_cargo_id: int | None = None
     recorded_location: RecordedLocation
     expected_kg: PositiveKg
-    actual_kg: Decimal = Field(ge=0, le=Decimal("1000000"))
+    actual_kg: Decimal = Field(ge=0, le=Decimal("1000000"), decimal_places=2)
     reason: ShrinkageReason
     notes: str | None = Field(default=None, max_length=500)
 
@@ -170,6 +174,7 @@ class WeightLogOut(BaseModel):
     log_id: int
     batch_id: str
     order_id: str | None
+    order_item_id: int | None
     trip_stop_id: int | None
     trip_stop_cargo_id: int | None
     recorded_location: str
