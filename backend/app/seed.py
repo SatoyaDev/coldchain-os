@@ -1,3 +1,10 @@
+"""Data demo v5.0, idempoten, dari YAML (kontrak §7).
+
+Tanggal relatif terhadap ``simulation.initial_simulated_now``. Sisa umur, harga, jadwal
+flash sale (BR-02, BR-06, BR-21), dan rekomendasi BATCH-BDG-006 (BR-24) dihitung
+``app.domain``. Batch yang sudah diputuskan memakai snapshot rekomendasi ringkas.
+"""
+
 from datetime import datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
@@ -7,7 +14,9 @@ from sqlalchemy.orm import Session
 
 from app.core.clock import to_wita
 from app.core.database import get_session_factory
-from app.core.params import load_domain_params, load_route_matrix
+from app.core.params import load_domain_config, load_domain_params, load_route_matrix
+from app.domain.config import ShelfLifeConfig
+from app.domain.shelf_life import Phase, hours_between, remaining_after_phases
 from app.models import (
     AiToolLog,
     Batch,
@@ -50,6 +59,8 @@ from app.models import (
     Vehicle,
     WeatherSource,
 )
+from app.services import routing_recommendation
+from app.services.shelf_state import new_schedule, reprice
 
 TWO_DP = Decimal("0.01")
 
@@ -60,29 +71,6 @@ def _q(value: Decimal | float | int | str) -> Decimal:
 
 def _round_rupiah(value: Decimal) -> int:
     return int(value.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
-
-
-def _build_flash_sale_schedule(
-    normal_price: int,
-    floor_price: int,
-    tiers: list[dict[str, Any]],
-) -> tuple[list[dict[str, Any]], int]:
-    schedule: list[dict[str, Any]] = []
-    for tier in sorted(tiers, key=lambda item: item["max_hours"]):
-        discount_pct = int(tier["discount_percent"])
-        raw_price = Decimal(normal_price) * (Decimal(100 - discount_pct) / Decimal(100))
-        computed = _round_rupiah(raw_price)
-        final_price = max(computed, floor_price)
-        schedule.append(
-            {
-                "max_hours": int(tier["max_hours"]),
-                "discount_percent": discount_pct,
-                "price_per_kg": final_price,
-                "is_at_floor_price": final_price == floor_price,
-            }
-        )
-    highest_tier_price = schedule[-1]["price_per_kg"]
-    return schedule, highest_tier_price
 
 
 def _compact_routing_rec(route: StorageRoute, generated_at: datetime, note: str) -> dict[str, Any]:
@@ -96,46 +84,24 @@ def _compact_routing_rec(route: StorageRoute, generated_at: datetime, note: str)
     }
 
 
-def _full_routing_rec_pending(
-    params: dict[str, Any],
-    generated_at: datetime,
-    net_margin_cs: int,
-    remaining_cs_capacity: Decimal,
-) -> dict[str, Any]:
-    allowed = list(params["allocation"]["allowed_routes"]["CUKUP_MATANG"])
-    lead_premium = int(params["orders"]["min_lead_time_days"]["PREMIUM"]["value"])
-    return {
-        "recommended_route": StorageRoute.COLD_STORAGE.value,
-        "allowed_routes": allowed,
-        "options": [
-            {
-                "route": StorageRoute.COLD_STORAGE.value,
-                "feasible": True,
-                "projected_remaining_hours_at_sale": 170.0,
-                "estimated_net_margin_per_kg": net_margin_cs,
-                "risk": "RENDAH",
-                "blockers": [],
-                "notes": [f"Kapasitas cold storage tersisa {float(remaining_cs_capacity):g} kg."],
-            },
-            {
-                "route": StorageRoute.LANGSUNG_JUAL.value,
-                "feasible": False,
-                "projected_remaining_hours_at_sale": -70.6,
-                "estimated_net_margin_per_kg": None,
-                "risk": "TINGGI",
-                "blockers": [
-                    f"Sisa umur di suhu hub tidak memenuhi lead time Premium (H+{lead_premium})."
-                ],
-                "notes": [],
-            },
-        ],
-        "summary": (
-            "Disarankan Cold Storage: di suhu hub stok ini tidak lagi layak jual pada "
-            f"H+{lead_premium}, sedangkan di cold storage sisa umurnya tetap panjang."
-        ),
-        "analysis_status": "SELESAI",
-        "generated_at": to_wita(generated_at).isoformat(timespec="seconds"),
-    }
+def _apply_shelf_life(
+    batch: Batch, sim_now: datetime, cold_storage: ColdStorage, cfg: ShelfLifeConfig
+) -> None:
+    """Sisa umur seed = rumus Q10 dua fase (BR-06), lalu harga mengikuti sisa umur (BR-02)."""
+    total = hours_between(batch.intake_time, sim_now)
+    in_storage = batch.current_location == BatchLocation.COLD_STORAGE
+    outside = batch.phase_1_hours_outside if in_storage else total
+    phases = [Phase(outside, batch.phase_1_ambient_temp_c)]
+    batch.phase_1_hours_outside = outside
+    batch.phase_1_estimated_remaining_hours = remaining_after_phases(
+        batch.maturity_level, phases, cfg
+    )
+    if in_storage:
+        batch.phase_2_hours_in_storage = total - outside
+        phases.append(Phase(total - outside, cold_storage.current_temp_c))
+    if batch.storage_route != StorageRoute.EKSPOR:
+        batch.remaining_shelf_life_hours = remaining_after_phases(batch.maturity_level, phases, cfg)
+    reprice(batch)
 
 
 def _upsert_farmer(session: Session, name: str, phone: str, created_at: datetime) -> Farmer:
@@ -269,7 +235,6 @@ def seed(session: Session) -> dict[str, int]:
     farmer_ref = pricing_cfg["farmer_price_reference"]
     normal_ref = pricing_cfg["normal_price_per_kg"]
     export_ref = pricing_cfg["export_price_per_kg"]
-    tiers = pricing_cfg["flash_sale_discount_tiers"]["tiers"]
     est_logistics_per_kg = int(pricing_cfg["upper_bound_formula"]["c_logistik_per_kg"]["value"])
     ambient_temp = float(params["bmkg_fallback"]["temperature_c"]["value"])
     ambient_humidity = float(params["bmkg_fallback"]["humidity_percent"]["value"])
@@ -292,7 +257,8 @@ def seed(session: Session) -> dict[str, int]:
                 "flash_sale_schedule": None,
             }
         normal_price = max(int(normal_ref[g_key]["value"]), floor_price)
-        schedule, flash_price = _build_flash_sale_schedule(normal_price, floor_price, tiers)
+        schedule = new_schedule(normal_price, floor_price)
+        flash_price = schedule[-1]["price_per_kg"]
         return {
             "production_cost_per_kg": prod_cost,
             "farmer_margin_per_kg": margin,
@@ -311,9 +277,6 @@ def seed(session: Session) -> dict[str, int]:
     p_a = _prices_for(Grade.A)
     p_b = _prices_for(Grade.B)
     p_exp_a = _prices_for(Grade.A, is_export=True)
-    net_margin_a = p_a["normal_price_per_kg"] - p_a["floor_price_per_kg"] - est_logistics_per_kg
-    cs_cap_remaining = _q(cs_cfg["capacity_total_kg"]) - _q(cs_cfg["capacity_used_kg_initial"])
-
     # 5. 6 Batch BATCH-BDG-001..006 (nilai fase/sisa umur hanya contoh §5.1; rumus S2)
     batch_specs: list[dict[str, Any]] = [
         {
@@ -472,7 +435,7 @@ def seed(session: Session) -> dict[str, int]:
                 "Snapshot awal: dialokasikan ke rute ekspor.",
             ),
             "routing_decided_at": intake_hub + timedelta(minutes=20),
-            "export_handover_date": sim_now.date(),
+            "export_handover_date": sim_now.date() + timedelta(days=1),
             "cold_storage_id": None,
             "phase_1_source": WeatherSource.STATIC_FALLBACK,
             "phase_1_ambient_temp_c": ambient_temp,
@@ -550,12 +513,7 @@ def seed(session: Session) -> dict[str, int]:
             "category": ProductCategory.PREMIUM,
             "status": BatchStatus.MENUNGGU_KEPUTUSAN_ALOKASI,
             "routing_decision_status": RoutingDecisionStatus.MENUNGGU_KEPUTUSAN,
-            "routing_recommendation": _full_routing_rec_pending(
-                params,
-                intake_hub + timedelta(minutes=5),
-                net_margin_a,
-                cs_cap_remaining,
-            ),
+            "routing_recommendation": None,  # dihitung domain di bawah
             "routing_decided_at": None,
             "export_handover_date": None,
             "cold_storage_id": None,
@@ -571,9 +529,18 @@ def seed(session: Session) -> dict[str, int]:
             "updated_at": sim_now,
         },
     ]
+    shelf_cfg = load_domain_config().shelf_life
     for spec in batch_specs:
         if session.get(Batch, spec["batch_id"]) is None:
-            session.add(Batch(**spec))
+            batch = Batch(**spec)
+            _apply_shelf_life(batch, sim_now, cs_row, shelf_cfg)
+            if batch.status == BatchStatus.MENUNGGU_KEPUTUSAN_ALOKASI:
+                generated = batch.intake_time + timedelta(minutes=5)
+                result = routing_recommendation.compute(batch, cs_row, ambient_temp, sim_now)
+                batch.routing_recommendation = routing_recommendation.to_json(
+                    result, generated, status="SELESAI"
+                )
+            session.add(batch)
     session.flush()
 
     # 6. 4 Pesanan (pemetaan ID tetap sesuai kontrak §7 rev. 4)

@@ -167,6 +167,105 @@ def _validate_forecast_method(pricing: dict[str, Any]) -> None:
         raise ValueError(f"sales_forecast.method harus {FORECAST_METHOD}, bukan {method}.")
 
 
+# Satu-satunya kunci YAML yang memang bertipe boolean.
+_BOOL_KEYS = frozenset({"has_thermal_box", "is_available", "must_return_to_hub"})
+
+
+def _find_stray_bool(node: Any, path: str = "") -> str | None:
+    """``True`` lolos sebagai angka 1 di Python, jadi bool ditolak di luar kunci boolean."""
+    if isinstance(node, dict):
+        items = [(f"{path}.{k}" if path else str(k), k, v) for k, v in node.items()]
+    elif isinstance(node, list | tuple):
+        items = [(f"{path}[{i}]", None, v) for i, v in enumerate(node)]
+    else:
+        return None
+    for child_path, key, value in items:
+        if isinstance(value, bool) and key not in _BOOL_KEYS:
+            return child_path
+        found = _find_stray_bool(value, child_path)
+        if found:
+            return found
+    return None
+
+
+# (jalur, batas bawah, boleh sama dengan batas bawah)
+_BOUNDS: tuple[tuple[str, int, bool], ...] = (
+    ("shelf_life.flash_sale_threshold_hours.value", 0, False),
+    ("shelf_life.min_remaining_on_arrival_hours.value", 0, True),
+    ("shelf_life.sangat_matang_max_hours_at_hub.value", 0, False),
+    ("shelf_life.max_hours_before_cold_storage.value", 0, False),
+    ("shelf_life.transit_shelf_life_loss_hours.value", 0, True),
+    ("pricing.normal_price_per_kg.A.value", 0, False),
+    ("pricing.normal_price_per_kg.B.value", 0, False),
+    ("pricing.export_price_per_kg.A.value", 0, False),
+    ("pricing.export_price_per_kg.B.value", 0, False),
+    ("pricing.cold_storage_fee_per_kg_per_day.value", 0, True),
+    ("pricing.upper_bound_formula.c_logistik_per_kg.value", 0, True),
+    ("pricing.upper_bound_formula.c_operasional_per_kg.value", 0, True),
+    ("orders.min_lead_time_days.PREMIUM.value", 0, True),
+    ("orders.min_lead_time_days.FLASH_SALE.value", 0, True),
+    ("planning.planning_horizon_hours.value", 0, False),
+    ("planning.export_handover.export_default_handover_days.value", 0, True),
+    ("simulation.advance_time_max_hours", 0, False),
+    ("external_services.bmkg.timeout_seconds", 0, False),
+    ("external_services.bmkg.max_retries", 0, True),
+    ("external_services.bmkg.max_slot_gap_hours", 0, False),
+    ("external_services.llm.timeout_seconds", 0, False),
+    ("external_services.llm.max_retries", 0, True),
+)
+
+
+def _validate_bounds(params: dict[str, Any]) -> None:
+    for path, minimum, inclusive in _BOUNDS:
+        node: Any = params
+        for key in path.split("."):
+            node = node[key]
+        if not isinstance(node, int | float):
+            raise ValueError(f"{path} harus berupa angka.")
+        if node < minimum or (node == minimum and not inclusive):
+            rule = "tidak boleh negatif" if inclusive else "harus lebih dari 0"
+            raise ValueError(f"{path} {rule}.")
+    simulation = params["simulation"]
+    if _dec(simulation["storage_temp_min_c"]) >= _dec(simulation["storage_temp_max_c"]):
+        raise ValueError("simulation.storage_temp_min_c harus lebih kecil dari storage_temp_max_c.")
+
+
+def _require_number(value: Any, label: str, *, positive: bool = True) -> None:
+    if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
+        raise ValueError(f"route_matrix.yaml: {label} harus berupa angka.")
+    if value < 0 or (positive and value == 0):
+        rule = "harus lebih dari 0" if positive else "tidak boleh negatif"
+        raise ValueError(f"route_matrix.yaml: {label} {rule}.")
+
+
+def validate_route_matrix(data: dict[str, Any]) -> None:
+    """Lokasi unik; rute berjarak dan berdurasi positif antara lokasi dikenal, tanpa duplikat."""
+    try:
+        meta = data["metadata"]
+        _require_number(meta["default_stop_dwell_minutes"], "dwell", positive=False)
+        _require_number(meta["fallback_circuity_factor"], "fallback_circuity_factor")
+        _require_number(meta["fallback_average_speed_kmh"], "fallback_average_speed_kmh")
+        ids = [str(location["location_id"]) for location in data["locations"]]
+        if len(set(ids)) != len(ids):
+            raise ValueError("route_matrix.yaml: location_id duplikat.")
+        pairs: set[frozenset[str]] = set()
+        for route in data["routes"]:
+            origin, destination = str(route["from"]), str(route["to"])
+            if origin == destination or not {origin, destination} <= set(ids):
+                raise ValueError(
+                    f"route_matrix.yaml: rute {origin} ke {destination} tidak menghubungkan "
+                    "dua lokasi yang dikenal."
+                )
+            pair = frozenset((origin, destination))
+            if pair in pairs:
+                raise ValueError(f"route_matrix.yaml: rute {origin}-{destination} duplikat.")
+            pairs.add(pair)
+            _require_number(route["distance_km"], "distance_km")
+            _require_number(route["duration_minutes"], "duration_minutes")
+    except (KeyError, TypeError) as exc:
+        raise ValueError(f"Struktur route_matrix.yaml tidak valid: {exc}.") from exc
+
+
 def validate_domain_params(params: dict[str, Any]) -> None:
     """Memvalidasi aturan antar-parameter ``domain_params.yaml``; melempar ``ValueError``.
 
@@ -181,7 +280,11 @@ def validate_domain_params(params: dict[str, Any]) -> None:
             raise ValueError(
                 f"domain_params.yaml memuat nilai tidak hingga (NaN/Inf) pada '{non_finite}'."
             )
+        stray = _find_stray_bool(params)
+        if stray:
+            raise ValueError(f"domain_params.yaml memuat boolean sebagai angka pada '{stray}'.")
         _validate_numeric_ranges(params)
+        _validate_bounds(params)
         _validate_forecast(params["pricing"])
         _validate_forecast_method(params["pricing"])
         _validate_tiers(params)
@@ -207,6 +310,7 @@ def _load_domain_params_cached(path_str: str) -> dict[str, Any]:
 @lru_cache
 def _load_route_matrix_cached(path_str: str) -> dict[str, Any]:
     data = _read_yaml_file(Path(path_str))
+    validate_route_matrix(data)
     # Bangun indeks simetris (A, B) dan (B, A) agar pembaca jarak/durasi konsisten.
     lookup: dict[tuple[str, str], dict[str, Any]] = {}
     for route in data.get("routes", []):

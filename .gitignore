@@ -30,3 +30,14 @@ backend/openapi.json
 Thumbs.db
 .vscode/
 .idea/
+
+# Artefak tinjauan dan runtime agen
+*.diff
+SESI_*_BUNDLE.txt
+.github/modernize/
+
+# Catatan pribadi pemilik backend: disimpan lokal, tidak di-commit
+docs/HANDOFF_*.md
+docs/JURI_QA.md
+docs/LEARNING_NOTES.md
+docs/drafts/

@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Basis folder backend/ agar resolusi .env dan file config konsisten dari direktori kerja mana pun.
@@ -21,7 +22,12 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://postgres:postgres@localhost:5432/coldchain"
     cors_origins: str = ""
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = ""
+    # S5: sumber cuaca BMKG; {adm4} diisi dari YAML bmkg_fallback.adm4_code.
+    bmkg_url_template: str = "https://www.bmkg.go.id/publik/cuaca/{adm4}"
+    bmkg_cache_ttl_seconds: int = Field(default=3600, ge=0)
+    # Matikan di server publik bila reset data tanpa autentikasi tidak diinginkan.
+    enable_demo_reset: bool = True
     domain_params_path: Path = Path("config/domain_params.yaml")
     route_matrix_path: Path = Path("config/route_matrix.yaml")
 
@@ -38,9 +44,10 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> list[str]:
         """Menggabungkan origin lokal default dan origin tambahan dari env tanpa duplikat."""
+        # Browser mengirim origin tanpa "/" di akhir.
         origins = [DEFAULT_CORS_ORIGIN]
         for item in self.cors_origins.split(","):
-            cleaned = item.strip()
+            cleaned = item.strip().rstrip("/")
             if cleaned and cleaned not in origins:
                 origins.append(cleaned)
         return origins

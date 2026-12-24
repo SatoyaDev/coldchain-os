@@ -176,13 +176,14 @@ simulation:
   advance_time_max_hours: 168
 
 external_services:
-  bmkg: {timeout_seconds: 5, max_retries: 2}
+  # max_slot_gap_hours: slot prakiraan lebih jauh dari ini dari jam aplikasi -> data statis.
+  bmkg: {timeout_seconds: 5, max_retries: 2, max_slot_gap_hours: 3}
   llm: {timeout_seconds: 20, max_retries: 1}
 
 bmkg_fallback:
   region: "Kecamatan Baturiti (Bedugul), Tabanan, Bali"
-  # WAJIB diverifikasi Yogi ke kode wilayah BMKG yang sah.
-  adm4_code: {value: "51.02.07.2001", source: "Perlu verifikasi kode wilayah Baturiti/Candikuning", status: "dummy"}
+  # Candikuning (Bedugul). Diuji Parama 23 Des 2026 ke www.bmkg.go.id; Yogi tetap perlu memverifikasi.
+  adm4_code: {value: "51.02.09.2008", source: "Uji langsung endpoint BMKG, Candikuning/Bedugul", status: "dummy"}
   temperature_c: {value: 21.5, unit: "celsius", source: "", status: "dummy"}
   humidity_percent: {value: 82, unit: "percent", source: "", status: "dummy"}
   condition: {value: "Berawan Tebal", source: "", status: "dummy"}

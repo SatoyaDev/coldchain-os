@@ -21,6 +21,11 @@ def to_wita(dt: datetime) -> datetime:
     return _ensure_wita(dt)
 
 
+def is_simulated() -> bool:
+    """True bila jam simulasi sudah disetel (dipakai pemulihan jam setelah restart, S5)."""
+    return _simulated_now is not None
+
+
 def now() -> datetime:
     """Mengembalikan waktu saat ini dalam zona WITA (atau jam simulasi jika disetel)."""
     if _simulated_now is not None:

@@ -217,7 +217,7 @@ Stop dianggap selesai saat `clock.now() >= eta`. Evaluasi dijalankan pada `advan
   "production_cost_per_kg": 28000,
   "farmer_margin_per_kg": 7000,
   "floor_price_per_kg": 35000,
-  "upper_bound_price_per_kg": 42000,
+  "upper_bound_price_per_kg": 38010,
   "normal_price_per_kg": 55000,
   "flash_sale_price_per_kg": 44000,
   "recommended_price_per_kg": 55000,
@@ -241,16 +241,16 @@ Stop dianggap selesai saat `clock.now() >= eta`. Evaluasi dijalankan pada `advan
     "ambient_temp_c": 21.5,
     "humidity_percent": 82,
     "hours_outside": 3.5,
-    "estimated_shelf_life_after_phase_1_hours": 180.0
+    "estimated_shelf_life_after_phase_1_hours": 195.1
   },
   "monitoring_phase_2_cold_storage": {
     "cold_storage_partner": "Cold Storage Mitra Tabanan",
     "storage_temp_c": 2.0,
     "hours_in_storage": 10.0,
     "prediction_method": "Q10_FORMULA",
-    "remaining_shelf_life_hours": 170.0
+    "remaining_shelf_life_hours": 185.1
   },
-  "remaining_shelf_life_hours": 170.0,
+  "remaining_shelf_life_hours": 185.1,
   "category": "PREMIUM",
   "status": "TERSEDIA_DI_KATALOG",
   "routing_decision_status": "DISETUJUI",
@@ -264,7 +264,7 @@ Stop dianggap selesai saat `clock.now() >= eta`. Evaluasi dijalankan pada `advan
     "recommended_route": "COLD_STORAGE",
     "allowed_routes": ["COLD_STORAGE", "LANGSUNG_JUAL"],
     "options": [
-      { "route": "COLD_STORAGE", "feasible": true, "projected_remaining_hours_at_sale": 170.0, "estimated_net_margin_per_kg": 15000, "risk": "RENDAH", "blockers": [], "notes": ["Kapasitas cold storage tersisa 135 kg."] },
+      { "route": "COLD_STORAGE", "feasible": true, "projected_remaining_hours_at_sale": 185.1, "estimated_net_margin_per_kg": 11000, "risk": "RENDAH", "blockers": [], "notes": ["Kapasitas cold storage tersisa 135 kg."] },
       { "route": "LANGSUNG_JUAL", "feasible": false, "projected_remaining_hours_at_sale": -70.6, "estimated_net_margin_per_kg": null, "risk": "TINGGI", "blockers": ["Sisa umur di suhu hub tidak memenuhi lead time Premium (H+2)."], "notes": [] }
     ],
     "summary": "Disarankan Cold Storage: di suhu hub stok ini tidak lagi layak jual pada H+2, sedangkan di cold storage sisa umurnya tetap panjang sehingga bisa dijual premium.",
@@ -294,6 +294,7 @@ Stop dianggap selesai saat `clock.now() >= eta`. Evaluasi dijalankan pada `advan
   "log_id": 1,
   "batch_id": "BATCH-BDG-001",
   "order_id": "ORD-20261219-03",
+  "order_item_id": 3,
   "trip_stop_id": 5,
   "trip_stop_cargo_id": 17,
   "recorded_location": "COLD_STORAGE",
@@ -307,6 +308,8 @@ Stop dianggap selesai saat `clock.now() >= eta`. Evaluasi dijalankan pada `advan
 ```
 
 `order_id`, `trip_stop_id`, `trip_stop_cargo_id` boleh `null` (stok bebas).
+
+**[UBAH audit S2–S5]** Field aditif `order_item_id` (FK ke `order_items`, nullable): item pesanan yang dipotong. `null` untuk stok bebas, log lama, atau satu timbang ulang yang memotong lebih dari satu item.
 
 ### 5.3 `Vehicle` dan `DeliveryLocation`
 
@@ -581,7 +584,10 @@ Satu `OperationTask` per pesanan; `arrived_at` dan `received_at` disalin dari `O
     "humidity_percent": 82,
     "condition": "Berawan Tebal",
     "is_fallback_static": false,
-    "last_updated": "2026-12-19T12:00:00+08:00"
+    "last_updated": "2026-12-19T12:00:00+08:00",
+    "wind_speed_kmh": 4.5,
+    "wind_direction": "SE",
+    "attribution": "BMKG"
   },
   "cold_storage_simulator": {
     "partner_name": "Cold Storage Mitra Tabanan",
@@ -597,21 +603,27 @@ Satu `OperationTask` per pesanan; `arrived_at` dan `received_at` disalin dari `O
 
 `capacity_used_kg` bertambah saat bongkar `KE_COLD_STORAGE` dan berkurang saat muat `DARI_COLD_STORAGE_KE_PEMBELI`.
 
+**[UBAH S5]** `weather_bmkg` mendapat tiga field tambahan (aditif): `wind_speed_kmh` (angka atau `null`), `wind_direction` (teks arah angin atau `null`), dan `attribution` (`"BMKG"` bila data dari BMKG; `null` bila data statis). UI yang menampilkan cuaca BMKG wajib mencantumkan atribusi itu.
+
+**[UBAH audit S2–S5]** Prakiraan BMKG hanya dipakai bila ada slot berjarak **≤ 3 jam** dari jam aplikasi (`external_services.bmkg.max_slot_gap_hours`). Di luar itu, termasuk jam simulasi yang jauh dari hari ini, dipakai data statis (`is_fallback_static: true`, `attribution: null`). Slot dengan suhu atau kelembapan bukan angka dilewati.
+
 ---
 
 ## 6. Endpoint
 
 ### 6.1 Sistem dan simulasi
 
-**`GET /api/health`** → `200 { "status": "ok", "database": "ok", "llm": "ok" | "unavailable", "bmkg": "ok" | "fallback" }`.
+**`GET /api/health`** → `200 { "status": "ok" | "degraded", "database": "ok" | "unavailable", "llm": "ok" | "unavailable", "bmkg": "ok" | "fallback" }`. `status: "degraded"` bila database tidak terjangkau (HTTP tetap `200`). `bmkg` = hasil percobaan terakhir; endpoint ini tidak memanggil jaringan.
 
-**`GET /api/environment`** → `200 Environment`. Jika BMKG gagal: `is_fallback_static: true` dengan data statis.
+**`GET /api/environment`** → `200 Environment`. Jika BMKG gagal atau tidak punya slot ≤ 3 jam (§5.8): `is_fallback_static: true` dengan data statis. Selama satu request sedang mengambil data ke BMKG, request lain tidak menunggu (memakai cache lama atau data statis).
 
 **`POST /api/simulate/temperature`** — `{ "storage_temp_c": 6.0 }` (`-5..40`, selain itu `422`: `"Suhu harus antara -5 dan 40 °C."`). `200 Batch[]` setelah hitung ulang umur simpan dan kategori.
 
 **`POST /api/simulate/advance-time`** — `{ "hours": 12 }` (`> 0` dan `<= 168`). `200 Batch[]`. Memajukan `clock.now()`, menghitung ulang umur simpan, menyelesaikan stop rencana `BERJALAN` yang `clock.now() >= eta` (efek di §4.2), mengisi `orders.arrived_at`, menjalankan *backfill* `PRE_ORDER`, dan menyelesaikan rencana saat stop terakhir selesai. **Tidak** mengubah pesanan ke `SELESAI`. Setelah dipanggil, frontend mengambil ulang `/api/ai/recommendations`, `/api/orders`, `/api/operations`, `/api/environment`.
 
-**`POST /api/demo/reset`** — tanpa isi. Mengembalikan seluruh basis data ke data seed (termasuk menghapus `weight_logs` dan pesanan buatan, `PRE_ORDER`, rencana) dan menyetel ulang jam simulasi. `200 { "status": "ok", "message": "Data demo dikembalikan ke kondisi awal." }`. Tanpa autentikasi (MVP).
+**[UBAH S4]** Sisa umur dimajukan bertahap: tiap batch dikurangi sesuai lokasinya saat itu (hub: suhu cuaca; cold storage: suhu fasilitas). Perubahan suhu lewat `simulate/temperature` berlaku untuk waktu sesudahnya, tidak menghitung ulang waktu yang sudah lewat. Penyelesaian stop rencana `BERJALAN` belum ada sampai S8.
+
+**`POST /api/demo/reset`** — tanpa isi. Mengembalikan seluruh basis data ke data seed (termasuk menghapus `weight_logs` dan pesanan buatan, `PRE_ORDER`, rencana) dan menyetel ulang jam simulasi. `200 { "status": "ok", "message": "Data demo dikembalikan ke kondisi awal." }`. Tanpa autentikasi (MVP). **[UBAH audit S2–S5]** Bila server memakai `ENABLE_DEMO_RESET=false`: `403 { "detail": "Reset data demo dinonaktifkan di server ini." }`. Default `true`.
 
 **`GET /api/vehicles`** → `200 Vehicle[]`. **`GET /api/delivery-locations`** (query opsional `location_type`) → `200 DeliveryLocation[]`.
 
@@ -678,7 +690,9 @@ Satu `OperationTask` per pesanan; `arrived_at` dan `received_at` disalin dari `O
 - `farmer_price_confirmed` wajib untuk **semua** batch (hilang `422`; `false` `400` `"Harga belum dikonfirmasi petani."`). Mengisi `farmer_price_confirmed_at = clock.now()` dan membuat `flash_sale_schedule` (BR-21).
 - `export_handover_date` opsional (tanggal serah ke armada ekspor, `>= tanggal(clock.now())` selain itu `422`); bila kosong dipakai default dari YAML (BR-25). Hanya dipakai bila batch diputuskan `EKSPOR`.
 - `intake_time`, `maturity_percent_assumption` opsional. `422`: `weight_kg <= 0`, biaya/margin `<= 0`, enum tidak valid, `farmer_name` kosong.
+- **[UBAH audit S2–S5]** Juga `422`: `farmer_phone` tanpa satu pun digit; berat lebih dari 2 desimal (berlaku juga untuk `offline-sale.qty_kg` dan `reweigh.expected_kg`/`actual_kg`); `intake_time` tanpa zona waktu (kirim mis. `2026-12-19T09:00:00+08:00`).
 - **Efek:** batch dibuat dengan `status = MENUNGGU_KEPUTUSAN_ALOKASI`, `storage_route = null`, `current_location = HUB`, `routing_decision_status = MENUNGGU_KEPUTUSAN`, dan `routing_recommendation` deterministik (`analysis_status = MENUNGGU`; LLM mengisi `summary` di latar belakang). Frontend menampilkan langkah 3 lalu mengambil ulang `GET /api/batches` sampai `analysis_status != MENUNGGU`. Batch belum masuk katalog dan belum masuk rencana. Kapasitas *cold storage* tidak diperiksa di sini.
+- **[UBAH S4, sementara sampai S8]** Belum ada LLM: `analysis_status` langsung `FALLBACK` dan `summary` deterministik. Polling frontend (`!= MENUNGGU`) tetap berlaku.
 - `201 Batch`.
 
 **`POST /api/batches/routing-decisions`** (langkah 3 input setoran dan keputusan ulang; BR-24)
@@ -690,14 +704,15 @@ Satu `OperationTask` per pesanan; `arrived_at` dan `received_at` disalin dari `O
   ]
 }
 ```
+- `decisions: []` → `422`.
 - Satu atau lebih keputusan; diproses **semua atau tidak sama sekali** (transaksi). `reason` opsional (maks. 300 karakter) dan dicatat. Tombol "Setujui semua rekomendasi" = mengirim `route = recommended_route` untuk tiap batch.
 - Efek per rute: `LANGSUNG_JUAL` → `storage_route = LANGSUNG_JUAL`, `TERSEDIA_DI_KATALOG`, lokasi `HUB`, *backfill* `PRE_ORDER`; `COLD_STORAGE` → `MENUNGGU_LOGISTIK`; `EKSPOR` → `DIALOKASIKAN_EKSPOR`, `category = null`, **`flash_sale_schedule = null`** (`farmer_price_confirmed_at` dan `farmer_price_confirmation_notes` **tidak** dikosongkan, karena konfirmasi petani sudah terjadi di langkah 2). `routing_decision_status`: `DISETUJUI` bila `route == recommended_route`, selain itu `DIUBAH`. Mengisi `routing_decided_at`, menghapus `hub_advisory`, lalu memicu rencana otomatis (BR-25).
 - Keputusan ulang (mis. dari advisory `SANGAT_MATANG` ke `COLD_STORAGE`) hanya bila batch berada di hub, `trip_recommendation_id = null`, dan tanpa alokasi ke pesanan yang belum `SELESAI`.
 - `200 Batch[]` (batch yang diperbarui). Error: `404` batch tidak ada; `400` rute di luar `allowed_routes` (`"Rute tidak diizinkan untuk tingkat kematangan ini."`); `400` rute `feasible: false` (`"Rute tidak aman: <blocker>."`); `400` batch tidak dapat dialihkan (`"Batch tidak dapat dialihkan: masih ada pesanan aktif atau sudah masuk rencana."`).
 
-**`PATCH /api/batches/{batch_id}/price`** — `{ "price_per_kg": 40000, "farmer_price_confirmed": true }`. `farmer_price_confirmed` wajib (BR-21): hilang `422`, `false` `400` `"Perubahan harga belum dikonfirmasi petani."`. `200 Batch` (`price_source: "MANUAL"`). `400` di bawah floor (`"Harga jual tidak boleh di bawah harga dasar petani (Rp35.000)."`); `400` batch `EKSPOR` (`"Batch ekspor tidak dijual lewat katalog."`); `404`. Harga `MANUAL` dipertahankan saat hitung ulang selama tidak di bawah floor.
+**`PATCH /api/batches/{batch_id}/price`** — `{ "price_per_kg": 40000, "farmer_price_confirmed": true }`. `farmer_price_confirmed` wajib (BR-21): hilang `422`, `false` `400` `"Perubahan harga belum dikonfirmasi petani."`. `200 Batch` (`price_source: "MANUAL"`). `400` di bawah floor (`"Harga jual tidak boleh di bawah harga dasar petani (Rp35.000)."`); `400` batch `EKSPOR` (`"Batch ekspor tidak dijual lewat katalog."`); `404`. **[UBAH audit S2–S5]** `400` juga untuk batch `MENUNGGU_KEPUTUSAN_ALOKASI`, `HABIS_TERJUAL`, atau berlokasi `PEMBELI`/`ARMADA_EKSPOR`. Harga `MANUAL` dipertahankan saat hitung ulang selama tidak di bawah floor.
 
-**`POST /api/batches/{batch_id}/offline-sale`** (BR-22) — `{ "qty_kg": 5.0, "notes": "Dijual langsung di pasar." }`. Hanya stok bebas di hub (`current_location = HUB`). `400` jika `qty_kg > available_kg` (`"Jumlah melebihi stok bebas."`) atau batch bukan di hub. Efek: `available_kg -= qty_kg`, `total_offline_sold_kg += qty_kg`; jika `available_kg = 0` dan tidak ada alokasi pesanan aktif, status `HABIS_TERJUAL`. `200 Batch`.
+**`POST /api/batches/{batch_id}/offline-sale`** (BR-22) — `{ "qty_kg": 5.0, "notes": "Dijual langsung di pasar." }`. Hanya stok bebas di hub (`current_location = HUB`). **[UBAH audit S2–S5]** Hanya status `TERSEDIA_DI_KATALOG` dan `MENUNGGU_LOGISTIK`; status lain `400`. `400` jika `qty_kg > available_kg` (`"Jumlah melebihi stok bebas."`) atau batch bukan di hub. Efek: `available_kg -= qty_kg`, `total_offline_sold_kg += qty_kg`; jika `available_kg = 0` dan tidak ada alokasi pesanan aktif, status `HABIS_TERJUAL`. `200 Batch`.
 
 **`POST /api/batches/{batch_id}/reweigh`**
 ```json
@@ -713,8 +728,8 @@ Satu `OperationTask` per pesanan; `arrived_at` dan `received_at` disalin dari `O
 }
 ```
 - `order_id`, `trip_stop_id`, `trip_stop_cargo_id`, `notes` opsional. Menerapkan BR-19.
-- Validasi: `400` jika `actual_kg > expected_kg` (`"Berat aktual tidak boleh melebihi berat tercatat."`); `400` jika `actual_kg == expected_kg` (`"Tidak ada selisih berat untuk dicatat."`); `400` jika `order_id` diberikan tetapi `expected_kg` tidak sama dengan alokasi saat ini, atau pesanan sudah `SELESAI`; `400` jika tanpa `order_id` dan `expected_kg > available_kg`; `400` jika `trip_stop_cargo_id` tidak cocok dengan batch/pesanan; `404` batch/pesanan/stop tidak ada; `422` `actual_kg < 0`.
-- Efek tambahan: `trip_stop_cargos.actual_qty_kg = actual_kg` bila `trip_stop_cargo_id` diberikan.
+- Validasi: `400` jika `actual_kg > expected_kg` (`"Berat aktual tidak boleh melebihi berat tercatat."`); `400` jika `actual_kg == expected_kg` (`"Tidak ada selisih berat untuk dicatat."`); `400` jika `order_id` diberikan tetapi `expected_kg` tidak sama dengan alokasi saat ini, atau pesanan sudah `SELESAI`; `400` jika tanpa `order_id` dan `expected_kg > available_kg`; `400` jika `trip_stop_cargo_id` tidak cocok dengan batch/pesanan; **[UBAH audit S2–S5]** `400` jika `actual_kg` melebihi berat muatan itu (`"Berat aktual melebihi berat muatan."`); `404` batch/pesanan/stop tidak ada; `422` `actual_kg < 0`.
+- Efek tambahan: `trip_stop_cargos.actual_qty_kg = actual_kg` bila `trip_stop_cargo_id` diberikan. Bila stok bebas 0 dan tidak ada alokasi aktif tersisa, status batch menjadi `HABIS_TERJUAL` (dengan atau tanpa `order_id`).
 - `201`:
 ```json
 {
@@ -876,6 +891,9 @@ Seed membaca YAML untuk armada, *cold storage*, lokasi, dan harga acuan; tidak m
 - **Normalisasi (ditegaskan 20 Des, dari tinjauan S1):** `batches.farmer_id` FK ke `farmers.id` (tanpa kolom `farmer_name`/`farmer_phone` di `batches`; keduanya diserialisasi dari relasi). `trip_recommendations` **tidak** menyimpan `batch_ids`/`order_ids`; keduanya diturunkan dari `trip_stop_cargos` (distinct `batch_id` dan `order_id` melalui `trip_stops`), karena draf `MENUNGGU_PERSETUJUAN`/`DITOLAK` belum mengisi `batches`/`orders.trip_recommendation_id` (baru diisi saat `approve`, §4.2) dan batch di *cold storage* yang diambil sebagian tetap berada di daftar. `batches.trip_recommendation_id` dan `orders.trip_recommendation_id` adalah FK satu arah, nullable, hanya terisi pada rencana `DISETUJUI`/`BERJALAN`/`SELESAI` (`trip_recommendations` dibuat lebih dulu). `order_item_allocations`: FK `batch_id` dan `order_item_id` dengan `ondelete="RESTRICT"`. Kolom aksi pada `trip_stop_cargos` bernama `action` (`LOAD`|`UNLOAD`).
 - **`trip_stop_cargos`:** `actual_qty_kg` nullable. **`batch_weight_logs`:** FK `batch_id`, `order_id` (nullable), `trip_stop_id` (nullable), `trip_stop_cargo_id` (nullable); `shrinkage_kg > 0`; `actual_kg <= expected_kg`.
 - **`buyers.phone`:** NOT NULL.
+- **Integritas (audit S2–S5, revisi Alembic `d41f7a2c9e15`):** unik `uq_order_item_alloc_item_batch` (`order_item_id`, `batch_id`); FK nullable `batch_weight_logs.order_item_id`; indeks pada seluruh kolom FK; `farmers` unik (`name`, `phone`); `actual_qty_kg <= qty_kg` (`order_items`, `trip_stop_cargos`); persentase `0..100` (`maturity_percent_assumption`, utilisasi muatan, `savings_vs_separate_trips_percent`; rencana yang tidak hemat diisi `null`, bukan angka negatif).
+- **Hanya PostgreSQL:** `shrinkage_kg = expected_kg - actual_kg` dan `available_kg + total_shrinkage_kg + total_offline_sold_kg <= weight_kg`. Tidak dipasang di SQLite karena `NUMERIC` di sana berupa float.
+- **SQLite:** `PRAGMA foreign_keys=ON` diaktifkan oleh `build_engine()`.
 - **Enum:** `Enum(..., native_enum=False, create_constraint=True, length=40)`.
 - **SQLite vs PostgreSQL:** `Numeric` di SQLite dibaca sebagai float; kuantisasi `Decimal("0.01")` di service, jumlahkan di Python (bukan `func.sum` SQL), dan bandingkan `Decimal` di tes.
 

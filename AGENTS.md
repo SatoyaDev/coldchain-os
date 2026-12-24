@@ -13,7 +13,7 @@ Ini prototipe lomba **Tech League 2026 — GDGoC IPB** (batas pengumpulan Prelim
 1. `docs/API_CONTRACT.md` (**v5.0 Final, mandiri**): bentuk request/response, enum, error, **state machine pesanan (§4)**, dan aturan bisnis lengkap (§3, BR-01..BR-27). **Kontrak ini mengikat.**
 2. Bagian 4 file ini: ringkasan aturan bisnis. Jika rumusan di sini berbeda dari kontrak §3, **kontrak yang berlaku**.
 3. `backend/config/domain_params.yaml` dan `backend/config/route_matrix.yaml` (v5.0): seluruh parameter domain, data armada, *cold storage*, lokasi, beserta sumbernya.
-4. `docs/AI_USAGE_LOG.md`, `docs/LEARNING_NOTES.md`, dan `docs/JURI_QA.md`.
+4. `docs/AI_USAGE_LOG.md`. Catatan pribadi pemilik backend (`docs/LEARNING_NOTES.md`, `docs/JURI_QA.md`, `docs/HANDOFF_*.md`) hanya disimpan lokal dan tidak di-commit.
 
 Jangan mengubah bentuk respons API tanpa: (a) memperbarui `docs/API_CONTRACT.md`, (b) menandai perubahan, (c) minta persetujuan Parama.
 

@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.clock import WITA_TZ, to_wita
-from app.core.database import Base
+from app.core.database import Base, build_engine
 from app.models import (
     AiToolLog,
     Batch,
@@ -626,5 +626,175 @@ def test_phone_not_null_constraints(db_session: Session) -> None:
         )
     )
     with pytest.raises(IntegrityError):
+        db_session.flush()
+    db_session.rollback()
+
+
+def test_build_engine_enables_sqlite_foreign_keys(tmp_path) -> None:
+    """S3.1-04: FK aktif dari ``build_engine`` sendiri, bukan hanya dari fixture tes."""
+    engine = build_engine(f"sqlite:///{tmp_path / 'fk.db'}")
+    try:
+        with engine.connect() as connection:
+            assert connection.execute(text("PRAGMA foreign_keys")).scalar_one() == 1
+    finally:
+        engine.dispose()
+
+
+def test_foreign_key_columns_are_indexed(db_session: Session) -> None:
+    inspector = inspect(db_session.bind)
+    for table in Base.metadata.sorted_tables:
+        indexed = [tuple(i["column_names"]) for i in inspector.get_indexes(table.name)]
+        indexed += [tuple(u["column_names"]) for u in inspector.get_unique_constraints(table.name)]
+        for fk in table.foreign_keys:
+            column = fk.parent.name
+            assert any(cols[0] == column for cols in indexed), f"{table.name}.{column}"
+
+
+def _order_with_item(db: Session, **item_overrides: object) -> tuple[Batch, OrderItem]:
+    refs = _create_base_entities(db)
+    batch = _make_batch(refs["farmer"].id)  # type: ignore[attr-defined]
+    db.add(batch)
+    order = Order(
+        order_id="ORD-TEST-001",
+        buyer_id=refs["buyer"].id,  # type: ignore[attr-defined]
+        order_type=OrderType.REGULER,
+        payment_status=PaymentStatus.LUNAS,
+        recipient_name="Pak Made",
+        recipient_phone="081200000001",
+        delivery_location_id="LOC-PBL-01",
+        requested_delivery_date=date(2026, 12, 21),
+        total_amount=0,
+        delivery_status=DeliveryStatus.SEDANG_DISIAPKAN,
+        created_at=SIM_NOW,
+        updated_at=SIM_NOW,
+    )
+    db.add(order)
+    db.flush()
+    values: dict[str, object] = {
+        "order_id": order.order_id,
+        "product_id": "CAT-PREM-A",
+        "category_code": CategoryCode.PREMIUM_GRADE_A,
+        "title": "Premium A",
+        "qty_kg": Decimal("10.00"),
+        "price_per_kg": 55000,
+        "subtotal": 550000,
+    }
+    values.update(item_overrides)
+    item = OrderItem(**values)
+    db.add(item)
+    return batch, item
+
+
+def test_actual_qty_cannot_exceed_ordered_qty(db_session: Session) -> None:
+    _order_with_item(db_session, actual_qty_kg=Decimal("10.01"))
+    with pytest.raises(IntegrityError):
+        db_session.flush()
+    db_session.rollback()
+
+
+def test_allocation_is_unique_per_item_and_batch(db_session: Session) -> None:
+    batch, item = _order_with_item(db_session)
+    db_session.flush()
+    for _ in range(2):
+        db_session.add(
+            OrderItemAllocation(
+                order_item_id=item.id,
+                batch_id=batch.batch_id,
+                qty_kg=Decimal("1.00"),
+                created_at=SIM_NOW,
+            )
+        )
+    with pytest.raises(IntegrityError):
+        db_session.flush()
+    db_session.rollback()
+
+
+def test_weight_log_order_item_is_optional_foreign_key(db_session: Session) -> None:
+    batch, item = _order_with_item(db_session)
+    db_session.flush()
+
+    def _log(order_item_id: int | None) -> BatchWeightLog:
+        return BatchWeightLog(
+            batch_id=batch.batch_id,
+            order_item_id=order_item_id,
+            recorded_location=RecordedLocation.HUB,
+            expected_kg=Decimal("10.00"),
+            actual_kg=Decimal("9.00"),
+            shrinkage_kg=Decimal("1.00"),
+            reason=ShrinkageReason.PENYUSUTAN_ALAMI,
+            recorded_at=SIM_NOW,
+        )
+
+    db_session.add_all([_log(None), _log(item.id)])
+    db_session.commit()
+    db_session.add(_log(item.id + 999))
+    with pytest.raises(IntegrityError):
+        db_session.flush()
+    db_session.rollback()
+
+
+@pytest.mark.parametrize("percent", [-1, 101])
+def test_maturity_percent_must_be_within_0_100(db_session: Session, percent: int) -> None:
+    refs = _create_base_entities(db_session)
+    db_session.add(
+        _make_batch(refs["farmer"].id, maturity_percent_assumption=percent)  # type: ignore[attr-defined]
+    )
+    with pytest.raises(IntegrityError):
+        db_session.flush()
+    db_session.rollback()
+
+
+@pytest.mark.parametrize(
+    "column",
+    [
+        "outbound_load_utilization_percent",
+        "return_load_utilization_percent",
+        "savings_vs_separate_trips_percent",
+    ],
+)
+def test_trip_percent_must_be_within_0_100(db_session: Session, column: str) -> None:
+    _create_base_entities(db_session)
+    db_session.add(_make_trip("VEH-02", **{column: 101}))
+    with pytest.raises(IntegrityError):
+        db_session.flush()
+    db_session.rollback()
+
+
+def test_farmer_name_phone_pair_is_unique(db_session: Session) -> None:
+    for _ in range(2):
+        db_session.add(Farmer(name="Sama", phone="0812", created_at=SIM_NOW))
+    with pytest.raises(IntegrityError):
+        db_session.flush()
+    db_session.rollback()
+
+
+def test_cargo_actual_qty_cannot_exceed_planned_qty(db_session: Session) -> None:
+    refs = _create_base_entities(db_session)
+    batch = _make_batch(refs["farmer"].id)  # type: ignore[attr-defined]
+    trip = _make_trip("VEH-02")
+    db_session.add_all([batch, trip])
+    db_session.flush()
+    stop = TripStop(
+        trip_recommendation_id=trip.recommendation_id,
+        stop_no=1,
+        leg=TripLeg.OUTBOUND,
+        stop_type=LocationType.HUB,
+        location_id="LOC-HUB-01",
+        eta=SIM_NOW,
+        status=StopStatus.MENUNGGU,
+    )
+    db_session.add(stop)
+    db_session.flush()
+    db_session.add(
+        TripStopCargo(
+            trip_stop_id=stop.id,
+            action=CargoAction.LOAD,
+            cargo_type=CargoType.KE_PEMBELI,
+            batch_id=batch.batch_id,
+            qty_kg=Decimal("5.00"),
+            actual_qty_kg=Decimal("5.01"),
+        )
+    )
+    with pytest.raises(IntegrityError, match="ck_trip_stop_cargos_actual_le_qty"):
         db_session.flush()
     db_session.rollback()
