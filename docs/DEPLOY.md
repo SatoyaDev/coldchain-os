@@ -35,6 +35,6 @@ Untuk mengganti data lama dengan data seed terbaru, panggil `POST /api/demo/rese
 ## Keterbatasan
 - `POST /api/demo/reset` tanpa autentikasi: siapa pun yang tahu URL bisa mereset data, kecuali `ENABLE_DEMO_RESET=false`.
 - Setelah restart, jam simulasi dipulihkan dari `batches.updated_at` terbaru; cache BMKG kosong lagi. Suhu cold storage tersimpan di database, jadi tidak hilang.
-- Bila BMKG tidak terjangkau, satu request tiap menit menunggu sampai 3 x 5 detik; request lain tidak ikut menunggu dan langsung memakai data statis.
+- Bila BMKG tidak terjangkau, satu request tiap menit menunggu sampai 3 x 5 detik; request lain tidak ikut menunggu dan langsung memakai cache lama atau, bila belum ada, data statis.
 - Prakiraan BMKG hanya dipakai bila ada slot ≤ 3 jam dari jam aplikasi. Dengan jam simulasi demo (19 Des) dan tanggal nyata sesudahnya, hasilnya data statis (`is_fallback_static: true`).
 - `notes` pada penjualan offline tidak disimpan.

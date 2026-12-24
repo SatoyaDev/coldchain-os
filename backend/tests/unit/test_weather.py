@@ -14,6 +14,10 @@ from app.services import weather
 NOW = datetime.fromisoformat("2026-12-23T04:10:00+08:00")  # = 2026-12-22T20:10Z
 
 
+# Diambil saat impor, sebelum fixture menggantinya.
+_REAL_BUILD_CLIENT = weather._build_client
+
+
 def slot(utc: str, temp: float, **extra) -> dict:
     base = {
         "datetime": utc,
@@ -101,11 +105,8 @@ def test_follows_redirect(bmkg) -> None:
 
 
 def test_real_client_follows_redirects() -> None:
-    import importlib
-
-    source = importlib.util.find_spec("app.services.weather").origin
-    with open(source, encoding="utf-8") as handle:
-        assert "follow_redirects=True" in handle.read()
+    with _REAL_BUILD_CLIENT(5.0) as client:
+        assert client.follow_redirects is True
 
 
 def test_cache_avoids_second_request(bmkg) -> None:
@@ -214,3 +215,16 @@ def test_slow_fetch_does_not_block_other_requests(bmkg) -> None:
         release.set()
         first.join(timeout=5)
     assert weather.get_weather(NOW).temperature_c == 18.0 and len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    "template",
+    ["https://contoh.test/{kode}", "https://contoh.test/{", "https://contoh.test:abc/{adm4}"],
+)
+def test_broken_url_template_falls_back(bmkg, monkeypatch, template: str) -> None:
+    monkeypatch.setenv("BMKG_URL_TEMPLATE", template)
+    get_settings.cache_clear()
+    try:
+        assert weather.get_weather(NOW).is_fallback
+    finally:
+        get_settings.cache_clear()

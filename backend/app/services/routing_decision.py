@@ -82,7 +82,9 @@ def decide(db: Session, decisions: list[RoutingDecisionIn]) -> list[BatchOut]:
     if cs is None:
         raise NotFoundError("Data cold storage belum tersedia.")
     ambient = get_weather(clock.now()).temperature_c
-    batches = [require_batch(db, batch_id, for_update=True) for batch_id in ids]
+    # Dikunci berurutan agar dua request silang tidak saling tunggu (deadlock PostgreSQL).
+    locked = {i: require_batch(db, i, for_update=True) for i in sorted(ids)}
+    batches = [locked[batch_id] for batch_id in ids]
     for batch, decision in zip(batches, decisions, strict=True):
         _check(db, batch, decision.route, cs, ambient)
     for batch, decision in zip(batches, decisions, strict=True):

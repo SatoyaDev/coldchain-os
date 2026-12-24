@@ -43,7 +43,8 @@ def compute(
             maturity_level=batch.maturity_level,
             intake_time=batch.intake_time,
             now=now,
-            weight_kg=batch.weight_kg,
+            # Stok bebas: saat keputusan ulang sebagian bisa sudah terjual atau susut.
+            weight_kg=batch.available_kg,
             floor_price_per_kg=batch.floor_price_per_kg,
             final_price_per_kg=batch.normal_price_per_kg,
             flash_sale_schedule=stored_schedule(schedule),

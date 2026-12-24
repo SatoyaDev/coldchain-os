@@ -766,3 +766,35 @@ def test_farmer_name_phone_pair_is_unique(db_session: Session) -> None:
     with pytest.raises(IntegrityError):
         db_session.flush()
     db_session.rollback()
+
+
+def test_cargo_actual_qty_cannot_exceed_planned_qty(db_session: Session) -> None:
+    refs = _create_base_entities(db_session)
+    batch = _make_batch(refs["farmer"].id)  # type: ignore[attr-defined]
+    trip = _make_trip("VEH-02")
+    db_session.add_all([batch, trip])
+    db_session.flush()
+    stop = TripStop(
+        trip_recommendation_id=trip.recommendation_id,
+        stop_no=1,
+        leg=TripLeg.OUTBOUND,
+        stop_type=LocationType.HUB,
+        location_id="LOC-HUB-01",
+        eta=SIM_NOW,
+        status=StopStatus.MENUNGGU,
+    )
+    db_session.add(stop)
+    db_session.flush()
+    db_session.add(
+        TripStopCargo(
+            trip_stop_id=stop.id,
+            action=CargoAction.LOAD,
+            cargo_type=CargoType.KE_PEMBELI,
+            batch_id=batch.batch_id,
+            qty_kg=Decimal("5.00"),
+            actual_qty_kg=Decimal("5.01"),
+        )
+    )
+    with pytest.raises(IntegrityError, match="ck_trip_stop_cargos_actual_le_qty"):
+        db_session.flush()
+    db_session.rollback()

@@ -108,7 +108,11 @@ def _fetch() -> _Forecast | None:
     params = load_domain_params()
     limits = params["external_services"]["bmkg"]
     adm4 = params["bmkg_fallback"]["adm4_code"]["value"]
-    url = get_settings().bmkg_url_template.format(adm4=adm4)
+    try:
+        url = httpx.URL(get_settings().bmkg_url_template.format(adm4=adm4))
+    except (KeyError, IndexError, ValueError, httpx.InvalidURL) as exc:
+        logger.error("BMKG_URL_TEMPLATE tidak valid (%r); memakai data statis.", exc)
+        return None
     with _build_client(float(limits["timeout_seconds"])) as client:
         for attempt in range(1 + int(limits["max_retries"])):
             try:
