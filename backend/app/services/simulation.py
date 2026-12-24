@@ -17,6 +17,7 @@ from app.schemas.batch import BatchOut
 from app.services.backfill import backfill_preorders
 from app.services.batch import list_batches
 from app.services.errors import InputError, NotFoundError
+from app.services.locking import serialized
 from app.services.planning import request_auto_plan
 from app.services.shelf_state import advance
 from app.services.weather import get_weather
@@ -36,6 +37,7 @@ def set_temperature(db: Session, temp_c: float) -> list[BatchOut]:
     return list_batches(db, None, None, None)
 
 
+@serialized
 def advance_time(db: Session, hours: float) -> list[BatchOut]:
     limit = load_domain_params()["simulation"]["advance_time_max_hours"]
     if not 0 < hours <= limit:

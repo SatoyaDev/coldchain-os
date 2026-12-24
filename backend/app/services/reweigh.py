@@ -19,9 +19,10 @@ from app.repositories import batch as batch_repo
 from app.repositories import order as order_repo
 from app.schemas.batch import ReweighIn, ReweighOut, WeightLogOut
 from app.services import order_view
-from app.services.backfill import kg
 from app.services.batch import require_batch, views
 from app.services.errors import NotFoundError
+from app.services.locking import serialized
+from app.services.stock import kg
 
 
 def log_out(log: BatchWeightLog) -> WeightLogOut:
@@ -93,6 +94,7 @@ def _apply_to_order(
     return " ".join(messages), cut_items[0] if len(set(cut_items)) == 1 else None
 
 
+@serialized
 def reweigh(db: Session, batch_id: str, data: ReweighIn) -> ReweighOut:
     batch = require_batch(db, batch_id, for_update=True)
     expected, actual = kg(data.expected_kg), kg(data.actual_kg)

@@ -1,10 +1,54 @@
-"""Skema ``Order`` (kontrak §5.6); di S4 dipakai oleh respons timbang ulang."""
+"""Skema ``Order`` dan masukan endpoint pesanan (kontrak §5.6, §6.4)."""
 
 from datetime import date
+from typing import Annotated
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, StringConstraints
 
-from app.schemas.common import Kg, WitaDateTime
+from app.models.enums import BuyerType, DeliveryStatus
+from app.schemas.common import Kg, Money, PositiveKg, WitaDateTime
+
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+Phone = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=30, pattern=r"\d"),
+]
+Notes = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
+
+
+class OrderItemIn(BaseModel):
+    product_id: str
+    qty_kg: PositiveKg
+
+
+class OrderCreateIn(BaseModel):
+    buyer_name: Name
+    buyer_type: BuyerType
+    recipient_name: Name
+    recipient_phone: Phone
+    delivery_location_id: str
+    delivery_date: date
+    items: list[OrderItemIn] = Field(min_length=1)
+
+
+class AgreedItemIn(BaseModel):
+    product_id: str
+    agreed_qty_kg: PositiveKg
+    agreed_price_per_kg: Money
+
+
+class NegotiationIn(BaseModel):
+    items: list[AgreedItemIn] = Field(min_length=1)
+    agreed_delivery_date: date
+    negotiation_notes: Notes | None = None
+
+
+class OrderStatusIn(BaseModel):
+    delivery_status: DeliveryStatus
+
+
+class ReceiptIn(BaseModel):
+    receipt_notes: Notes | None = None
 
 
 class AllocationOut(BaseModel):

@@ -13,12 +13,14 @@ from app.domain.errors import DomainRuleError
 from app.models.enums import BatchLocation, BatchStatus
 from app.repositories import batch as batch_repo
 from app.schemas.batch import BatchOut, OfflineSaleIn
-from app.services.backfill import kg
 from app.services.batch import require_batch, views
+from app.services.locking import serialized
+from app.services.stock import kg
 
 _SELLABLE_STATUSES = (BatchStatus.TERSEDIA_DI_KATALOG, BatchStatus.MENUNGGU_LOGISTIK)
 
 
+@serialized
 def sell(db: Session, batch_id: str, data: OfflineSaleIn) -> BatchOut:
     batch = require_batch(db, batch_id, for_update=True)
     if batch.current_location != BatchLocation.HUB:

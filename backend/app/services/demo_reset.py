@@ -9,9 +9,11 @@ from app.core.database import Base
 from app.seed import seed
 from app.services import weather
 from app.services.clock_state import initial_simulated_now
+from app.services.locking import serialized
 from app.services.planning import request_auto_plan
 
 
+@serialized
 def reset_demo(db: Session) -> None:
     """Satu transaksi: ``seed`` yang melakukan commit."""
     for table in reversed(Base.metadata.sorted_tables):

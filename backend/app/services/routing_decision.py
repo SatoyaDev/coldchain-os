@@ -23,6 +23,7 @@ from app.services import routing_recommendation
 from app.services.backfill import backfill_preorders
 from app.services.batch import require_batch, views
 from app.services.errors import InputError, NotFoundError
+from app.services.locking import serialized
 from app.services.planning import request_auto_plan
 from app.services.shelf_state import current_remaining, reprice
 from app.services.weather import get_weather
@@ -74,6 +75,7 @@ def _apply(batch: Batch, decision: RoutingDecisionIn) -> None:
     reprice(batch)
 
 
+@serialized
 def decide(db: Session, decisions: list[RoutingDecisionIn]) -> list[BatchOut]:
     ids = [d.batch_id for d in decisions]
     if len(set(ids)) != len(ids):
