@@ -14,7 +14,7 @@ from app.core.params import load_domain_config, load_route_matrix
 from app.domain.allocation import AllocationInput, RoutingRecommendation, recommend_routing
 from app.models import Batch, ColdStorage
 from app.models.enums import LocationType, StorageRoute
-from app.services.shelf_state import new_schedule, stored_schedule
+from app.services.shelf_state import current_remaining, new_schedule, stored_schedule
 
 ROUTE_LABELS = {
     StorageRoute.COLD_STORAGE: "Cold Storage",
@@ -53,6 +53,8 @@ def compute(
             transit_minutes_to_export=transit_minutes(LocationType.ARMADA_EKSPOR),
             cold_storage_free_kg=cold_storage.capacity_total_kg - cold_storage.capacity_used_kg,
             export_handover_date=batch.export_handover_date,
+            # Sisa umur tersimpan sudah memuat riwayat suhu (BR-06).
+            current_remaining_hours=current_remaining(batch),
         ),
         load_domain_config(),
     )

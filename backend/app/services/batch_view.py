@@ -4,8 +4,8 @@
   ``sisa_kirim = sisa - jam(sekarang -> kirim) * laju``. Susut transit 8 jam dipotong sekali
   saja, di dalam ``domain.is_sellable``.
 * ``is_sellable`` (ekspor): serah armada masih terkejar dan ``sisa saat serah >= minimum``;
-  tanpa lead time dan tanpa susut transit (tujuannya titik serah, bukan pembeli). Aturan ini
-  menyalin pemeriksaan di dalam ``domain.recommend_routing`` yang belum diekspos.
+  tanpa lead time dan tanpa susut transit (tujuannya titik serah, bukan pembeli). Aturannya
+  ada di ``domain.is_export_feasible``.
 * ``hub_net_margin = harga_jual - floor - biaya`` (BR-09).
 """
 
@@ -16,6 +16,7 @@ from app.core.params import load_domain_config
 from app.domain.allocation import (
     default_export_handover_date,
     export_handover_datetime,
+    is_export_feasible,
     pickup_deadline_to_cold_storage,
     pickup_deadline_to_export,
 )
@@ -53,11 +54,16 @@ def _sellability(batch: Batch, temp: float, now: datetime) -> tuple[bool, dateti
             batch.intake_time, cfg.planning
         )
         handover = export_handover_datetime(day, cfg.planning)
-        pickup = handover - timedelta(minutes=transit_minutes(LocationType.ARMADA_EKSPOR))
         at_handover = project_remaining(
             remaining, hours_between(now, handover), temp, cfg.shelf_life
         )
-        ok = pickup >= now and at_handover >= cfg.shelf_life.min_remaining_on_arrival_hours
+        ok = is_export_feasible(
+            at_handover,
+            now,
+            handover,
+            transit_minutes(LocationType.ARMADA_EKSPOR),
+            cfg.shelf_life,
+        )
         return ok, None
     lead = cfg.orders.min_lead_time_days[categorize(remaining, cfg.shelf_life)]
     delivery = datetime.combine(
