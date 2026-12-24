@@ -6,7 +6,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import ColdStorage, TripStopCargo
+from app.models import ColdStorage, Order, OrderItem, OrderItemAllocation, TripStopCargo
+from app.models.enums import DeliveryStatus
 from tests.api.conftest import assert_br19
 
 ORDER_03 = "ORD-20261219-03"
@@ -115,3 +116,40 @@ def test_weight_logs_newest_first(seeded: TestClient) -> None:
     logs = seeded.get("/api/batches/BATCH-BDG-001/weight-logs").json()
     assert [log["order_id"] for log in logs] == [ORDER_03, "ORD-20261219-04"]
     assert seeded.get("/api/batches/X/weight-logs").status_code == 404
+
+
+def test_weight_log_records_order_item(seeded: TestClient, db_session: Session) -> None:
+    """4A: log dengan pesanan menunjuk item yang dipotong; stok bebas tanpa item."""
+    free = seeded.post(
+        "/api/batches/BATCH-BDG-002/reweigh",
+        json={
+            "recorded_location": "HUB",
+            "expected_kg": 10.0,
+            "actual_kg": 9.0,
+            "reason": "PENYUSUTAN_ALAMI",
+        },
+    )
+    assert free.status_code == 201, free.text
+    assert free.json()["log"]["order_item_id"] is None
+
+    row = db_session.execute(
+        select(OrderItemAllocation)
+        .join(OrderItem, OrderItemAllocation.order_item_id == OrderItem.id)
+        .join(Order, OrderItem.order_id == Order.order_id)
+        .where(Order.delivery_status != DeliveryStatus.SELESAI, OrderItemAllocation.qty_kg > 0)
+        .limit(1)
+    ).scalar_one()
+    item_id, batch_id, qty = row.order_item_id, row.batch_id, float(row.qty_kg)
+    order_id = db_session.get(OrderItem, item_id).order_id
+    linked = seeded.post(
+        f"/api/batches/{batch_id}/reweigh",
+        json={
+            "order_id": order_id,
+            "recorded_location": "HUB",
+            "expected_kg": qty,
+            "actual_kg": qty - 0.5,
+            "reason": "PENYUSUTAN_ALAMI",
+        },
+    )
+    assert linked.status_code == 201, linked.text
+    assert linked.json()["log"]["order_item_id"] == item_id

@@ -1,5 +1,8 @@
 """Klien BMKG (S5): parsing, slot terdekat, retry, cache, fallback; tanpa jaringan."""
 
+import json
+import threading
+import time
 from datetime import datetime
 
 import httpx
@@ -150,3 +153,64 @@ def test_optional_fields_may_be_null(bmkg) -> None:
     reading = weather.get_weather(NOW)
     assert reading.wind_speed_kmh is None and reading.wind_direction is None
     assert reading.is_fallback is False
+
+
+@pytest.mark.parametrize(
+    ("now", "expected"),
+    [
+        ("2026-12-23T10:00:00+08:00", 19.0),  # tepat 3 jam sesudah slot 23.00Z
+        ("2026-12-23T10:01:00+08:00", None),
+        ("2026-12-19T12:00:00+08:00", None),  # jam simulasi jauh sebelum prakiraan
+    ],
+)
+def test_slot_farther_than_three_hours_uses_fallback(bmkg, now, expected) -> None:
+    reading = weather.get_weather(datetime.fromisoformat(now))
+    if expected is None:
+        assert reading.is_fallback and reading.attribution is None
+        assert weather.last_status() == "fallback"
+    else:
+        assert reading.temperature_c == expected and not reading.is_fallback
+
+
+@pytest.mark.parametrize("bad", ["panas", float("nan"), float("inf"), True])
+def test_non_numeric_slot_values_are_skipped(bmkg, bad) -> None:
+    _, handler = bmkg
+    good = slot("2026-12-22T23:00:00Z", 19.0, ws="kencang")
+    data = {"data": [{"cuaca": [[slot("2026-12-22T20:00:00Z", bad), good]]}]}
+    handler["fn"] = lambda request: httpx.Response(
+        200, content=json.dumps(data), headers={"content-type": "application/json"}
+    )
+    reading = weather.get_weather(NOW)
+    assert reading.temperature_c == 19.0 and reading.wind_speed_kmh is None
+
+
+def test_only_non_numeric_values_fall_back(bmkg) -> None:
+    _, handler = bmkg
+    data = {"data": [{"cuaca": [[slot("2026-12-22T20:00:00Z", "panas")]]}]}
+    handler["fn"] = lambda request: httpx.Response(200, json=data)
+    assert weather.get_weather(NOW).is_fallback
+
+
+def test_slow_fetch_does_not_block_other_requests(bmkg) -> None:
+    """S3.3-02: hanya satu pemanggil yang menunggu jaringan; yang lain langsung dilayani."""
+    calls, handler = bmkg
+    started, release = threading.Event(), threading.Event()
+
+    def _slow(request: httpx.Request) -> httpx.Response:
+        started.set()
+        release.wait(timeout=5)
+        return httpx.Response(200, json=RESPONSE)
+
+    handler["fn"] = _slow
+    first = threading.Thread(target=weather.get_weather, args=(NOW,))
+    first.start()
+    try:
+        assert started.wait(timeout=5)
+        began = time.monotonic()
+        other = weather.get_weather(NOW)
+        assert time.monotonic() - began < 1.0
+        assert other.is_fallback and len(calls) == 1
+    finally:
+        release.set()
+        first.join(timeout=5)
+    assert weather.get_weather(NOW).temperature_c == 18.0 and len(calls) == 1

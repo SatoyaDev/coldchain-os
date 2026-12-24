@@ -4,11 +4,14 @@ import copy
 from typing import Any
 
 import pytest
+import yaml
 
+from app.core.config import get_settings
 from app.core.params import (
     clear_params_cache,
     load_domain_params,
     validate_domain_params,
+    validate_route_matrix,
 )
 
 
@@ -126,8 +129,6 @@ def test_missing_maturity_key_is_rejected(params: dict[str, Any]) -> None:
 
 def test_loader_rejects_invalid_file(tmp_path: Any) -> None:
     """Validasi dijalankan oleh loader, bukan hanya oleh pemanggil manual."""
-    import yaml
-
     from app.core.params import load_domain_params as load
 
     data = load_domain_params()
@@ -263,3 +264,98 @@ def test_forecast_uses_unrounded_value_for_upper_bound(params: dict[str, Any]) -
     params["pricing"]["sales_forecast"]["premium_share_history"]["values"] = [0.90004, 0.90004]
     with pytest.raises(ValueError, match="p_premium"):
         validate_domain_params(params)
+
+
+# =============================================================================================
+# S3.1-07: tipe bool, parameter yang belum tercakup, dan route_matrix.yaml
+# =============================================================================================
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        ("shelf_life", "q10_coefficient", "value"),
+        ("pricing", "normal_price_per_kg", "A", "value"),
+        ("orders", "min_lead_time_days", "PREMIUM", "value"),
+        ("simulation", "advance_time_max_hours"),
+        ("external_services", "bmkg", "max_retries"),
+    ],
+)
+def test_bool_is_not_accepted_as_number(params: dict[str, Any], path: tuple[str, ...]) -> None:
+    _set(params, path, True)
+    with pytest.raises(ValueError):
+        validate_domain_params(params)
+
+
+@pytest.mark.parametrize(
+    ("path", "bad"),
+    [
+        (("shelf_life", "flash_sale_threshold_hours", "value"), 0),
+        (("shelf_life", "transit_shelf_life_loss_hours", "value"), -1),
+        (("pricing", "normal_price_per_kg", "A", "value"), 0),
+        (("pricing", "export_price_per_kg", "B", "value"), -5),
+        (("pricing", "cold_storage_fee_per_kg_per_day", "value"), -1),
+        (("pricing", "upper_bound_formula", "c_logistik_per_kg", "value"), -1),
+        (("orders", "min_lead_time_days", "FLASH_SALE", "value"), -1),
+        (("planning", "planning_horizon_hours", "value"), 0),
+        (("external_services", "bmkg", "timeout_seconds"), 0),
+        (("external_services", "bmkg", "max_retries"), -1),
+        (("external_services", "bmkg", "max_slot_gap_hours"), 0),
+        (("simulation", "advance_time_max_hours"), 0),
+        (("simulation", "storage_temp_min_c"), 50),
+        (("shelf_life", "max_hours_before_cold_storage", "value"), "enam"),
+    ],
+)
+def test_out_of_range_parameters_are_rejected(
+    params: dict[str, Any], path: tuple[str, ...], bad: object
+) -> None:
+    _set(params, path, bad)
+    with pytest.raises(ValueError):
+        validate_domain_params(params)
+
+
+def test_shipped_route_matrix_is_valid() -> None:
+    validate_route_matrix(_route_matrix())
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        {"distance_km": 0},
+        {"distance_km": -3},
+        {"distance_km": True},
+        {"duration_minutes": 0},
+        {"duration_minutes": "lama"},
+        {"to": "LOC-TIDAK-ADA"},
+        {"to": "LOC-HUB-01"},
+    ],
+)
+def test_invalid_route_is_rejected(patch: dict[str, object]) -> None:
+    matrix = _route_matrix()
+    matrix["routes"][0].update(patch)
+    with pytest.raises(ValueError):
+        validate_route_matrix(matrix)
+
+
+def test_duplicate_route_pair_and_location_are_rejected() -> None:
+    matrix = _route_matrix()
+    first = matrix["routes"][0]
+    matrix["routes"].append({**first, "from": first["to"], "to": first["from"]})
+    with pytest.raises(ValueError, match="duplikat"):
+        validate_route_matrix(matrix)
+    matrix = _route_matrix()
+    matrix["locations"].append(dict(matrix["locations"][0]))
+    with pytest.raises(ValueError, match="duplikat"):
+        validate_route_matrix(matrix)
+
+
+def _set(params: dict[str, Any], path: tuple[str, ...], value: object) -> None:
+    node = params
+    for key in path[:-1]:
+        node = node[key]
+    node[path[-1]] = value
+
+
+def _route_matrix() -> dict[str, Any]:
+    with get_settings().resolved_route_matrix_path.open(encoding="utf-8") as handle:
+        return yaml.safe_load(handle)
