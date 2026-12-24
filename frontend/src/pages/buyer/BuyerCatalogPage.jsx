@@ -211,9 +211,12 @@ export default function BuyerCatalogPage() {
 
   const handleAddToCart = (product) => {
     const avail = Number(product.available_stock_kg || 0)
+    const isPremium = product.tier === 'PREMIUM'
     if (avail <= 0) {
       showToast(
-        'Stok sedang habis untuk tanggal kirim ini. Ajukan lewat Pre-Order.',
+        isPremium
+          ? 'Stok sedang habis untuk tanggal kirim ini. Ajukan lewat Pre-Order.'
+          : 'Stok Flash Sale habis untuk tanggal kirim ini.',
         'error'
       )
       return
@@ -227,9 +230,13 @@ export default function BuyerCatalogPage() {
 
     if (parsedQty > avail) {
       showToast(
-        `Jumlah melebihi stok tersedia (${formatWeight(
-          avail
-        )}). Kurangi jumlah atau ajukan Pre-Order.`,
+        isPremium
+          ? `Jumlah melebihi stok tersedia (${formatWeight(
+              avail
+            )}). Kurangi jumlah atau ajukan Pre-Order.`
+          : `Jumlah melebihi stok Flash Sale tersedia (${formatWeight(
+              avail
+            )}). Kurangi jumlah pesanan.`,
         'error'
       )
       return
@@ -307,6 +314,7 @@ export default function BuyerCatalogPage() {
             {products.map((product) => {
               const availKg = Number(product.available_stock_kg || 0)
               const isOutOfStock = availKg <= 0
+              const isPremium = product.tier === 'PREMIUM'
               const mobileTitle = formatMobileCatalogTitle(product)
               const shelfLifeText =
                 product.min_remaining_shelf_life_hours !== null &&
@@ -350,22 +358,37 @@ export default function BuyerCatalogPage() {
                     {/* Subteks Stok & Kesegaran */}
                     <p className="text-[11px] leading-snug text-[var(--text-secondary)]">
                       {isOutOfStock
-                        ? 'Stok habis'
+                        ? isPremium
+                          ? 'Stok habis untuk tanggal ini.'
+                          : 'Stok Flash Sale habis untuk tanggal ini.'
                         : `Stok ${formatWeight(availKg)} · segar ± ${shelfLifeText}`}
                     </p>
                   </div>
 
                   {/* Tombol Primer + Keranjang */}
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    fullWidth
-                    disabled={isOutOfStock}
-                    onClick={() => handleAddToCart(product)}
-                    className="rounded-xl py-2.5 text-xs font-semibold"
-                  >
-                    {isOutOfStock ? 'Stok Habis' : '+ Keranjang'}
-                  </Button>
+                  <div className="space-y-1.5">
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      fullWidth
+                      disabled={isOutOfStock}
+                      onClick={() => handleAddToCart(product)}
+                      className="rounded-xl py-2.5 text-xs font-semibold"
+                    >
+                      {isOutOfStock ? 'Stok Habis' : '+ Keranjang'}
+                    </Button>
+
+                    {isOutOfStock && isPremium ? (
+                      <p className="text-[11px] text-[var(--text-secondary)] leading-snug text-center">
+                        <Link
+                          to="/pembeli/checkout?mode=PRE_ORDER"
+                          className="underline font-medium text-[var(--text-primary)]"
+                        >
+                          Ajukan Pre-Order
+                        </Link>
+                      </p>
+                    ) : null}
+                  </div>
                 </article>
               )
             })}
@@ -581,15 +604,21 @@ export default function BuyerCatalogPage() {
                     </div>
 
                     {isOutOfStock ? (
-                      <p className="text-[11px] text-[var(--text-secondary)] leading-snug">
-                        Stok habis untuk tanggal ini.{' '}
-                        <Link
-                          to="/pembeli/checkout?mode=PRE_ORDER"
-                          className="underline font-medium text-[var(--text-primary)]"
-                        >
-                          Ajukan Pre-Order
-                        </Link>
-                      </p>
+                      product.tier === 'PREMIUM' ? (
+                        <p className="text-[11px] text-[var(--text-secondary)] leading-snug">
+                          Stok habis untuk tanggal ini.{' '}
+                          <Link
+                            to="/pembeli/checkout?mode=PRE_ORDER"
+                            className="underline font-medium text-[var(--text-primary)]"
+                          >
+                            Ajukan Pre-Order
+                          </Link>
+                        </p>
+                      ) : (
+                        <p className="text-[11px] text-[var(--text-secondary)] leading-snug">
+                          Stok Flash Sale habis untuk tanggal ini.
+                        </p>
+                      )
                     ) : null}
                   </div>
                 </article>
@@ -807,15 +836,21 @@ export default function BuyerCatalogPage() {
                   </Button>
 
                   {isOutOfStock ? (
-                    <p className="text-[11px] text-[var(--text-secondary)] leading-snug">
-                      Stok habis untuk tanggal ini.{' '}
-                      <Link
-                        to="/pembeli/checkout?mode=PRE_ORDER"
-                        className="underline font-medium text-[var(--text-primary)]"
-                      >
-                        Ajukan Pre-Order
-                      </Link>
-                    </p>
+                    product.tier === 'PREMIUM' ? (
+                      <p className="text-[11px] text-[var(--text-secondary)] leading-snug">
+                        Stok habis untuk tanggal ini.{' '}
+                        <Link
+                          to="/pembeli/checkout?mode=PRE_ORDER"
+                          className="underline font-medium text-[var(--text-primary)]"
+                        >
+                          Ajukan Pre-Order
+                        </Link>
+                      </p>
+                    ) : (
+                      <p className="text-[11px] text-[var(--text-secondary)] leading-snug">
+                        Stok Flash Sale habis untuk tanggal ini.
+                      </p>
+                    )
                   ) : null}
                 </div>
               </article>

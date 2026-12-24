@@ -190,7 +190,6 @@ export default function HubDashboardPage() {
     environment,
     batches,
     recommendations,
-    orders,
     loading,
     refreshTrigger,
     triggerRefresh,
@@ -323,15 +322,29 @@ export default function HubDashboardPage() {
   )
   const firstAdvisoryBatch = advisoryBatches[0] || null
 
-  // Antrean 5: Pesanan SEDANG_DISIAPKAN pada rencana aktif (prioritas dari /api/operations,
-  // fallback ke pesanan SEDANG_DISIAPKAN pada rencana aktif/draf bila rencana belum disetujui)
+  // Cek apakah sudah ada rencana pengiriman yang disetujui atau sedang berjalan
+  const hasApprovedOrRunningPlan = useMemo(
+    () =>
+      recommendations.some((rec) =>
+        ['DISETUJUI', 'BERJALAN'].includes(rec.status)
+      ),
+    [recommendations]
+  )
+
+  // Antrean 5: Sinkron dengan halaman Operasional (/api/operations) —
+  // hanya hitung dan tampilkan pesanan SEDANG_DISIAPKAN pada rencana yang sudah DISETUJUI/BERJALAN
   const preparingQueue = useMemo(() => {
     const recById = new Map(
       recommendations.map((rec) => [rec.recommendation_id, rec])
     )
 
-    if (preparingOperations.length > 0) {
-      return preparingOperations.map((op) => {
+    return preparingOperations
+      .filter((op) => {
+        const rec = recById.get(op.trip_recommendation_id)
+        const tripStatus = op.trip_status || rec?.status
+        return ['DISETUJUI', 'BERJALAN'].includes(tripStatus)
+      })
+      .map((op) => {
         const rec = recById.get(op.trip_recommendation_id)
         const totalKg = (op.batch_items || []).reduce(
           (sum, item) => sum + Number(item.expected_kg || 0),
@@ -346,45 +359,7 @@ export default function HubDashboardPage() {
           departure_time: rec?.departure_time || null,
         }
       })
-    }
-
-    const activeRecs = recommendations.filter((rec) =>
-      ['MENUNGGU_PERSETUJUAN', 'DIREVISI_AI', 'DISETUJUI', 'BERJALAN'].includes(
-        rec.status
-      )
-    )
-    const planByOrderId = new Map()
-    activeRecs.forEach((rec) => {
-      ;(rec.order_ids || []).forEach((orderId) => {
-        if (!planByOrderId.has(orderId)) {
-          planByOrderId.set(orderId, rec)
-        }
-      })
-    })
-
-    return (orders || [])
-      .filter(
-        (order) =>
-          order.delivery_status === 'SEDANG_DISIAPKAN' &&
-          planByOrderId.has(order.order_id)
-      )
-      .map((order) => {
-        const rec = planByOrderId.get(order.order_id)
-        const totalKg = (order.items || []).reduce(
-          (sum, item) => sum + Number(item.actual_qty_kg ?? item.qty_kg ?? 0),
-          0
-        )
-        return {
-          order_id: order.order_id,
-          destination_name:
-            order.delivery_location_name || order.buyer_name || '-',
-          total_kg: totalKg,
-          trip_recommendation_id: rec.recommendation_id,
-          trip_date: rec.trip_date,
-          departure_time: rec.departure_time || null,
-        }
-      })
-  }, [preparingOperations, recommendations, orders])
+  }, [preparingOperations, recommendations])
 
   const firstPreparingOrder = preparingQueue[0] || null
 
@@ -568,13 +543,16 @@ export default function HubDashboardPage() {
   // Deskripsi Kartu 5
   const card5Description = useMemo(() => {
     if (!firstPreparingOrder) {
-      return 'Semua pesanan pada rencana aktif sudah ditandai Siap Dikirim.'
+      if (!hasApprovedOrRunningPlan) {
+        return 'Belum ada pesanan yang siap dikemas. Setujui rencana pengiriman terlebih dahulu.'
+      }
+      return 'Semua pesanan pada rencana yang disetujui sudah ditandai Siap Dikirim.'
     }
     const departureClock = firstPreparingOrder.departure_time
       ? ` ${formatWitaClockDot(firstPreparingOrder.departure_time)}`
       : ''
     return `${firstPreparingOrder.order_id} · ${firstPreparingOrder.destination_name} · ${formatWeight(firstPreparingOrder.total_kg)}. Rencana ${firstPreparingOrder.trip_recommendation_id} berangkat ${formatShortWitaDate(firstPreparingOrder.departure_time || firstPreparingOrder.trip_date)}${departureClock}; tandai siap sebelum berangkat.`
-  }, [firstPreparingOrder])
+  }, [firstPreparingOrder, hasApprovedOrRunningPlan])
 
   const stockSubtext = `${stockMetrics.hubCount} di hub · ${stockMetrics.coldStorageCount} di cold storage · ${stockMetrics.exportCount} ekspor`
 
@@ -638,7 +616,9 @@ export default function HubDashboardPage() {
       ? 'Memuat pesanan...'
       : firstPreparingOrder
         ? `${preparingQueue.length} pesanan · berangkat ${formatShortWitaDate(firstPreparingOrder.departure_time || firstPreparingOrder.trip_date)}${preparingClock}`
-        : 'Semua pesanan sudah siap dikirim'
+        : !hasApprovedOrRunningPlan
+          ? 'Belum ada pesanan · setujui rencana terlebih dahulu'
+          : 'Semua pesanan sudah siap dikirim'
 
     return [
       {
@@ -688,6 +668,7 @@ export default function HubDashboardPage() {
     environment?.simulated_now,
     firstPreparingOrder,
     preparingQueue.length,
+    hasApprovedOrRunningPlan,
   ])
 
   return (

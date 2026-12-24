@@ -112,6 +112,21 @@ export default function RejectRecommendationModal({
           `Rencana ${recommendation.recommendation_id} telah direvisi AI berdasarkan alasan Anda.`,
           'success'
         )
+      } else if (
+        updatedRec?.status === 'DITOLAK' &&
+        Array.isArray(updatedRec.discussion_history) &&
+        updatedRec.discussion_history.some(
+          (entry) =>
+            entry.role === 'AI' &&
+            String(entry.message || '')
+              .toLowerCase()
+              .includes('tidak tersedia alternatif')
+        )
+      ) {
+        showToast(
+          `Alternatif baru tidak tersedia untuk ${recommendation.recommendation_id}. Anda tetap dapat menyetujui atau memulihkan rencana layak terakhir.`,
+          'info'
+        )
       } else {
         showToast(
           `Penolakan rencana ${recommendation.recommendation_id} berhasil dicatat.`,

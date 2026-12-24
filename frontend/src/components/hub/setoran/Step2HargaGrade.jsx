@@ -386,22 +386,37 @@ export default function Step2HargaGrade({
     }
   }
 
-  const isGradeReady = (grade) => {
+  const getGradeValidationIssue = (grade) => {
     const g = pricingByGrade[grade]
     if (!g) {
-      return false
+      return `Lengkapi data harga untuk Grade ${grade}.`
     }
     const pCost = parseRupiahDigits(g.production_cost_per_kg)
     const fMargin = parseRupiahDigits(g.farmer_margin_per_kg)
     const fPrice = parseRupiahDigits(g.final_price_per_kg)
-    if (!pCost || !fMargin || !fPrice) {
-      return false
+    if (!pCost || pCost <= 0 || !fMargin || fMargin <= 0) {
+      return `Lengkapi biaya produksi dan margin petani untuk Grade ${grade}.`
+    }
+    if (!g.preview) {
+      return `Hitung rekomendasi harga terlebih dahulu untuk Grade ${grade}.`
+    }
+    if (g.previewFloorKey !== `${pCost}|${fMargin}`) {
+      return `Biaya produksi atau margin Grade ${grade} berubah — hitung ulang rekomendasi harga terlebih dahulu.`
+    }
+    if (!fPrice || fPrice <= 0) {
+      return `Masukkan harga final per kg yang valid untuk Grade ${grade}.`
     }
     const gFloor = pCost + fMargin
-    const hasSyncedPreview =
-      Boolean(g.preview) && g.previewFloorKey === `${pCost}|${fMargin}`
-    return hasSyncedPreview && fPrice >= gFloor && g.confirmed === true
+    if (fPrice < gFloor) {
+      return `Harga final Grade ${grade} tidak boleh di bawah harga dasar petani (${formatRupiah(gFloor)}).`
+    }
+    if (g.confirmed !== true) {
+      return `Menunggu persetujuan petani untuk Grade ${grade}.`
+    }
+    return null
   }
+
+  const isGradeReady = (grade) => getGradeValidationIssue(grade) === null
 
   const allGradesReady = grades.length > 0 && grades.every(isGradeReady)
 
@@ -411,6 +426,13 @@ export default function Step2HargaGrade({
 
   const isFinalBelowFloor =
     floorPrice !== null && finalPrice !== null && finalPrice < floorPrice
+
+  const canConfirmActiveGrade =
+    Boolean(currentPricing?.preview) &&
+    !isActivePreviewStale &&
+    !isFinalBelowFloor &&
+    finalPrice !== null &&
+    finalPrice > 0
 
   const activePreview = currentPricing?.preview
   const activeFarmerPreviews = currentPricing?.farmerPreviews || []
@@ -437,9 +459,31 @@ export default function Step2HargaGrade({
     (tier) => tier.is_at_floor_price
   )
   const isActiveGradeReady = isGradeReady(activeGrade)
-  const nextUnreadyGrade = grades.find(
+  const activeGradeIssue = getGradeValidationIssue(activeGrade)
+  const otherUnreadyGrades = grades.filter(
     (grade) => grade !== activeGrade && !isGradeReady(grade)
   )
+  const nextUnreadyGrade = otherUnreadyGrades[0] || null
+
+  const continueHelperMessage = (() => {
+    if (allGradesReady) {
+      const gradeSummary = grades.map((g) => `Grade ${g}`).join(' & ')
+      return `Semua harga (${gradeSummary}) sudah disetujui petani. Saat ditekan, setoran tersimpan dan AI mulai menganalisis alokasi.`
+    }
+    if (activeGradeIssue) {
+      if (otherUnreadyGrades.length > 0) {
+        const othersLabel = otherUnreadyGrades
+          .map((g) => `Grade ${g}`)
+          .join(', ')
+        return `${activeGradeIssue} (${othersLabel} juga belum selesai.)`
+      }
+      return activeGradeIssue
+    }
+    if (nextUnreadyGrade) {
+      return getGradeValidationIssue(nextUnreadyGrade)
+    }
+    return 'Lengkapi data harga dan centang persetujuan petani untuk melanjutkan.'
+  })()
 
   const handleMobileGoTo2b = () => {
     if (!prodCost || prodCost <= 0 || !farmerMargin || farmerMargin <= 0) {
@@ -894,9 +938,7 @@ export default function Step2HargaGrade({
                 <input
                   type="checkbox"
                   checked={Boolean(currentPricing?.confirmed)}
-                  disabled={
-                    !activePreview || isActivePreviewStale || isFinalBelowFloor
-                  }
+                  disabled={!canConfirmActiveGrade}
                   onChange={(event) =>
                     onUpdateGradePricing(activeGrade, (prev) => ({
                       ...prev,
@@ -934,12 +976,16 @@ export default function Step2HargaGrade({
             </section>
 
             <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-              &ldquo;Lanjutkan&rdquo; aktif setelah petani menyetujui. Setoran
-              lalu tersimpan dan AI menganalisis alokasi.
+              {continueHelperMessage}
             </p>
 
             {/* Sticky Bottom CTA 2c */}
-            <div className="fixed bottom-0 inset-x-0 z-30 md:hidden border-t border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-3">
+            <div className="fixed bottom-0 inset-x-0 z-30 md:hidden border-t border-[var(--border-default)] bg-[var(--bg-surface)] px-4 py-3 space-y-2">
+              {!allGradesReady && !(isActiveGradeReady && nextUnreadyGrade) ? (
+                <p className="text-[11px] leading-snug text-[var(--text-secondary)] text-center">
+                  {continueHelperMessage}
+                </p>
+              ) : null}
               {isActiveGradeReady && nextUnreadyGrade ? (
                 <Button
                   variant="primary"
@@ -1338,9 +1384,7 @@ export default function Step2HargaGrade({
                 <input
                   type="checkbox"
                   checked={Boolean(currentPricing?.confirmed)}
-                  disabled={
-                    !activePreview || isActivePreviewStale || isFinalBelowFloor
-                  }
+                  disabled={!canConfirmActiveGrade}
                   onChange={(event) =>
                     onUpdateGradePricing(activeGrade, (prev) => ({
                       ...prev,
@@ -1358,24 +1402,39 @@ export default function Step2HargaGrade({
         </div>
 
         {/* Baris Aksi Bawah Tablet: Kembali kiri, Lanjutkan ke Alokasi kanan */}
-        <div className="flex items-center justify-between gap-3 pt-1">
-          <Button
-            variant="secondary"
-            disabled={submitting}
-            onClick={onBack}
-            className="rounded-xl px-5"
-          >
-            Kembali
-          </Button>
-          <Button
-            variant="primary"
-            loading={submitting}
-            disabled={!allGradesReady || submitting}
-            onClick={onContinue}
-            className="rounded-xl px-5"
-          >
-            Lanjutkan ke Alokasi
-          </Button>
+        <div className="space-y-2 pt-1">
+          <div className="flex items-center justify-between gap-3">
+            <Button
+              variant="secondary"
+              disabled={submitting}
+              onClick={onBack}
+              className="rounded-xl px-5"
+            >
+              Kembali
+            </Button>
+            <Button
+              variant="primary"
+              loading={submitting}
+              disabled={!allGradesReady || submitting}
+              onClick={onContinue}
+              className="rounded-xl px-5"
+            >
+              Lanjutkan ke Alokasi
+            </Button>
+          </div>
+
+          <p className="text-xs leading-relaxed text-[var(--text-secondary)] text-right">
+            {continueHelperMessage}
+            {isActiveGradeReady && nextUnreadyGrade ? (
+              <button
+                type="button"
+                onClick={() => onSelectGrade(nextUnreadyGrade)}
+                className="ml-1.5 underline font-semibold text-[var(--text-primary)]"
+              >
+                Buka tab Grade {nextUnreadyGrade}
+              </button>
+            ) : null}
+          </p>
         </div>
       </div>
 
@@ -1738,9 +1797,7 @@ export default function Step2HargaGrade({
               <input
                 type="checkbox"
                 checked={Boolean(currentPricing?.confirmed)}
-                disabled={
-                  !activePreview || isActivePreviewStale || isFinalBelowFloor
-                }
+                disabled={!canConfirmActiveGrade}
                 onChange={(event) =>
                   onUpdateGradePricing(activeGrade, (prev) => ({
                     ...prev,
@@ -1781,8 +1838,22 @@ export default function Step2HargaGrade({
       </div>
 
       {/* Footer Navigasi Langkah 2 */}
-      <div className="space-y-3 pt-1">
-        <div className="flex items-center justify-end gap-3">
+      <div className="space-y-2.5 pt-1">
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          {!allGradesReady ? (
+            <p className="text-xs text-[var(--text-secondary)] mr-auto">
+              {continueHelperMessage}
+              {isActiveGradeReady && nextUnreadyGrade ? (
+                <button
+                  type="button"
+                  onClick={() => onSelectGrade(nextUnreadyGrade)}
+                  className="ml-1.5 underline font-semibold text-[var(--text-primary)]"
+                >
+                  Buka tab Grade {nextUnreadyGrade}
+                </button>
+              ) : null}
+            </p>
+          ) : null}
           <Button variant="secondary" disabled={submitting} onClick={onBack}>
             Kembali
           </Button>
@@ -1796,10 +1867,11 @@ export default function Step2HargaGrade({
           </Button>
         </div>
 
-        <p className="text-xs text-[var(--text-secondary)]">
-          Tombol &ldquo;Lanjutkan&rdquo; aktif setelah petani menyetujui. Saat
-          ditekan, setoran tersimpan dan AI mulai menganalisis alokasi.
-        </p>
+        {allGradesReady ? (
+          <p className="text-xs text-[var(--text-secondary)] text-right">
+            {continueHelperMessage}
+          </p>
+        ) : null}
       </div>
       </div>
     </>
