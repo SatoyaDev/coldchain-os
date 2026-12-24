@@ -1,67 +1,74 @@
 # HANDOFF S5 — ColdChain OS (S4 + S5: API batch, simulator, BMKG)
 
-## Status
-Branch `feat/s4-s5-batch-simulator`, ditumpuk di atas `feat/s2-s3-domain-engine`. **Merge S2+S3 dulu**, baru S4+S5. Belum ada PR. `app/domain/`, `app/core/params.py`, skema, dan migrasi tidak diubah. `.env` dan Neon tidak disentuh.
+## Status (24 Desember 2026)
+- S2+S3 sudah di `main` (PR #3, merge commit). `main` sudah di-merge ke `feat/s4-s5-batch-simulator` (`2eb6d5c`, dikerjakan Parama).
+- S4+S5 **belum di-merge**, belum ada PR, menunggu tinjauan Gemini.
+- Skema dan migrasi `bc87db70b32c` tidak berubah. `.env` dan Neon tidak disentuh. Belum deploy.
 
-## Perintah untuk kamu (PowerShell)
+## Verifikasi
+| Kapan | Yang dijalankan | Hasil |
+|---|---|---|
+| 24 Des, commit `2eb6d5c` | `ruff check`, `ruff format --check`, `pytest -q` | bersih, bersih (89 file), **266 lulus**, 1 peringatan Starlette |
+| 23 Des, sebelum merge `main` | SQLite berkas: `alembic upgrade head` + `check`, seed, server, reweigh, advance-time, restart, demo/reset | jalan. Belum diulang sesudah merge |
+| 23 Des | Parser BMKG dengan respons asli kiriman Parama | menemukan posisi `analysis_date` yang salah; sudah diperbaiki |
+
+**Belum diuji:** PostgreSQL/Neon (termasuk `FOR UPDATE`), permintaan BMKG lewat jaringan sungguhan, dan deploy.
+
+## Perintah (PowerShell)
 ```powershell
-git fetch origin
 git checkout feat/s4-s5-batch-simulator
+git pull
 uv sync --directory backend --locked
 uv run --directory backend ruff check .
 uv run --directory backend ruff format --check .
 uv run --directory backend pytest -q
 ```
-Lalu ikuti `docs/DEPLOY.md` untuk seed Neon dan deploy. Seed lama di Neon perlu `POST /api/demo/reset`.
+Deploy dan seed Neon: `docs/DEPLOY.md`.
 
-## Verifikasi di sesiku
-- `ruff check`, `ruff format --check`: bersih. `pytest`: 199 lulus (129 lama + 70 baru), 1 peringatan bawaan Starlette.
-- SQLite berkas: `alembic upgrade head`, `alembic check` (tidak ada perubahan), seed, server uvicorn, reweigh, advance-time, restart (jam pulih), demo/reset dua kali.
-- **Belum diuji:** PostgreSQL/Neon (termasuk `FOR UPDATE`) dan respons BMKG asli (jaringan sesiku menolak `www.bmkg.go.id`). Parser diuji dengan respons tiruan sesuai deskripsimu.
+## Yang dibangun
+`GET/POST /api/batches`, `POST /api/batches/price-preview`, `POST /api/batches/routing-decisions`, `PATCH /api/batches/{id}/price`, `POST /api/batches/{id}/offline-sale`, `POST /api/batches/{id}/reweigh`, `GET /api/batches/{id}/weight-logs`, `GET /api/environment`, `POST /api/simulate/temperature`, `POST /api/simulate/advance-time`, `GET /api/vehicles`, `GET /api/delivery-locations`, `POST /api/demo/reset`. Ditambah backfill `PRE_ORDER`, klien BMKG, pemulihan jam simulasi, dan seed berbasis rumus domain.
 
-## Endpoint baru
-`GET/POST /api/batches`, `POST /api/batches/price-preview`, `POST /api/batches/routing-decisions`, `PATCH /api/batches/{id}/price`, `POST /api/batches/{id}/offline-sale`, `POST /api/batches/{id}/reweigh`, `GET /api/batches/{id}/weight-logs`, `GET /api/environment`, `POST /api/simulate/temperature`, `POST /api/simulate/advance-time`, `GET /api/vehicles`, `GET /api/delivery-locations`, `POST /api/demo/reset`.
+## Keputusan yang kuambil sendiri
+### Menunggu persetujuanmu
+1. **Catatan `[UBAH]` di `API_CONTRACT.md`** (ditulis 23 Des): field `wind_speed_kmh`, `wind_direction`, `attribution`; perilaku `advance-time`; `analysis_status = FALLBACK`. Setujui atau minta dicabut. Kalau disetujui, beri tahu Aris dan Nana.
+2. `attribution = null` saat data cuaca statis.
+3. `domain_params.yaml`: `adm4_code` menjadi `51.02.09.2008` (kode yang kamu uji; status tetap `dummy`).
+4. `delivery_date` yang sudah lewat dianggap "sekarang" saat backfill.
+5. `is_sellable` juga dihitung untuk batch yang belum diputuskan (katalog S6 wajib menyaring `status`).
+6. `hub_advisory` hanya untuk batch `TERSEDIA_DI_KATALOG` di hub dengan stok bebas > 0.
+7. Timbang ulang stok bebas sampai 0 tanpa alokasi aktif menjadi `HABIS_TERJUAL`; timbang ulang pada pesanan `SELESAI` ditolak 400.
+8. Kegagalan BMKG di-cache 60 detik.
+9. Batas panjang masukan: nama 120, telepon 30, catatan 500 karakter.
+10. `upper_bound_price_per_kg` dihitung saat dibaca, tidak disimpan.
 
-## Perubahan yang perlu kamu tahu
-- **Kontrak** (`[UBAH]`): `weather_bmkg` +`wind_speed_kmh`, `wind_direction`, `attribution`; `attribution` bernilai `null` saat data statis. Beri tahu Aris dan Nana.
-- **YAML:** `adm4_code` diganti ke `51.02.09.2008` (kode yang kamu uji).
-- **Dependensi:** `httpx` pindah dari dev ke utama.
-- **Seed:** sisa umur dan rekomendasi BATCH-BDG-006 dihitung domain (001 ≈ 102,6 jam; 005 ≈ 179,6; 006 di cold storage ≈ 153,5); BDG-004 serah H+1.
-- **Tes yang kuubah setelah ditulis:** dua salah hitung tanggal (FEFO, serah ekspor), ekspektasi `attribution` saat fallback, dan asersi seed BDG-004 ke H+1. Jalankan pertama (merah) hanya berupa galat impor karena modul belum ada.
+### Sudah kamu setujui sebelumnya
+Ringkasan `FALLBACK` deterministik, suhu per lokasi saat `advance-time`, `httpx` sebagai dependensi utama, `notes` offline-sale tidak disimpan, satu worker.
 
-## Keputusan kecil yang kuambil sendiri (mohon cek)
-- `requested`/`delivery_date` yang sudah lewat diperlakukan sebagai "sekarang" saat backfill.
-- `is_sellable` juga dihitung untuk batch yang belum diputuskan (katalog S6 tetap harus menyaring `status`).
-- `advisory` hanya untuk batch `TERSEDIA_DI_KATALOG` di hub dengan stok bebas > 0.
-- Timbang ulang stok bebas sampai 0 tanpa alokasi aktif menjadi `HABIS_TERJUAL`.
-- Kegagalan BMKG di-cache 60 detik.
+## Belum selesai / masalah yang diketahui
+1. **Bug (klien BMKG):** `t`/`hu` bukan angka (mis. `"panas"`) membuat request gagal 500, bukan fallback.
+2. **Bug (klien BMKG):** `t = NaN` diterima sebagai suhu dan bisa merusak sisa umur tersimpan saat `advance-time`.
+3. **Menunggu keputusan:** jam simulasi (19 Des) di luar rentang prakiraan BMKG memilih slot paling tepi (mis. 28 °C, bukan 21,5 °C), sehingga hasil demo tergantung cuaca hari itu. Usul: pakai BMKG hanya bila jam simulasi berada dalam rentang prakiraan.
+4. **Konkurensi:** endpoint sinkron berjalan di *threadpool*, jadi satu worker pun bisa memproses dua `POST /api/batches` bersamaan dan bertabrakan di `batch_id` (500).
+5. Untuk S7: REC-AI-101 bertanggal hari ini sedangkan serah BDG-004 besok; keputusan ulang batch bisa membuat draf rencana basi.
+6. `gemini_model` default masih model lama (S8).
 
-## Temuan (domain tidak kuubah)
-1. `AllocationInput` tidak menerima sisa umur saat ini; kelayakan keputusan dihitung dari `intake_time` dengan satu suhu. Setelah suhu berubah-ubah, hasilnya bisa berbeda dari `remaining_shelf_life_hours` tersimpan.
-2. Aturan layak EKSPOR hanya ada di dalam `recommend_routing`; `batch_view` menyalinnya. Sebaiknya jadi fungsi domain.
-3. Rekomendasi `SIAP_EKSPOR` bergantung pada harga final (Grade A, angka dummy): Rp38.010 (default bila `normal_price_per_kg` kosong) → `EKSPOR`; Rp52.000 → seri (dipilih `EKSPOR`); Rp55.000 → `COLD_STORAGE` (11.000 vs 8.000). Versi awal dokumen ini keliru menulis "selalu `COLD_STORAGE`".
-4. Untuk S7: REC-AI-101 bertanggal hari ini sedangkan serah BDG-004 besok; keputusan ulang batch yang ada di draf rencana (`trip_recommendation_id` kosong di seed) bisa membuat draf basi.
-5. `gemini_model` default masih model lama (S8).
+Bug 1 dan 2 belum diperbaiki; menunggu tinjauan Gemini agar satu putaran perbaikan.
 
-## Berikutnya
-S6 (katalog dan pesanan). `order_view.py` sudah menyiapkan serialisasi `Order`.
+## Rekomendasi: pemakaian domain terbaru (kode belum diubah)
+### A. Isi `current_remaining_hours` di `services/routing_recommendation.py` — disarankan
+Tanpa itu, kelayakan dan proyeksi dihitung ulang dari `intake_time` dengan suhu **saat ini**, seolah suhu itu berlaku sejak setoran. Nilai tersimpan (`current_remaining(batch)`) sudah memuat riwayat suhu. Contoh: Cukup Matang, 10 jam di hub, proyeksi rute Cold Storage:
 
-## Prompt peninjauan untuk Gemini
-```
-Kamu peninjau kode senior. Tinjau diff `git diff feat/s2-s3-domain-engine...feat/s4-s5-batch-simulator`
-pada proyek FastAPI + SQLAlchemy 2 (PostgreSQL produksi, SQLite untuk tes). Acuan yang mengikat:
-docs/API_CONTRACT.md (terutama §3 BR-01..BR-27, §5.1, §5.6, §5.8, §6.1, §6.2) dan AGENTS.md.
-Cari bug nyata, bukan selera gaya. Fokus:
-1. Invarian BR-19 pada reweigh, offline-sale, dan backfill, termasuk pemanggilan berulang,
-   pesanan dengan beberapa item dari batch yang sama, dan pembulatan 0,01 kg.
-2. Harga tidak pernah di bawah floor; harga MANUAL tidak tertimpa; batch EKSPOR.
-3. routing-decisions: semua-atau-tidak, keputusan ulang, kelayakan.
-4. Transaksi dan konkurensi di PostgreSQL (autoflush=False, FOR UPDATE, relasi lazy),
-   serta demo/reset.
-5. Zona waktu: kolom timestamptz PostgreSQL vs datetime naive SQLite; pemulihan jam.
-6. Klien BMKG: parsing, timeout, cache, fallback.
-7. Ketidaksesuaian respons dengan kontrak, dan tes yang tidak benar-benar menguji klaimnya.
-Untuk tiap temuan tulis: file dan baris, skenario gagal yang konkret, tingkat keparahan, dan
-usulan perbaikan singkat. Jangan usulkan perubahan rumus di app/domain tanpa menandainya
-sebagai keputusan pemilik. Jika sebuah area bersih, katakan bersih.
-```
+| Suhu lalu → sekarang | Sekarang | Dengan field baru |
+|---|---|---|
+| 21,5 → 28 °C | 60,7 jam (terlalu pesimis) | 109,3 jam |
+| 28 → 21,5 °C | 113,7 jam (**terlalu optimis**) | 65,1 jam |
+
+Dampak: 2 baris + 1 tes. Hasil hanya berbeda bila suhu cuaca berubah (BMKG aktif); dengan data statis identik. `simulate/temperature` tidak memicu selisih ini.
+
+### B. Pakai `is_export_feasible` di `services/batch_view.py` — disarankan
+Menghapus salinan aturan ekspor. Perilaku sama, termasuk batas eksak. Dampak: beberapa baris; docstring diperbarui.
+
+**Uji coba A + B di salinan sementara (tidak di-commit): 266 tetap lulus.**
+
+## Prompt Gemini
+`docs/drafts/PROMPT_GEMINI_S4_S5.md`.
