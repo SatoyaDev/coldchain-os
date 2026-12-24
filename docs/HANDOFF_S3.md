@@ -1,6 +1,8 @@
 # HANDOFF S3 — ColdChain OS (S2 + S3: mesin umur simpan, harga, alokasi)
 
 ## Status
+**Pembaruan 24 Des:** sudah di-merge ke `main` (PR #3). Catatan di bawah adalah keadaan saat serah terima.
+
 S2 dan S3 selesai di branch `feat/s2-s3-domain-engine` (di atas `main` `fe618c7`), ditambah **pass perbaikan tinjauan Gemini** (24 Des). Commit `300ae2d` sudah menjadi dasar branch `feat/s4-s5-batch-simulator`, jadi pass perbaikan hanya **menambah commit** (tanpa rebase, amend, squash, atau force push) dan kompatibel ke belakang. **Belum di-merge dan belum ada PR**: kamu menarik branch, memverifikasi di laptop, membuat PR, dan merge sendiri. Tidak ada endpoint, akses DB, Neon, `.env`, perubahan skema, atau dependensi baru. Berikutnya: **S4** (API batch dan reweigh, deploy awal).
 
 ## Perintah untuk kamu (PowerShell)
@@ -45,7 +47,7 @@ pytest -q               -> 196 passed (129 lama + 67 baru)
 ## File dibuat / diubah
 Dibuat: `backend/app/domain/{config,shelf_life,pricing,allocation,errors}.py`;
 `backend/tests/unit/{conftest,test_domain_config,test_shelf_life,test_pricing,test_allocation,test_params_validation}.py`;
-`docs/HANDOFF_S3.md`, `docs/drafts/AI_USAGE_LOG_S2_S3.md`, `docs/drafts/LEARNING_NOTES_S2_S3.md`.
+`docs/HANDOFF_S3.md`, `docs/AI_USAGE_LOG.md`, `docs/drafts/LEARNING_NOTES_S2_S3.md`.
 Diubah: `backend/app/core/params.py` (deepcopy, `validate_domain_params`, `load_domain_config`), `backend/tests/unit/test_params.py` (tes deepcopy), `backend/alembic/env.py` (hanya komentar). Pass perbaikan: `app/domain/{allocation,pricing,shelf_life}.py`, `app/core/params.py`, dan keempat berkas tes domain di `tests/unit/`.
 Tidak disentuh: skema, migrasi `bc87db70b32c`, `.env`, `seed.py`, kontrak, YAML.
 

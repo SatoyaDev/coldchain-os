@@ -56,20 +56,8 @@ Ringkasan `FALLBACK` deterministik, suhu per lokasi saat `advance-time`, `httpx`
 2. **Konkurensi:** dua `POST /api/batches` bersamaan bisa bertabrakan di `batch_id` (500).
 3. Selama satu request mengambil BMKG untuk pertama kali, request lain memakai data statis, termasuk `advance-time`.
 4. Untuk S7: REC-AI-101 bertanggal hari ini sedangkan serah BDG-004 besok; keputusan ulang batch bisa membuat draf basi; `savings_vs_separate_trips_percent` tidak boleh negatif.
-5. Opsional dari audit, belum dikerjakan: gabung draf log/catatan, `EXECUTION_PLAN.md`, `JURI_QA.md`, `LICENSE`.
+5. `LEARNING_NOTES.md` menunggu ditulis ulang Parama dengan bahasanya sendiri (draf di `docs/drafts/`).
 
-## Rekomendasi: pemakaian domain terbaru (kode belum diubah)
-### A. Isi `current_remaining_hours` di `services/routing_recommendation.py` — disarankan
-Tanpa itu, kelayakan dan proyeksi dihitung ulang dari `intake_time` dengan suhu **saat ini**, seolah suhu itu berlaku sejak setoran. Nilai tersimpan (`current_remaining(batch)`) sudah memuat riwayat suhu. Contoh: Cukup Matang, 10 jam di hub, proyeksi rute Cold Storage:
-
-| Suhu lalu → sekarang | Sekarang | Dengan field baru |
-|---|---|---|
-| 21,5 → 28 °C | 60,7 jam (terlalu pesimis) | 109,3 jam |
-| 28 → 21,5 °C | 113,7 jam (**terlalu optimis**) | 65,1 jam |
-
-Dampak: 2 baris + 1 tes. Hasil hanya berbeda bila suhu cuaca berubah (BMKG aktif); dengan data statis identik. `simulate/temperature` tidak memicu selisih ini.
-
-### B. Pakai `is_export_feasible` di `services/batch_view.py` — disarankan
-Menghapus salinan aturan ekspor. Perilaku sama, termasuk batas eksak. Dampak: beberapa baris; docstring diperbarui.
-
-**Uji coba A + B di salinan sementara (tidak di-commit): 266 tetap lulus.**
+## Pemakaian domain terbaru (diterapkan 24 Des, disetujui Parama)
+- Rekomendasi rute memakai sisa umur tersimpan (`current_remaining_hours`), jadi riwayat suhu tidak hilang.
+- Kelayakan ekspor di `batch_view` memakai `is_export_feasible`; perilaku sama.
