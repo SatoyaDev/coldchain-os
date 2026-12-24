@@ -3,7 +3,7 @@
 ## Status (24 Desember 2026)
 - S2+S3 sudah di `main` (PR #3, merge commit). `main` sudah di-merge ke `feat/s4-s5-batch-simulator` (`2eb6d5c`, dikerjakan Parama).
 - S4+S5 **belum di-merge**, belum ada PR, menunggu tinjauan Gemini.
-- Skema dan migrasi `bc87db70b32c` tidak berubah. `.env` dan Neon tidak disentuh. Belum deploy.
+- Migrasi `bc87db70b32c` tidak diubah; ada revisi tambahan `d41f7a2c9e15`. `.env` dan Neon tidak disentuh. Belum deploy.
 
 ## Verifikasi
 | Kapan | Yang dijalankan | Hasil |
@@ -29,7 +29,7 @@ Deploy dan seed Neon: `docs/DEPLOY.md`.
 `GET/POST /api/batches`, `POST /api/batches/price-preview`, `POST /api/batches/routing-decisions`, `PATCH /api/batches/{id}/price`, `POST /api/batches/{id}/offline-sale`, `POST /api/batches/{id}/reweigh`, `GET /api/batches/{id}/weight-logs`, `GET /api/environment`, `POST /api/simulate/temperature`, `POST /api/simulate/advance-time`, `GET /api/vehicles`, `GET /api/delivery-locations`, `POST /api/demo/reset`. Ditambah backfill `PRE_ORDER`, klien BMKG, pemulihan jam simulasi, dan seed berbasis rumus domain.
 
 ## Keputusan yang kuambil sendiri
-### Menunggu persetujuanmu
+### Dikonfirmasi lewat catatan audit gabungan (S5-06), 24 Desember
 1. `domain_params.yaml`: `adm4_code` menjadi `51.02.09.2008` (kode yang kamu uji; status tetap `dummy`).
 2. `delivery_date` yang sudah lewat dianggap "sekarang" saat backfill.
 3. `is_sellable` juga dihitung untuk batch yang belum diputuskan (katalog S6 wajib menyaring `status`).
@@ -44,15 +44,19 @@ Deploy dan seed Neon: `docs/DEPLOY.md`.
 
 Ringkasan `FALLBACK` deterministik, suhu per lokasi saat `advance-time`, `httpx` sebagai dependensi utama, `notes` offline-sale tidak disimpan, satu worker.
 
-## Belum selesai / masalah yang diketahui
-1. **Bug (klien BMKG):** `t`/`hu` bukan angka (mis. `"panas"`) membuat request gagal 500, bukan fallback.
-2. **Bug (klien BMKG):** `t = NaN` diterima sebagai suhu dan bisa merusak sisa umur tersimpan saat `advance-time`.
-3. **Menunggu keputusan:** jam simulasi (19 Des) di luar rentang prakiraan BMKG memilih slot paling tepi (mis. 28 °C, bukan 21,5 °C), sehingga hasil demo tergantung cuaca hari itu. Usul: pakai BMKG hanya bila jam simulasi berada dalam rentang prakiraan.
-4. **Konkurensi:** endpoint sinkron berjalan di *threadpool*, jadi satu worker pun bisa memproses dua `POST /api/batches` bersamaan dan bertabrakan di `batch_id` (500).
-5. Untuk S7: REC-AI-101 bertanggal hari ini sedangkan serah BDG-004 besok; keputusan ulang batch bisa membuat draf rencana basi.
-6. `gemini_model` default masih model lama (S8).
+## Perbaikan audit gabungan S2–S5 (24 Desember)
+- Migrasi baru `d41f7a2c9e15`: `order_item_id`, unik alokasi, indeks FK, CHECK (dua di antaranya hanya PostgreSQL).
+- Guard harga manual, penjualan offline, dan `ENABLE_DEMO_RESET`; validasi telepon, 2 desimal, `intake_time` berzona.
+- BMKG: batas slot ≤ 3 jam, nilai bukan angka/NaN dilewati (dua bug lama tertutup), satu pengambil jaringan tanpa antrean.
+- `core/params.py`: tolak boolean sebagai angka, batas parameter tambahan, validasi `route_matrix.yaml`. `app/domain` tidak diubah.
+- Diverifikasi di SQLite (340 lulus) dan PostgreSQL 16 lokal sementara (bukan Neon): upgrade dari skema+seed lama, downgrade, upgrade ulang; 338 lulus, 2 gagal hanya karena tes memakai `sqlite_master`/`PRAGMA`.
 
-Bug 1 dan 2 belum diperbaiki; menunggu tinjauan Gemini agar satu putaran perbaikan.
+## Belum selesai / masalah yang diketahui
+1. **Neon:** jalankan `alembic upgrade head` sebelum deploy. Bila ada data lama yang melanggar CHECK baru, upgrade gagal tanpa mengubah apa pun.
+2. **Konkurensi:** dua `POST /api/batches` bersamaan bisa bertabrakan di `batch_id` (500).
+3. Selama satu request mengambil BMKG untuk pertama kali, request lain memakai data statis, termasuk `advance-time`.
+4. Untuk S7: REC-AI-101 bertanggal hari ini sedangkan serah BDG-004 besok; keputusan ulang batch bisa membuat draf basi; `savings_vs_separate_trips_percent` tidak boleh negatif.
+5. Opsional dari audit, belum dikerjakan: gabung draf log/catatan, `EXECUTION_PLAN.md`, `JURI_QA.md`, `LICENSE`.
 
 ## Rekomendasi: pemakaian domain terbaru (kode belum diubah)
 ### A. Isi `current_remaining_hours` di `services/routing_recommendation.py` — disarankan
