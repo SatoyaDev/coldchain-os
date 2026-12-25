@@ -189,6 +189,9 @@ def _order_candidates(db: Session) -> dict[Key, Candidate]:
                     problem = f"{batch.batch_id} tidak ada di hub atau cold storage."
         if not (problem or hub_lots or cold_lots):
             problem = "Seluruh isi pesanan sudah susut; tidak ada yang bisa diangkut."
+        if problem and order.delivery_date < clock.now().date():
+            # Pre-order belum penuh tidak diisi lagi (backfill); keputusan ada di pengelola.
+            problem = f"Tanggal kirim sudah lewat; hubungi pembeli. {problem}"
         key = ("ORDER", order.order_id)
         if problem:
             blocked = routing.Unassigned("ORDER", order.order_id, problem)

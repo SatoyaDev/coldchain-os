@@ -245,3 +245,17 @@ def test_telepon_valid(seeded: TestClient, phone: str) -> None:
         "/api/orders", json=body(1.0, recipient_phone=phone, delivery_date="2026-12-21")
     )
     assert response.status_code == 201, response.text
+
+
+# Opsi A: pre-order lewat tanggal yang belum penuh ditandai untuk pengelola
+def test_preorder_lewat_tanggal_ditandai(seeded: TestClient, db_session: Session) -> None:
+    order_id = confirmed_preorder(seeded)
+    db_session.get(Order, order_id).delivery_date = clock.now().date() - timedelta(days=1)
+    request_auto_plan(db_session, "MANUAL")
+    db_session.commit()
+    reasons = {
+        u["id"]: u["reason"]
+        for plan in seeded.get("/api/ai/recommendations").json()
+        for u in plan["unassigned_items"]
+    }
+    assert "Tanggal kirim sudah lewat" in reasons[order_id]
