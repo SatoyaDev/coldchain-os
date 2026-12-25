@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { reweighBatch } from '../../../services/api'
+import { roundWeight } from '../../../utils/formatters'
 import Button from '../../ui/Button'
 
 const SHRINKAGE_REASON_OPTIONS = [
@@ -17,7 +18,7 @@ function formatDecimalComma(value) {
   if (!Number.isFinite(num)) {
     return '0,0'
   }
-  const rounded = Math.round((num + Number.EPSILON) * 100) / 100
+  const rounded = roundWeight(num)
   return rounded.toLocaleString('id-ID', {
     minimumFractionDigits: 1,
     maximumFractionDigits: 2,
@@ -49,15 +50,15 @@ function getRecordedKg(batchItem) {
     batchItem?.actual_kg !== null && batchItem?.actual_kg !== undefined
       ? batchItem.actual_kg
       : batchItem?.expected_kg || 0
-  return Math.round((Number(value) + Number.EPSILON) * 100) / 100
+  return roundWeight(value)
 }
 
 function getDefaultActualInput(recordedKg) {
   if (!Number.isFinite(recordedKg) || recordedKg <= 0.5) {
     return ''
   }
-  const suggested = Math.round((recordedKg - 0.5 + Number.EPSILON) * 100) / 100
-  return formatDecimalComma(suggested)
+  const suggested = roundWeight(recordedKg - 0.5)
+  return String(suggested)
 }
 
 /**
@@ -124,7 +125,7 @@ export default function ReweighModal({
   const isNegativeWeight = isNumericInput && parsedActual < 0
 
   const shrinkageKg = isLowerWeight
-    ? Math.round((recordedKg - parsedActual + Number.EPSILON) * 100) / 100
+    ? roundWeight(recordedKg - parsedActual)
     : null
 
   const handleSubmit = async (event) => {
@@ -151,8 +152,8 @@ export default function ReweighModal({
         trip_stop_id: activeBatchItem.trip_stop_id,
         trip_stop_cargo_id: activeBatchItem.trip_stop_cargo_id,
         recorded_location: recordedLocation,
-        expected_kg: recordedKg,
-        actual_kg: Math.round((parsedActual + Number.EPSILON) * 100) / 100,
+        expected_kg: roundWeight(recordedKg),
+        actual_kg: roundWeight(parsedActual),
         reason,
         notes: String(notes || '').trim() || null,
       })
@@ -275,12 +276,14 @@ export default function ReweighModal({
                 </label>
                 <input
                   id="reweigh-actual-kg-mobile"
-                  type="text"
+                  type="number"
+                  min="0"
+                  step="0.01"
                   inputMode="decimal"
                   value={actualKgInput}
                   disabled={saving}
                   onChange={(event) => setActualKgInput(event.target.value)}
-                  placeholder="14,5"
+                  placeholder="14.5"
                   className={[
                     'w-full h-11 rounded-xl border bg-[var(--bg-surface)] px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/60 focus:outline-none focus:border-[var(--text-primary)]',
                     hasInput &&
@@ -469,12 +472,14 @@ export default function ReweighModal({
                 </label>
                 <input
                   id="reweigh-actual-kg-tablet"
-                  type="text"
+                  type="number"
+                  min="0"
+                  step="0.01"
                   inputMode="decimal"
                   value={actualKgInput}
                   disabled={saving}
                   onChange={(event) => setActualKgInput(event.target.value)}
-                  placeholder="14,5"
+                  placeholder="14.5"
                   className={[
                     'w-full h-11 rounded-xl border bg-[var(--bg-surface)] px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/60 focus:outline-none focus:border-[var(--text-primary)]',
                     hasInput &&
@@ -672,12 +677,14 @@ export default function ReweighModal({
                 </label>
                 <input
                   id="reweigh-actual-kg"
-                  type="text"
+                  type="number"
+                  min="0"
+                  step="0.01"
                   inputMode="decimal"
                   value={actualKgInput}
                   disabled={saving}
                   onChange={(event) => setActualKgInput(event.target.value)}
-                  placeholder="14,5"
+                  placeholder="14.5"
                   className={[
                     'w-full h-11 rounded-lg border bg-[var(--bg-surface)] px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/60 focus:outline-none focus:border-[var(--text-primary)]',
                     hasInput && (!isNumericInput || isSurplusWeight || isNegativeWeight)

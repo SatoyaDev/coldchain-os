@@ -13,6 +13,7 @@ import {
   formatRupiah,
   formatWeight,
   formatWitaDate,
+  roundWeight,
 } from '../../utils/formatters'
 import Badge from '../../components/ui/Badge'
 import Button from '../../components/ui/Button'
@@ -237,7 +238,8 @@ function NegotiationOrderWorkspace({
 
     const parsedItems = []
     for (const row of itemInputs) {
-      const qtyNum = Number(String(row.agreed_qty_kg).replace(',', '.'))
+      const rawQty = Number(String(row.agreed_qty_kg).replace(',', '.'))
+      const qtyNum = Number.isFinite(rawQty) ? roundWeight(rawQty) : NaN
       const priceInt = parseRupiahDigits(row.agreed_price_per_kg)
 
       if (!Number.isFinite(qtyNum) || qtyNum <= 0) {
@@ -257,7 +259,7 @@ function NegotiationOrderWorkspace({
 
       parsedItems.push({
         product_id: row.product_id,
-        agreed_qty_kg: qtyNum,
+        agreed_qty_kg: roundWeight(qtyNum),
         agreed_price_per_kg: priceInt,
       })
     }
@@ -413,7 +415,7 @@ function NegotiationOrderWorkspace({
                         id={`mobile-qty-${row.product_id}`}
                         type="number"
                         min="0.01"
-                        step="any"
+                        step="0.01"
                         value={row.agreed_qty_kg}
                         disabled={submitting}
                         onChange={(event) =>
@@ -629,7 +631,7 @@ function NegotiationOrderWorkspace({
                       id={`tablet-qty-${row.product_id}`}
                       type="number"
                       min="0.01"
-                      step="any"
+                      step="0.01"
                       value={row.agreed_qty_kg}
                       disabled={submitting}
                       onChange={(event) =>
@@ -847,7 +849,7 @@ function NegotiationOrderWorkspace({
                     id={`qty-${row.product_id}`}
                     type="number"
                     min="0.01"
-                    step="any"
+                    step="0.01"
                     value={row.agreed_qty_kg}
                     disabled={submitting}
                     onChange={(event) =>

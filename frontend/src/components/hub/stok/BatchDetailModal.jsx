@@ -3,6 +3,8 @@ import { ChevronLeft, X } from 'lucide-react'
 import { getBatchWeightLogs } from '../../../services/api'
 import {
   MATURITY_LABELS,
+  canRecordOfflineSale as canRecordOfflineSaleForBatch,
+  canUpdateBatchPrice,
   formatHours,
   formatRupiah,
   formatTemp,
@@ -206,8 +208,9 @@ export default function BatchDetailModal({
   const schedule = Array.isArray(batch.flash_sale_schedule)
     ? batch.flash_sale_schedule
     : null
-  const canRecordOfflineSale =
-    batch.current_location === 'HUB' && Number(batch.available_kg || 0) > 0
+  const canRecordOfflineSale = canRecordOfflineSaleForBatch(batch)
+  const canEditPrice =
+    batch.status === 'TERSEDIA_DI_KATALOG' && canUpdateBatchPrice(batch)
   const maturityLabel =
     MATURITY_LABELS[batch.maturity_level] || batch.maturity_level
   const mobileMaturityLabel =
@@ -215,7 +218,6 @@ export default function BatchDetailModal({
 
   const isExport = isExportBatch(batch)
   const isPendingAlloc = batch.status === 'MENUNGGU_KEPUTUSAN_ALOKASI'
-  const isCatalogAvailable = batch.status === 'TERSEDIA_DI_KATALOG'
   const showMobilePricingCard = !isExport
   const displayKg =
     isExport || isPendingAlloc || batch.status === 'MENUNGGU_LOGISTIK'
@@ -497,7 +499,7 @@ export default function BatchDetailModal({
               >
                 Buka Pilihan Advisory
               </Button>
-              {isCatalogAvailable ? (
+              {canEditPrice ? (
                 <Button
                   variant="secondary"
                   fullWidth
@@ -508,7 +510,7 @@ export default function BatchDetailModal({
                 </Button>
               ) : null}
             </>
-          ) : isCatalogAvailable ? (
+          ) : canEditPrice ? (
             <>
               <Button
                 variant="primary"
@@ -854,7 +856,7 @@ export default function BatchDetailModal({
         {/* Baris Aksi Bawah Tablet */}
         <div className="flex items-center justify-between gap-3 pt-1">
           <div>
-            {isCatalogAvailable ? (
+            {canEditPrice ? (
               <Button
                 variant="secondary"
                 onClick={() => onOpenUpdatePrice?.(batch)}
@@ -899,7 +901,7 @@ export default function BatchDetailModal({
               >
                 Tinjau Alokasi
               </Button>
-            ) : canRecordOfflineSale && isCatalogAvailable ? (
+            ) : canRecordOfflineSale && canEditPrice ? (
               <Button
                 variant="secondary"
                 onClick={() => onOpenOfflineSale?.(batch)}
@@ -1265,7 +1267,14 @@ export default function BatchDetailModal({
                       Tercatat {formatWeight(log.expected_kg)} → Aktual{' '}
                       {formatWeight(log.actual_kg)} · Lokasi:{' '}
                       {String(log.recorded_location || '-').replace(/_/g, ' ')}
-                      {log.order_id ? ` · Pesanan ${log.order_id}` : ' · Stok bebas'}
+                      {log.order_id
+                        ? ` · Pesanan ${log.order_id}${
+                            log.order_item_id !== null &&
+                            log.order_item_id !== undefined
+                              ? ` (Item #${log.order_item_id})`
+                              : ''
+                          }`
+                        : ' · Stok bebas'}
                     </p>
                     {log.notes ? (
                       <p className="text-[var(--text-primary)]">{log.notes}</p>

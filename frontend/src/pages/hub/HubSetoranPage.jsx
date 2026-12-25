@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { ChevronLeft } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
 import { createBatch } from '../../services/api'
-import { addDaysWita } from '../../utils/formatters'
+import { addDaysWita, roundWeight } from '../../utils/formatters'
 
 const Step1SetoranForm = lazy(
   () => import('../../components/hub/setoran/Step1SetoranForm')
@@ -39,7 +39,7 @@ const DEFAULT_GRADE_PRICING = {
   },
   B: {
     production_cost_per_kg: '22000',
-    farmer_margin_per_kg: '6000',
+    farmer_margin_per_kg: '5500',
     final_price_per_kg: '',
     preview: null,
     previewFloorKey: null,
@@ -272,8 +272,15 @@ export default function HubSetoranPage() {
         err.farmer_name = 'Nama petani wajib diisi.'
         firstMessage = firstMessage || `Baris ${rowNum}: nama petani wajib diisi.`
       }
-      const weight = Number(row.weight_kg)
-      if (!Number.isFinite(weight) || weight <= 0) {
+      const resolvedPhone = resolveFarmerPhone(row.farmer_name, row.id)
+      if (!/\d/.test(resolvedPhone)) {
+        err.farmer_phone = 'Nomor telepon petani wajib mengandung minimal 1 digit angka.'
+        firstMessage =
+          firstMessage ||
+          `Baris ${rowNum}: nomor telepon petani wajib mengandung minimal 1 digit angka.`
+      }
+      const weight = roundWeight(row.weight_kg)
+      if (!Number.isFinite(Number(row.weight_kg)) || weight <= 0) {
         err.weight_kg = 'Jumlah harus > 0 kg.'
         firstMessage =
           firstMessage || `Baris ${rowNum}: jumlah (kg) harus lebih dari 0.`
@@ -283,10 +290,24 @@ export default function HubSetoranPage() {
         todayWita &&
         row.export_handover_date < todayWita
       ) {
-        err.export_handover_date = 'Tanggal tidak boleh di masa lalu.'
+        err.export_handover_date = 'Tanggal tidak boleh lebih awal dari hari ini.'
         firstMessage =
           firstMessage ||
-          `Baris ${rowNum}: tanggal serah ekspor tidak boleh di masa lalu.`
+          `Baris ${rowNum}: tanggal serah ekspor harus >= tanggal simulasi (${todayWita}).`
+      }
+      if (
+        row.maturity_percent_assumption !== undefined &&
+        row.maturity_percent_assumption !== null &&
+        row.maturity_percent_assumption !== ''
+      ) {
+        const maturityPct = Number(row.maturity_percent_assumption)
+        if (!Number.isFinite(maturityPct) || maturityPct < 0 || maturityPct > 100) {
+          err.maturity_percent_assumption =
+            'Asumsi kematangan harus di antara 0 sampai 100.'
+          firstMessage =
+            firstMessage ||
+            `Baris ${rowNum}: asumsi persentase kematangan harus berada di rentang 0–100.`
+        }
       }
 
       if (Object.keys(err).length > 0) {
@@ -346,11 +367,38 @@ export default function HubSetoranPage() {
         const normalPrice = parseIntegerDigits(gradeConfig?.final_price_per_kg)
         const notes = String(gradeConfig?.confirmation_notes || '').trim()
         const resolvedPhone = resolveFarmerPhone(row.farmer_name, row.id)
+        const roundedWeight = roundWeight(row.weight_kg)
 
-        await createBatch({
+        if (!/\d/.test(resolvedPhone)) {
+          showToast(
+            `Nomor telepon petani (${row.farmer_name}) wajib mengandung minimal 1 digit angka.`,
+            'error'
+          )
+          return
+        }
+        if (roundedWeight <= 0) {
+          showToast(
+            `Jumlah berat untuk ${row.farmer_name} harus lebih dari 0 kg.`,
+            'error'
+          )
+          return
+        }
+        if (
+          row.export_handover_date &&
+          todayWita &&
+          row.export_handover_date < todayWita
+        ) {
+          showToast(
+            `Tanggal serah ekspor untuk ${row.farmer_name} harus >= ${todayWita}.`,
+            'error'
+          )
+          return
+        }
+
+        const batchPayload = {
           farmer_name: String(row.farmer_name).trim(),
           farmer_phone: resolvedPhone,
-          weight_kg: Number(row.weight_kg),
+          weight_kg: roundedWeight,
           grade: row.grade,
           maturity_level: row.maturity_level,
           production_cost_per_kg: prodCost,
@@ -359,7 +407,25 @@ export default function HubSetoranPage() {
           farmer_price_confirmed: true,
           farmer_price_confirmation_notes: notes || null,
           export_handover_date: row.export_handover_date || null,
-        })
+        }
+
+        if (
+          row.maturity_percent_assumption !== undefined &&
+          row.maturity_percent_assumption !== null &&
+          row.maturity_percent_assumption !== ''
+        ) {
+          const maturityPct = Number(row.maturity_percent_assumption)
+          if (!Number.isFinite(maturityPct) || maturityPct < 0 || maturityPct > 100) {
+            showToast(
+              `Asumsi persentase kematangan untuk ${row.farmer_name} harus antara 0 sampai 100.`,
+              'error'
+            )
+            return
+          }
+          batchPayload.maturity_percent_assumption = maturityPct
+        }
+
+        await createBatch(batchPayload)
         createdCount += 1
       }
 

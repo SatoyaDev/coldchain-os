@@ -82,7 +82,7 @@ export default function RejectRecommendationModal({
   }
 
   const handleCustomChange = (event) => {
-    const value = event.target.value
+    const value = String(event.target.value || '').slice(0, 300)
     setCustomReason(value)
     if (value.trim().length > 0) {
       setSelectedQuickReason('')

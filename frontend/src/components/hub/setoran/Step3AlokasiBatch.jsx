@@ -101,7 +101,9 @@ export default function Step3AlokasiBatch({
   const hasAnalyzingBatch = useMemo(
     () =>
       pendingBatches.some(
-        (batch) => batch.routing_recommendation?.analysis_status === 'MENUNGGU'
+        (batch) =>
+          (batch.routing_recommendation?.analysis_status || 'MENUNGGU') ===
+          'MENUNGGU'
       ),
     [pendingBatches]
   )
@@ -154,15 +156,42 @@ export default function Step3AlokasiBatch({
 
   const getEffectiveRoute = (batch) => {
     const rec = batch.routing_recommendation
-    if (selectedRoutes[batch.batch_id]) {
-      return selectedRoutes[batch.batch_id]
+    const selected = selectedRoutes[batch.batch_id]
+    if (selected) {
+      const matchedOpt = (rec?.options || []).find((opt) => opt.route === selected)
+      if (!matchedOpt || matchedOpt.feasible !== false) {
+        return selected
+      }
     }
     if (rec?.recommended_route) {
-      return rec.recommended_route
+      const recOpt = (rec?.options || []).find(
+        (opt) => opt.route === rec.recommended_route
+      )
+      if (!recOpt || recOpt.feasible !== false) {
+        return rec.recommended_route
+      }
     }
     const firstFeasible = (rec?.options || []).find((opt) => opt.feasible)
     return firstFeasible?.route || null
   }
+
+  const pendingDecisions = readyBatches.reduce((acc, batch) => {
+    const route = getEffectiveRoute(batch)
+    if (!route) {
+      return acc
+    }
+    const trimmedReason = String(reasons[batch.batch_id] || '').trim()
+    acc.push({
+      batch_id: batch.batch_id,
+      route,
+      reason: trimmedReason || null,
+    })
+    return acc
+  }, [])
+
+  const approveableBatches = readyBatches.filter(
+    (batch) => Boolean(batch.routing_recommendation?.recommended_route)
+  )
 
   const handleSelectRoute = (batchId, route) => {
     setSelectedRoutes((prev) => ({
@@ -227,9 +256,9 @@ export default function Step3AlokasiBatch({
   }
 
   const handleSaveDecisions = async () => {
-    if (readyBatches.length === 0) {
+    if (readyBatches.length === 0 || pendingDecisions.length === 0) {
       showToast(
-        'Belum ada batch yang selesai dianalisis untuk disimpan.',
+        'Belum ada keputusan alokasi yang siap disimpan.',
         'error'
       )
       return
@@ -251,6 +280,11 @@ export default function Step3AlokasiBatch({
         route,
         reason: trimmedReason || null,
       })
+    }
+
+    if (decisions.length === 0) {
+      showToast('Daftar keputusan alokasi tidak boleh kosong.', 'error')
+      return
     }
 
     setSubmittingMode('save')
@@ -713,17 +747,22 @@ export default function Step3AlokasiBatch({
                 variant="primary"
                 fullWidth
                 loading={submittingMode === 'approve_all'}
-                disabled={isSubmitting || readyBatches.length === 0}
+                disabled={isSubmitting || approveableBatches.length === 0}
                 onClick={handleApproveAllRecommended}
                 className="rounded-xl py-3 text-sm font-semibold"
               >
-                Setujui semua rekomendasi ({readyBatches.length})
+                Setujui semua rekomendasi ({approveableBatches.length})
               </Button>
               <Button
                 variant="secondary"
                 fullWidth
                 loading={submittingMode === 'save_single'}
-                disabled={isSubmitting || !activeMobileBatch}
+                disabled={
+                  isSubmitting ||
+                  !activeMobileBatch ||
+                  isActiveMobileAnalyzing ||
+                  !activeMobileRoute
+                }
                 onClick={() => handleSaveSingleBatchDecision(activeMobileBatch)}
                 className="rounded-xl py-2.5 text-sm font-semibold"
               >
@@ -751,7 +790,7 @@ export default function Step3AlokasiBatch({
             variant="primary"
             size="sm"
             loading={submittingMode === 'approve_all'}
-            disabled={isSubmitting || readyBatches.length === 0}
+            disabled={isSubmitting || approveableBatches.length === 0}
             onClick={handleApproveAllRecommended}
             className="rounded-xl px-4 py-2.5 shrink-0"
           >
@@ -1061,7 +1100,7 @@ export default function Step3AlokasiBatch({
           <Button
             variant="primary"
             loading={submittingMode === 'save'}
-            disabled={isSubmitting || readyBatches.length === 0}
+            disabled={isSubmitting || pendingDecisions.length === 0}
             onClick={handleSaveDecisions}
             className="rounded-xl px-5"
           >
@@ -1088,7 +1127,7 @@ export default function Step3AlokasiBatch({
           variant="primary"
           size="sm"
           loading={submittingMode === 'approve_all'}
-          disabled={isSubmitting || readyBatches.length === 0}
+          disabled={isSubmitting || approveableBatches.length === 0}
           onClick={handleApproveAllRecommended}
         >
           Setujui semua rekomendasi
@@ -1345,7 +1384,7 @@ export default function Step3AlokasiBatch({
         <Button
           variant="primary"
           loading={submittingMode === 'save'}
-          disabled={isSubmitting || readyBatches.length === 0}
+          disabled={isSubmitting || pendingDecisions.length === 0}
           onClick={handleSaveDecisions}
         >
           Simpan Keputusan

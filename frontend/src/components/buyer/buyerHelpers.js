@@ -1,4 +1,4 @@
-import { formatWeight } from '../../utils/formatters'
+import { formatWeight, roundWeight } from '../../utils/formatters'
 
 const DISPLAY_TITLE_BY_PRODUCT_ID = {
   'CAT-PREM-A': 'Stroberi Premium Grade A',
@@ -121,7 +121,7 @@ export function roundKgValue(value) {
   if (!Number.isFinite(num) || num <= 0) {
     return 0
   }
-  return Math.round((num + Number.EPSILON) * 100) / 100
+  return roundWeight(num)
 }
 
 /**

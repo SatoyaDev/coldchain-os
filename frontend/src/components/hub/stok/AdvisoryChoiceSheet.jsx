@@ -1,5 +1,9 @@
 import { useEffect, useState } from 'react'
-import { MATURITY_LABELS, formatWeight } from '../../../utils/formatters'
+import {
+  MATURITY_LABELS,
+  canRecordOfflineSale,
+  formatWeight,
+} from '../../../utils/formatters'
 import AiBadge from '../../ui/AiBadge'
 import Badge from '../../ui/Badge'
 import Button from '../../ui/Button'
@@ -34,7 +38,7 @@ export default function AdvisoryChoiceSheet({
 
   const maturityLabel =
     MATURITY_LABELS[batch.maturity_level] || batch.maturity_level
-  const canOfflineSale = Number(batch.available_kg || 0) > 0
+  const canOfflineSale = canRecordOfflineSale(batch)
 
   const handleConfirm = async () => {
     if (busy) {

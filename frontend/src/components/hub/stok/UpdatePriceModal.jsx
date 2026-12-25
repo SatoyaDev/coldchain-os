@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { X } from 'lucide-react'
 import { updateBatchPrice } from '../../../services/api'
-import { formatRupiah } from '../../../utils/formatters'
+import { formatRupiah, getUpdatePriceDisabledReason } from '../../../utils/formatters'
 import Badge from '../../ui/Badge'
 import Button from '../../ui/Button'
 
@@ -54,6 +54,8 @@ export default function UpdatePriceModal({
     return null
   }
 
+  const disabledReason = getUpdatePriceDisabledReason(batch)
+  const isPriceUpdateAllowed = disabledReason === null
   const parsedPrice = parseRupiahDigits(priceDigits)
   const isBelowFloor =
     parsedPrice !== null && parsedPrice < Number(batch.floor_price_per_kg || 0)
@@ -62,6 +64,10 @@ export default function UpdatePriceModal({
   const handleSubmit = async (event) => {
     event.preventDefault()
 
+    if (!isPriceUpdateAllowed) {
+      showToast(disabledReason, 'error')
+      return
+    }
     if (!parsedPrice || parsedPrice <= 0) {
       showToast('Harga jual baru per kg harus berupa angka bulat positif.', 'error')
       return
@@ -218,13 +224,25 @@ export default function UpdatePriceModal({
               </span>
             </label>
 
+            {!isPriceUpdateAllowed ? (
+              <p className="text-xs font-medium text-[var(--text-primary)]">
+                Harga tidak dapat diubah: {disabledReason}
+              </p>
+            ) : null}
+
             <div className="space-y-2.5 pt-1">
               <Button
                 type="submit"
                 variant="primary"
                 fullWidth
                 loading={saving}
-                disabled={saving || !confirmed || isBelowFloor || !parsedPrice}
+                disabled={
+                  saving ||
+                  !isPriceUpdateAllowed ||
+                  !confirmed ||
+                  isBelowFloor ||
+                  !parsedPrice
+                }
                 className="rounded-xl py-3 text-sm font-semibold"
               >
                 Simpan Harga
@@ -364,6 +382,12 @@ export default function UpdatePriceModal({
             </span>
           </label>
 
+          {!isPriceUpdateAllowed ? (
+            <p className="text-xs font-medium text-[var(--text-primary)]">
+              Harga tidak dapat diubah: {disabledReason}
+            </p>
+          ) : null}
+
           {/* Aksi */}
           <div className="pt-2 flex items-center justify-end gap-2.5 border-t border-[var(--border-default)]">
             <Button
@@ -379,7 +403,13 @@ export default function UpdatePriceModal({
               variant="primary"
               size="sm"
               loading={saving}
-              disabled={saving || !confirmed || isBelowFloor || !parsedPrice}
+              disabled={
+                saving ||
+                !isPriceUpdateAllowed ||
+                !confirmed ||
+                isBelowFloor ||
+                !parsedPrice
+              }
             >
               Simpan Harga
             </Button>

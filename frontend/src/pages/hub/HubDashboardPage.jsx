@@ -288,6 +288,66 @@ export default function HubDashboardPage() {
   const weather = environment?.weather_bmkg
   const csSim = environment?.cold_storage_simulator
 
+  const weatherDisplay = useMemo(() => {
+    if (!weather) {
+      return {
+        windText: null,
+        showBmkgAttribution: false,
+        subtext: 'Memuat cuaca...',
+        mobileMeta: null,
+      }
+    }
+    const windParts = []
+    if (
+      weather.wind_speed_kmh !== null &&
+      weather.wind_speed_kmh !== undefined &&
+      Number.isFinite(Number(weather.wind_speed_kmh))
+    ) {
+      const windSpeed = Number(weather.wind_speed_kmh).toLocaleString('id-ID', {
+        maximumFractionDigits: 1,
+      })
+      windParts.push(`${windSpeed} km/jam`)
+    }
+    if (weather.wind_direction && String(weather.wind_direction).trim()) {
+      windParts.push(String(weather.wind_direction).trim())
+    }
+    const windText = windParts.length > 0 ? `angin ${windParts.join(' ')}` : null
+    const showBmkgAttribution =
+      !weather.is_fallback_static &&
+      weather.attribution !== null &&
+      weather.attribution !== undefined &&
+      String(weather.attribution).trim() !== ''
+
+    const subtextParts = [
+      weather.condition,
+      `lembap ${weather.humidity_percent}%`,
+    ]
+    if (windText) {
+      subtextParts.push(windText)
+    }
+    if (showBmkgAttribution) {
+      subtextParts.push('Sumber: BMKG')
+    }
+
+    const mobileMetaParts = []
+    if (showBmkgAttribution) {
+      mobileMetaParts.push('Sumber: BMKG')
+    } else if (weather.is_fallback_static) {
+      mobileMetaParts.push('Fallback statis')
+    }
+    if (windText) {
+      mobileMetaParts.push(windText)
+    }
+
+    return {
+      windText,
+      showBmkgAttribution,
+      subtext: subtextParts.filter(Boolean).join(' · '),
+      mobileMeta:
+        mobileMetaParts.length > 0 ? mobileMetaParts.join(' · ') : null,
+    }
+  }, [weather])
+
   // Antrean 1: Rencana pengiriman menunggu persetujuan / direvisi AI
   const pendingPlans = useMemo(
     () =>
@@ -705,6 +765,11 @@ export default function HubDashboardPage() {
                 ? '...'
                 : formatTempWithSpace(weather.temperature_c)}
             </p>
+            {!loading && weatherDisplay.mobileMeta ? (
+              <p className="mt-0.5 text-[10px] text-[var(--text-secondary)] truncate">
+                {weatherDisplay.mobileMeta}
+              </p>
+            ) : null}
           </div>
           <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3.5 py-3">
             <p className="text-[11px] text-[var(--text-secondary)]">Suhu CS</p>
@@ -819,9 +884,7 @@ export default function HubDashboardPage() {
                 : formatTempWithSpace(weather.temperature_c)
             }
             subtext={
-              loading || !weather
-                ? 'Memuat cuaca...'
-                : `${weather.condition} · lembap ${weather.humidity_percent}%`
+              loading || !weather ? 'Memuat cuaca...' : weatherDisplay.subtext
             }
             alertText={weather?.is_fallback_static ? 'Fallback statis' : null}
             className="px-4 py-3.5 lg:px-5 lg:py-4"

@@ -4,6 +4,9 @@
     "temperature_c": 21.5,
     "humidity_percent": 82,
     "condition": "Berawan Tebal",
+    "wind_speed_kmh": 11.2,
+    "wind_direction": "Barat Daya",
+    "attribution": "BMKG",
     "is_fallback_static": false,
     "last_updated": "2026-12-19T08:00:00+08:00"
   },

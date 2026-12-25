@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { X } from 'lucide-react'
 import { recordOfflineSale } from '../../../services/api'
-import { formatWeight } from '../../../utils/formatters'
+import { canRecordOfflineSale, formatWeight, roundWeight } from '../../../utils/formatters'
 import Badge from '../../ui/Badge'
 import Button from '../../ui/Button'
 
@@ -36,26 +36,31 @@ export default function OfflineSaleModal({
     return null
   }
 
-  const maxAvailable = Number(batch.available_kg || 0)
-  const currentOfflineSold = Number(batch.total_offline_sold_kg || 0)
-  const parsedQty = Number(qtyKg)
+  const isOfflineSaleAllowed = canRecordOfflineSale(batch)
+  const maxAvailable = roundWeight(batch.available_kg || 0)
+  const currentOfflineSold = roundWeight(batch.total_offline_sold_kg || 0)
+  const rawParsedQty = Number(qtyKg)
+  const parsedQty = Number.isFinite(rawParsedQty) ? roundWeight(rawParsedQty) : NaN
   const isInvalidQty =
     !Number.isFinite(parsedQty) || parsedQty <= 0 || parsedQty > maxAvailable
   const previewDelta =
     Number.isFinite(parsedQty) && parsedQty > 0
       ? Math.min(parsedQty, maxAvailable)
       : 0
-  const nextAvailable = Math.max(
-    0,
-    Math.round((maxAvailable - previewDelta) * 100) / 100
-  )
-  const nextOfflineSold =
-    Math.round((currentOfflineSold + previewDelta) * 100) / 100
+  const nextAvailable = Math.max(0, roundWeight(maxAvailable - previewDelta))
+  const nextOfflineSold = roundWeight(currentOfflineSold + previewDelta)
   const shortBatchId = String(batch.batch_id || '').replace(/^BATCH-/, '')
 
   const handleSubmit = async (event) => {
     event.preventDefault()
 
+    if (!isOfflineSaleAllowed) {
+      showToast(
+        'Penjualan offline hanya dapat dicatat untuk batch di HUB dengan stok bebas dan status Tersedia di Katalog atau Menunggu Logistik.',
+        'error'
+      )
+      return
+    }
     if (!Number.isFinite(parsedQty) || parsedQty <= 0) {
       showToast('Jumlah penjualan offline harus lebih dari 0 kg.', 'error')
       return
@@ -65,15 +70,16 @@ export default function OfflineSaleModal({
       return
     }
 
+    const roundedQty = roundWeight(parsedQty)
     setSaving(true)
     try {
       await recordOfflineSale(batch.batch_id, {
-        qty_kg: parsedQty,
+        qty_kg: roundedQty,
         notes: String(notes || '').trim() || null,
       })
       await onSaved()
       showToast(
-        `Penjualan offline ${formatWeight(parsedQty)} untuk ${batch.batch_id} berhasil dicatat.`,
+        `Penjualan offline ${formatWeight(roundedQty)} untuk ${batch.batch_id} berhasil dicatat.`,
         'success'
       )
       onClose()
@@ -140,9 +146,9 @@ export default function OfflineSaleModal({
               <input
                 id="offline-sale-qty-mobile"
                 type="number"
-                min="0.1"
+                min="0.01"
                 max={maxAvailable}
-                step="0.1"
+                step="0.01"
                 value={qtyKg}
                 disabled={saving}
                 onChange={(event) => setQtyKg(event.target.value)}
@@ -216,7 +222,7 @@ export default function OfflineSaleModal({
                 variant="primary"
                 fullWidth
                 loading={saving}
-                disabled={saving || isInvalidQty || maxAvailable <= 0}
+                disabled={saving || !isOfflineSaleAllowed || isInvalidQty || maxAvailable <= 0}
                 className="rounded-xl py-3 text-sm font-semibold"
               >
                 Simpan Catatan Penjualan
@@ -285,9 +291,9 @@ export default function OfflineSaleModal({
               <input
                 id="offline-sale-qty-tablet"
                 type="number"
-                min="0.1"
+                min="0.01"
                 max={maxAvailable}
-                step="0.1"
+                step="0.01"
                 value={qtyKg}
                 disabled={saving}
                 onChange={(event) => setQtyKg(event.target.value)}
@@ -369,7 +375,7 @@ export default function OfflineSaleModal({
                 type="submit"
                 variant="primary"
                 loading={saving}
-                disabled={saving || isInvalidQty || maxAvailable <= 0}
+                disabled={saving || !isOfflineSaleAllowed || isInvalidQty || maxAvailable <= 0}
                 className="rounded-xl px-5"
               >
                 Simpan Catatan Penjualan
@@ -440,9 +446,9 @@ export default function OfflineSaleModal({
             <input
               id="offline-sale-qty"
               type="number"
-              min="0.1"
+              min="0.01"
               max={maxAvailable}
-              step="0.1"
+              step="0.01"
               value={qtyKg}
               disabled={saving}
               onChange={(event) => setQtyKg(event.target.value)}
@@ -497,7 +503,7 @@ export default function OfflineSaleModal({
               variant="primary"
               size="sm"
               loading={saving}
-              disabled={saving || isInvalidQty || maxAvailable <= 0}
+              disabled={saving || !isOfflineSaleAllowed || isInvalidQty || maxAvailable <= 0}
             >
               Simpan Penjualan Offline
             </Button>

@@ -241,8 +241,8 @@ export default function Step1SetoranForm({
                     </label>
                     <input
                       type="number"
-                      min="0.1"
-                      step="any"
+                      min="0.01"
+                      step="0.01"
                       value={row.weight_kg}
                       placeholder="40"
                       aria-label={`Jumlah kg setoran ${index + 1}`}
@@ -448,8 +448,8 @@ export default function Step1SetoranForm({
                       </label>
                       <input
                         type="number"
-                        min="0.1"
-                        step="any"
+                        min="0.01"
+                        step="0.01"
                         value={row.weight_kg}
                         placeholder="40"
                         aria-label={`Jumlah kg tablet setoran ${index + 1}`}
@@ -640,8 +640,8 @@ export default function Step1SetoranForm({
                     </label>
                     <input
                       type="number"
-                      min="0.1"
-                      step="any"
+                      min="0.01"
+                      step="0.01"
                       value={row.weight_kg}
                       placeholder="40"
                       aria-label={`Jumlah kg baris ${index + 1}`}

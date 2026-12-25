@@ -6,6 +6,8 @@ import {
   useState,
 } from 'react'
 
+import { roundWeight } from '../utils/formatters'
+
 const CartContext = createContext(null)
 
 function normalizeKg(value) {
@@ -13,7 +15,7 @@ function normalizeKg(value) {
   if (!Number.isFinite(num) || num <= 0) {
     return 0
   }
-  return Math.round((num + Number.EPSILON) * 100) / 100
+  return roundWeight(num)
 }
 
 /**

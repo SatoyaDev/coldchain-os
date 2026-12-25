@@ -3,6 +3,7 @@
     "log_id": 1,
     "batch_id": "BATCH-BDG-001",
     "order_id": "ORD-20261219-04",
+    "order_item_id": null,
     "trip_stop_id": null,
     "trip_stop_cargo_id": null,
     "recorded_location": "COLD_STORAGE",

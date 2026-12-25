@@ -564,7 +564,8 @@ export default function BuyerCatalogPage() {
                         <div className="flex items-center px-1">
                           <input
                             type="number"
-                            step="any"
+                            min="0.01"
+                            step="0.01"
                             inputMode="decimal"
                             disabled={isOutOfStock}
                             aria-label={`Jumlah kg ${displayTitle} tablet`}
@@ -796,7 +797,8 @@ export default function BuyerCatalogPage() {
                     <div className="flex items-center px-1.5">
                       <input
                         type="number"
-                        step="any"
+                        min="0.01"
+                        step="0.01"
                         inputMode="decimal"
                         disabled={isOutOfStock}
                         aria-label={`Jumlah kg ${displayTitle}`}

@@ -151,12 +151,17 @@ export default function DemoControlModal() {
   }
 
   const handleAdvanceTime = async (hoursValue) => {
-    setBusyAction(`time-${hoursValue}`)
+    const parsedHours = Number(hoursValue)
+    if (!Number.isFinite(parsedHours) || parsedHours < 1 || parsedHours > 168) {
+      showToast('Jumlah jam simulasi harus antara 1 sampai 168 jam.', 'error')
+      return
+    }
+    setBusyAction(`time-${parsedHours}`)
     try {
-      await advanceTime(hoursValue)
+      await advanceTime(parsedHours)
       await triggerRefresh()
       showToast(
-        `Waktu simulasi dimajukan +${hoursValue} jam. Seluruh data diperbarui.`,
+        `Waktu simulasi dimajukan +${parsedHours} jam. Seluruh data diperbarui.`,
         'success'
       )
     } catch (error) {
@@ -177,7 +182,15 @@ export default function DemoControlModal() {
         'success'
       )
     } catch (error) {
-      handleApiError(error)
+      if (error?.status === 403) {
+        const detail =
+          (typeof error?.detail === 'string' && error.detail.trim()) ||
+          (typeof error?.message === 'string' && error.message.trim()) ||
+          'Reset data demo dinonaktifkan di server ini.'
+        showToast(detail, 'error', 6000)
+      } else {
+        handleApiError(error)
+      }
     } finally {
       setBusyAction(null)
     }
@@ -264,6 +277,9 @@ export default function DemoControlModal() {
                 <span>0°C</span>
                 <span>15°C</span>
               </div>
+              <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                Efek perubahan suhu baru terlihat setelah waktu dimajukan.
+              </p>
             </div>
 
             {/* 3 Tombol Preset */}
@@ -437,6 +453,9 @@ export default function DemoControlModal() {
                 <span>0°C</span>
                 <span>15°C</span>
               </div>
+              <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                Efek perubahan suhu baru terlihat setelah waktu dimajukan.
+              </p>
             </div>
 
             {/* 3 Tombol Preset */}
@@ -597,6 +616,9 @@ export default function DemoControlModal() {
                 <span>0°C</span>
                 <span>15°C</span>
               </div>
+              <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--text-secondary)]">
+                Efek perubahan suhu baru terlihat setelah waktu dimajukan.
+              </p>
             </div>
 
             {/* 3 Tombol Preset Sejajar */}

@@ -4,6 +4,8 @@ import { useAppData } from '../../context/AppDataContext'
 import { submitRoutingDecisions } from '../../services/api'
 import {
   MATURITY_LABELS,
+  canRecordOfflineSale,
+  canUpdateBatchPrice,
   formatHours,
   formatRupiah,
   formatWeight,
@@ -687,7 +689,7 @@ export default function HubStokPage() {
                       fullWidth
                       disabled={
                         Boolean(busyAdvisoryBatchId) ||
-                        Number(batch.available_kg || 0) <= 0
+                        !canRecordOfflineSale(batch)
                       }
                       onClick={() => setOfflineModalBatchId(batch.batch_id)}
                       className="rounded-xl py-2.5 text-xs font-semibold"
@@ -726,6 +728,8 @@ export default function HubStokPage() {
               const isPendingAlloc =
                 batch.status === 'MENUNGGU_KEPUTUSAN_ALOKASI'
               const isCatalogAvailable = batch.status === 'TERSEDIA_DI_KATALOG'
+              const canEditPrice =
+                isCatalogAvailable && canUpdateBatchPrice(batch)
               const showPricingSection = !isExport && !isPendingAlloc
 
               const displayKg =
@@ -876,7 +880,7 @@ export default function HubStokPage() {
                       >
                         Tinjau Alokasi
                       </Button>
-                    ) : isCatalogAvailable ? (
+                    ) : canEditPrice ? (
                       <div className="grid grid-cols-2 gap-2.5">
                         <Button
                           variant="secondary"
@@ -1015,7 +1019,7 @@ export default function HubStokPage() {
                     size="sm"
                     disabled={
                       Boolean(busyAdvisoryBatchId) ||
-                      Number(batch.available_kg || 0) <= 0
+                      !canRecordOfflineSale(batch)
                     }
                     onClick={() => setOfflineModalBatchId(batch.batch_id)}
                   >
@@ -1052,6 +1056,8 @@ export default function HubStokPage() {
             const isExport = isExportBatch(batch)
             const isPendingAlloc = batch.status === 'MENUNGGU_KEPUTUSAN_ALOKASI'
             const isCatalogAvailable = batch.status === 'TERSEDIA_DI_KATALOG'
+            const canEditPrice =
+              isCatalogAvailable && canUpdateBatchPrice(batch)
             const showPricingSection = !isExport && !isPendingAlloc
 
             const displayKg =
@@ -1204,7 +1210,7 @@ export default function HubStokPage() {
                     >
                       Tinjau Alokasi
                     </Button>
-                  ) : isCatalogAvailable ? (
+                  ) : canEditPrice ? (
                     <>
                       <Button
                         variant="secondary"

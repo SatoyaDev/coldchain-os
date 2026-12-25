@@ -47,6 +47,18 @@ export function formatRupiah(amount) {
 }
 
 /**
+ * Membulatkan angka berat (kg) maksimal 2 desimal sesuai Numeric(10, 2) API Contract v5.0.
+ */
+export function roundWeight(value) {
+  const num = Number(value)
+  if (!Number.isFinite(num)) {
+    return 0
+  }
+  const rounded = Math.round(num * 100) / 100
+  return Object.is(rounded, -0) ? 0 : rounded
+}
+
+/**
  * Format berat dalam kilogram dengan maks. 2 angka desimal (mis. "14,5 kg", "25 kg").
  */
 export function formatWeight(kg) {
@@ -58,12 +70,61 @@ export function formatWeight(kg) {
     return '0 kg'
   }
 
-  const normalized = Math.round(numericValue * 100) / 100
+  const normalized = roundWeight(numericValue)
   const formattedNumber = normalized.toLocaleString('id-ID', {
     minimumFractionDigits: 0,
     maximumFractionDigits: 2,
   })
   return `${formattedNumber} kg`
+}
+
+/**
+ * Mengembalikan alasan singkat bila harga batch tidak boleh diubah (PATCH /api/batches/{id}/price),
+ * atau null jika perubahan harga diizinkan.
+ */
+export function getUpdatePriceDisabledReason(batch) {
+  if (!batch) {
+    return 'Batch tidak tersedia.'
+  }
+  if (batch.storage_route === 'EKSPOR') {
+    return 'Batch ekspor tidak dijual lewat katalog.'
+  }
+  if (batch.status === 'MENUNGGU_KEPUTUSAN_ALOKASI') {
+    return 'Batch masih menunggu keputusan alokasi.'
+  }
+  if (batch.status === 'HABIS_TERJUAL') {
+    return 'Batch sudah habis terjual.'
+  }
+  if (batch.current_location === 'PEMBELI') {
+    return 'Batch sudah berada di pembeli.'
+  }
+  if (batch.current_location === 'ARMADA_EKSPOR') {
+    return 'Batch sudah diserahkan ke armada ekspor.'
+  }
+  return null
+}
+
+/**
+ * True jika tombol/modal Ubah Harga boleh aktif untuk batch ini (Anti-400).
+ */
+export function canUpdateBatchPrice(batch) {
+  return getUpdatePriceDisabledReason(batch) === null
+}
+
+/**
+ * True jika tombol/modal Jual Offline boleh aktif/tampil (Anti-400):
+ * current_location === "HUB", available_kg > 0, dan status TERSEDIA_DI_KATALOG atau MENUNGGU_LOGISTIK.
+ */
+export function canRecordOfflineSale(batch) {
+  if (!batch) {
+    return false
+  }
+  return (
+    batch.current_location === 'HUB' &&
+    Number(batch.available_kg || 0) > 0 &&
+    (batch.status === 'TERSEDIA_DI_KATALOG' ||
+      batch.status === 'MENUNGGU_LOGISTIK')
+  )
 }
 
 /**

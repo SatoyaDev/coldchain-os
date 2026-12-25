@@ -1131,7 +1131,10 @@ export default function HubRencanaPage() {
                   {selectedRec.metrics?.savings_vs_separate_trips_percent !==
                     null &&
                   selectedRec.metrics?.savings_vs_separate_trips_percent !==
-                    undefined
+                    undefined &&
+                  Number.isFinite(
+                    Number(selectedRec.metrics.savings_vs_separate_trips_percent)
+                  )
                     ? `${selectedRec.metrics.savings_vs_separate_trips_percent}%`
                     : '—'}
                 </p>
@@ -1528,7 +1531,9 @@ export default function HubRencanaPage() {
                 maxLength={300}
                 disabled={!canEditOrRestorePlan || Boolean(busyAction)}
                 value={instruction}
-                onChange={(event) => setInstruction(event.target.value)}
+                onChange={(event) =>
+                  setInstruction(String(event.target.value || '').slice(0, 300))
+                }
                 placeholder="Mis. utamakan pesanan hotel"
                 className="w-full h-12 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/60 focus:outline-none focus:border-[var(--text-primary)] disabled:bg-[var(--bg-subtle)] disabled:opacity-60"
               />
@@ -1747,7 +1752,12 @@ export default function HubRencanaPage() {
                     {selectedRec.metrics?.savings_vs_separate_trips_percent !==
                       null &&
                     selectedRec.metrics?.savings_vs_separate_trips_percent !==
-                      undefined
+                      undefined &&
+                    Number.isFinite(
+                      Number(
+                        selectedRec.metrics.savings_vs_separate_trips_percent
+                      )
+                    )
                       ? `${selectedRec.metrics.savings_vs_separate_trips_percent}%`
                       : '—'}
                   </p>
@@ -2026,7 +2036,9 @@ export default function HubRencanaPage() {
                   maxLength={300}
                   disabled={!canEditOrRestorePlan || Boolean(busyAction)}
                   value={instruction}
-                  onChange={(event) => setInstruction(event.target.value)}
+                  onChange={(event) =>
+                  setInstruction(String(event.target.value || '').slice(0, 300))
+                }
                   placeholder="Mis. utamakan pesanan hotel dan hindari tiba setelah pukul 12.00"
                   className="w-full h-11 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/60 focus:outline-none focus:border-[var(--text-primary)] disabled:bg-[var(--bg-subtle)] disabled:opacity-60"
                 />
@@ -2297,7 +2309,12 @@ export default function HubRencanaPage() {
                       {selectedRec.metrics?.savings_vs_separate_trips_percent !==
                         null &&
                       selectedRec.metrics?.savings_vs_separate_trips_percent !==
-                        undefined
+                        undefined &&
+                      Number.isFinite(
+                        Number(
+                          selectedRec.metrics.savings_vs_separate_trips_percent
+                        )
+                      )
                         ? `${selectedRec.metrics.savings_vs_separate_trips_percent}%`
                         : '—'}
                     </p>
@@ -2566,7 +2583,9 @@ export default function HubRencanaPage() {
                 maxLength={300}
                 disabled={!canEditOrRestorePlan || Boolean(busyAction)}
                 value={instruction}
-                onChange={(event) => setInstruction(event.target.value)}
+                onChange={(event) =>
+                  setInstruction(String(event.target.value || '').slice(0, 300))
+                }
                 placeholder="Mis. utamakan pesanan hotel dan hindari tiba setelah pukul 12.00"
                 className="w-full h-[40px] rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-secondary)]/60 focus:outline-none focus:border-[var(--text-primary)] disabled:bg-[var(--bg-subtle)] disabled:opacity-60"
               />

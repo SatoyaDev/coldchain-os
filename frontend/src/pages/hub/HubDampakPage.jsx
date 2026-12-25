@@ -137,7 +137,7 @@ export default function HubDampakPage() {
       ? 'Belum ada pesanan selesai'
       : `${formatRupiah(summary.avg_farmer_price_per_kg)} vs ${formatRupiah(summary.baseline_farmer_price_per_kg ?? 0)} / kg`
 
-  // KPI 4: Biaya logistik per kg (nullable saat sold_kg = 0)
+  // KPI 4: Biaya logistik per kg & penghematan vs perjalanan terpisah (nullable)
   const hasLogisticsCostPerKg =
     summary?.logistics_cost_per_kg !== null &&
     summary?.logistics_cost_per_kg !== undefined &&
@@ -148,9 +148,18 @@ export default function HubDampakPage() {
       ? '—'
       : formatRupiah(summary.logistics_cost_per_kg)
 
+  const savingsRaw = summary?.savings_vs_separate_trips_percent
+  const hasSavingsPercent =
+    savingsRaw !== null &&
+    savingsRaw !== undefined &&
+    Number.isFinite(Number(savingsRaw))
+  const savingsPercentDisplay = hasSavingsPercent
+    ? `${formatPercentNumber(savingsRaw)}%`
+    : '—'
+
   const logisticsSubtext = pageLoading
     ? 'Memuat biaya logistik...'
-    : 'Rata-rata rencana selesai'
+    : `Hemat vs terpisah: ${savingsPercentDisplay}`
 
   const asOfDateLabel = summary?.as_of ? formatWitaDate(summary.as_of) : null
 
@@ -259,7 +268,9 @@ export default function HubDampakPage() {
               {logisticsCostValue}
             </p>
             <p className="text-[11px] leading-snug text-[var(--text-secondary)]">
-              {pageLoading ? 'Memuat...' : 'rata-rata'}
+              {pageLoading
+                ? 'Memuat...'
+                : `hemat vs terpisah: ${savingsPercentDisplay}`}
             </p>
           </div>
         </section>

@@ -14,6 +14,7 @@ import {
   formatRupiah,
   formatWeight,
   roundHalfUp,
+  roundWeight,
 } from '../../utils/formatters'
 import Badge from '../../components/ui/Badge'
 import Button from '../../components/ui/Button'
@@ -451,7 +452,7 @@ export default function BuyerCheckoutPage() {
         delivery_date: selectedDeliveryDate,
         items: itemsToSubmit.map((item) => ({
           product_id: item.product_id || item.catalog_key,
-          qty_kg: roundKgValue(item.qty_kg),
+          qty_kg: roundWeight(item.qty_kg),
         })),
       }
 
@@ -849,7 +850,8 @@ export default function BuyerCheckoutPage() {
                                 </button>
                                 <input
                                   type="number"
-                                  step="any"
+                                  min="0.01"
+                                  step="0.01"
                                   inputMode="decimal"
                                   aria-label={`Jumlah kg ${mobileTitle}`}
                                   value={item.qty_kg}
@@ -916,7 +918,8 @@ export default function BuyerCheckoutPage() {
                         <input
                           id="mobile-preorder-qty-input"
                           type="number"
-                          step="any"
+                          min="0.01"
+                          step="0.01"
                           inputMode="decimal"
                           aria-label="Jumlah pre-order (kg)"
                           placeholder="Jumlah (kg)"
@@ -1512,7 +1515,8 @@ export default function BuyerCheckoutPage() {
                                   </button>
                                   <input
                                     type="number"
-                                    step="any"
+                                    min="0.01"
+                                    step="0.01"
                                     inputMode="decimal"
                                     aria-label={`Jumlah kg ${displayTitle} tablet`}
                                     value={item.qty_kg}
@@ -1605,7 +1609,8 @@ export default function BuyerCheckoutPage() {
                         <input
                           id="tablet-preorder-qty-input"
                           type="number"
-                          step="any"
+                          min="0.01"
+                          step="0.01"
                           inputMode="decimal"
                           value={preOrderQtyInput}
                           onChange={(e) => setPreOrderQtyInput(e.target.value)}
@@ -1961,7 +1966,8 @@ export default function BuyerCheckoutPage() {
 
                           <input
                             type="number"
-                            step="any"
+                            min="0.01"
+                            step="0.01"
                             inputMode="decimal"
                             aria-label={`Jumlah kg ${displayTitle}`}
                             value={item.qty_kg}
@@ -2047,7 +2053,8 @@ export default function BuyerCheckoutPage() {
                     <input
                       id="preorder-qty-input"
                       type="number"
-                      step="any"
+                      min="0.01"
+                      step="0.01"
                       inputMode="decimal"
                       value={preOrderQtyInput}
                       onChange={(e) => setPreOrderQtyInput(e.target.value)}

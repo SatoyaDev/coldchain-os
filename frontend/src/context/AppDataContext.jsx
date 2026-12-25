@@ -11,8 +11,10 @@ import {
   getAiRecommendations,
   getBatches,
   getEnvironment,
+  getHealth,
   getOperations,
   getOrders,
+  isHealthDegraded,
 } from '../services/api'
 
 const ROLE_STORAGE_KEY = 'coldchain_active_role'
@@ -49,6 +51,7 @@ export function AppDataProvider({ children }) {
   const [buyerProfile, setBuyerProfileState] = useState(readStoredBuyerProfile)
 
   const [environment, setEnvironment] = useState(null)
+  const [health, setHealth] = useState(null)
   const [batches, setBatches] = useState([])
   const [recommendations, setRecommendations] = useState([])
   const [orders, setOrders] = useState([])
@@ -134,16 +137,25 @@ export function AppDataProvider({ children }) {
     }
 
     try {
-      const [envData, batchData, recData, orderData, opsData] =
+      const [envData, batchData, recData, orderData, opsData, healthData] =
         await Promise.all([
           getEnvironment(),
           getBatches(),
           getAiRecommendations(),
           getOrders(),
           getOperations(),
+          getHealth().catch(() => null),
         ])
 
       setEnvironment(envData)
+      setHealth(healthData)
+      if (healthData && isHealthDegraded(healthData)) {
+        showToast(
+          'Status kesehatan server bermasalah (degraded / database tidak tersedia).',
+          'error',
+          6000
+        )
+      }
       setBatches(Array.isArray(batchData) ? batchData : [])
       setRecommendations(Array.isArray(recData) ? recData : [])
       setOrders(Array.isArray(orderData) ? orderData : [])
@@ -156,26 +168,35 @@ export function AppDataProvider({ children }) {
       setLoading(false)
       setRefreshing(false)
     }
-  }, [handleApiError])
+  }, [handleApiError, showToast])
 
   useEffect(() => {
     let cancelled = false
 
     async function loadInitialData() {
       try {
-        const [envData, batchData, recData, orderData, opsData] =
+        const [envData, batchData, recData, orderData, opsData, healthData] =
           await Promise.all([
             getEnvironment(),
             getBatches(),
             getAiRecommendations(),
             getOrders(),
             getOperations(),
+            getHealth().catch(() => null),
           ])
 
         if (cancelled) {
           return
         }
         setEnvironment(envData)
+        setHealth(healthData)
+        if (healthData && isHealthDegraded(healthData)) {
+          showToast(
+            'Status kesehatan server bermasalah (degraded / database tidak tersedia).',
+            'error',
+            6000
+          )
+        }
         setBatches(Array.isArray(batchData) ? batchData : [])
         setRecommendations(Array.isArray(recData) ? recData : [])
         setOrders(Array.isArray(orderData) ? orderData : [])
@@ -197,10 +218,15 @@ export function AppDataProvider({ children }) {
     return () => {
       cancelled = true
     }
-  }, [handleApiError])
+  }, [handleApiError, showToast])
 
   const openDemoControl = useCallback(() => setIsDemoControlOpen(true), [])
   const closeDemoControl = useCallback(() => setIsDemoControlOpen(false), [])
+
+  const isServerDegraded = useMemo(
+    () => (health ? isHealthDegraded(health) : false),
+    [health]
+  )
 
   const value = useMemo(
     () => ({
@@ -209,6 +235,8 @@ export function AppDataProvider({ children }) {
       buyerProfile,
       setBuyerProfile,
       environment,
+      health,
+      isServerDegraded,
       batches,
       recommendations,
       orders,
@@ -232,6 +260,8 @@ export function AppDataProvider({ children }) {
       buyerProfile,
       setBuyerProfile,
       environment,
+      health,
+      isServerDegraded,
       batches,
       recommendations,
       orders,
