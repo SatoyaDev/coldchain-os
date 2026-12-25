@@ -1,0 +1,150 @@
+"""Tes perencana rute murni (BR-11, BR-12, BR-13, BR-14, BR-25)."""
+
+from datetime import datetime, timedelta
+from decimal import Decimal
+
+from app.core.clock import WITA_TZ
+from app.domain import routing
+from app.models.enums import CargoAction, CargoType, LocationType, TripLeg
+
+NOW = datetime(2026, 12, 19, 12, 0, tzinfo=WITA_TZ)
+POS = {"HUB": 0, "CS": 30, "EXP": 60, "B1": 50, "B2": 5}
+TYPES = {
+    "HUB": LocationType.HUB,
+    "CS": LocationType.COLD_STORAGE,
+    "EXP": LocationType.ARMADA_EKSPOR,
+    "B1": LocationType.PEMBELI,
+    "B2": LocationType.PEMBELI,
+}
+
+
+def travel(a: str, b: str) -> tuple[int, int]:
+    km = abs(POS[a] - POS[b])
+    return km, km * 2
+
+
+def context(**overrides) -> routing.Context:
+    values = dict(
+        now=NOW,
+        earliest_departure=NOW + timedelta(hours=1),
+        hub="HUB",
+        cold_storage="CS",
+        export="EXP",
+        location_types=TYPES,
+        travel=travel,
+        dwell_minutes=15,
+        max_stops=6,
+        ambient_rate=2.0,
+        cold_rate=1.0,
+        min_arrival_hours=24.0,
+    )
+    return routing.Context(**{**values, **overrides})
+
+
+def lot(batch: str, qty: str, remaining: float = 500.0) -> routing.Lot:
+    return routing.Lot(batch, Decimal(qty), remaining)
+
+
+def cs_job(batch="BATCH-1", qty="25", hours=6) -> routing.Job:
+    return routing.Job(
+        batch, routing.TO_COLD_STORAGE, NOW + timedelta(hours=hours), (lot(batch, qty),), ()
+    )
+
+
+def order(
+    order_id="ORD-1", location="B1", hub=(), cold=(), hours=24, remaining=500.0
+) -> routing.Job:
+    return routing.Job(
+        order_id,
+        routing.ORDER,
+        NOW + timedelta(hours=hours),
+        tuple(lot(f"H-{order_id}", q, remaining) for q in hub),
+        tuple(lot(f"C-{order_id}", q, remaining) for q in cold),
+        location,
+    )
+
+
+SMALL = routing.VehicleSpec("V1", Decimal("80"), 100000, 2000)
+BIG = routing.VehicleSpec("V2", Decimal("150"), 150000, 2500)
+
+
+def cargos(plan: routing.Plan, location: str) -> list[tuple]:
+    return [
+        (c.action, c.cargo_type, c.order_id, c.qty_kg)
+        for s in plan.stops
+        if s.location_id == location
+        for c in s.cargos
+    ]
+
+
+def test_mulai_dan_selesai_di_hub_biaya_br14() -> None:
+    plan = routing.plan_trip([cs_job()], [BIG], context())
+    assert [s.location_id for s in plan.stops] == ["HUB", "CS", "HUB"]
+    assert plan.total_distance_km == 60
+    assert plan.total_cost == 150000 + 2500 * 60
+    assert plan.cost_per_kg == 12000
+    assert plan.stops[1].eta == plan.departure_time + timedelta(minutes=60)
+    assert plan.return_time == plan.stops[1].eta + timedelta(minutes=15 + 60)
+
+
+def test_armada_termurah_yang_muat() -> None:
+    assert routing.plan_trip([cs_job(qty="25")], [BIG, SMALL], context()).vehicle_id == "V1"
+    assert routing.plan_trip([cs_job(qty="90")], [BIG, SMALL], context()).vehicle_id == "V2"
+
+
+def test_tidak_muat_masuk_unassigned_tanpa_menggagalkan() -> None:
+    plan = routing.plan_trip([cs_job("A", "100", 2), cs_job("B", "100", 9)], [BIG], context())
+    assert plan.peak_load_kg == Decimal("100")
+    assert [(u.item_type, u.item_id) for u in plan.unassigned] == [("BATCH", "B")]
+
+
+def test_tidak_ada_yang_muat() -> None:
+    plan = routing.plan_trip([cs_job(qty="500")], [BIG], context())
+    assert plan.stops == () and len(plan.unassigned) == 1
+
+
+def test_pesanan_campuran_satu_stop_di_return() -> None:
+    plan = routing.plan_trip([order(hub=("5",), cold=("10",))], [BIG], context())
+    assert [(s.location_id, s.leg) for s in plan.stops] == [
+        ("HUB", TripLeg.OUTBOUND),
+        ("CS", TripLeg.RETURN),
+        ("B1", TripLeg.RETURN),
+        ("HUB", TripLeg.RETURN),
+    ]
+    assert cargos(plan, "HUB") == [(CargoAction.LOAD, CargoType.KE_PEMBELI, "ORD-1", Decimal("5"))]
+    assert len(cargos(plan, "B1")) == 2
+    assert plan.peak_load_kg == Decimal("15")
+    assert any("campuran" in w for w in plan.warnings)
+
+
+def test_muat_cold_storage_setelah_bongkar_digabung_satu_stop() -> None:
+    plan = routing.plan_trip([cs_job(), order(cold=("10",))], [BIG], context())
+    assert [s.location_id for s in plan.stops] == ["HUB", "CS", "B1", "HUB"]
+    assert {c.action for c in plan.stops[1].cargos} == {CargoAction.LOAD, CargoAction.UNLOAD}
+    assert plan.outbound_percent == 17 and plan.return_percent == 7
+
+
+def test_berangkat_selambat_mungkin_tapi_tidak_sebelum_batas_awal() -> None:
+    late = routing.plan_trip([order(location="B1", hub=("5",), hours=24)], [BIG], context())
+    assert late.stops[1].eta == NOW + timedelta(hours=24)
+    assert not late.warnings
+    rushed = routing.plan_trip([order(location="B1", hub=("5",), hours=1)], [BIG], context())
+    assert rushed.departure_time == NOW + timedelta(hours=1)
+    assert any("terlambat" in w for w in rushed.warnings)
+
+
+def test_sisa_umur_tipis_saat_tiba_diberi_peringatan() -> None:
+    plan = routing.plan_trip([order(hub=("5",), remaining=30.0, hours=5)], [BIG], context())
+    assert any("sisa umur" in w for w in plan.warnings)
+
+
+def test_maksimum_titik() -> None:
+    jobs = [order("A", "B1", hub=("5",)), order("B", "B2", hub=("5",), hours=30)]
+    plan = routing.plan_trip(jobs, [BIG], context(max_stops=1))
+    assert [u.item_id for u in plan.unassigned] == ["B"]
+
+
+def test_penghematan() -> None:
+    two = routing.plan_trip([cs_job("A"), cs_job("B")], [BIG], context())
+    assert two.savings_percent == 50
+    assert routing.plan_trip([cs_job()], [BIG], context()).savings_percent is None

@@ -47,7 +47,8 @@ def _check(db: Session, batch: Batch, route: StorageRoute, cs: ColdStorage, ambi
         raise DomainRuleError(
             "Batch tidak dapat dialihkan: masih ada pesanan aktif atau sudah masuk rencana."
         )
-    result = routing_recommendation.compute(batch, cs, ambient, clock.now())
+    booked = batch_repo.booked_for_cold_storage(db, batch.batch_id)
+    result = routing_recommendation.compute(batch, cs, ambient, clock.now(), booked)
     option = next(o for o in result.options if o.route == route)
     if not option.feasible:
         raise DomainRuleError(f"Rute tidak aman: {option.blockers[0].rstrip('.')}.")

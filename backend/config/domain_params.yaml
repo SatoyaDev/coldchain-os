@@ -130,6 +130,12 @@ allocation:
 # Rencana pengiriman otomatis (BR-25).
 planning:
   planning_horizon_hours: {value: 24, unit: "hours", source: "", status: "dummy"}
+  # Jeda antara rencana disusun dan truk boleh berangkat (memuat, menghubungi sopir).
+  dispatch_preparation_minutes: {value: 60, unit: "minutes", source: "", status: "dummy"}
+  # Truk tidak dijadwalkan berangkat sebelum jam ini.
+  earliest_departure_time: {value: "05:00", unit: "HH:MM WITA", source: "", status: "dummy"}
+  # Terpakai + sudah dipesan >= persen ini -> peringatan cold storage hampir penuh.
+  cold_storage_warning_percent: {value: 80, unit: "percent", source: "", status: "dummy"}
   export_handover:
     export_default_handover_days: {value: 1, unit: "days", source: "", status: "dummy"}
     export_handover_time: {value: "10:00", unit: "HH:MM WITA", source: "", status: "dummy"}

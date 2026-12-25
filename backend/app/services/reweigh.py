@@ -22,6 +22,7 @@ from app.services import order_view
 from app.services.batch import require_batch, views
 from app.services.errors import NotFoundError
 from app.services.locking import serialized
+from app.services.planning import request_auto_plan
 from app.services.stock import kg
 
 
@@ -141,6 +142,7 @@ def reweigh(db: Session, batch_id: str, data: ReweighIn) -> ReweighOut:
         recorded_at=now,
     )
     db.add(log)
+    request_auto_plan(db, "ALOKASI_BATCH")
     db.commit()
     return ReweighOut(
         log=log_out(log),

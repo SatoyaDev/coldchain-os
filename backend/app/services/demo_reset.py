@@ -23,3 +23,4 @@ def reset_demo(db: Session) -> None:
     seed(db)
     clock.set_simulated_now(initial_simulated_now())
     request_auto_plan(db, "MANUAL")
+    db.commit()

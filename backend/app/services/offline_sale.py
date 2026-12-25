@@ -15,6 +15,7 @@ from app.repositories import batch as batch_repo
 from app.schemas.batch import BatchOut, OfflineSaleIn
 from app.services.batch import require_batch, views
 from app.services.locking import serialized
+from app.services.planning import request_auto_plan
 from app.services.stock import kg
 
 _SELLABLE_STATUSES = (BatchStatus.TERSEDIA_DI_KATALOG, BatchStatus.MENUNGGU_LOGISTIK)
@@ -37,5 +38,6 @@ def sell(db: Session, batch_id: str, data: OfflineSaleIn) -> BatchOut:
     if batch.available_kg == Decimal("0") and not batch_repo.has_active_allocation(db, batch_id):
         batch.status = BatchStatus.HABIS_TERJUAL
     batch.updated_at = clock.now()
+    request_auto_plan(db, "ALOKASI_BATCH")
     db.commit()
     return views(db, [batch])[0]

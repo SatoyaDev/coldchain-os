@@ -126,7 +126,13 @@ def create_batch(db: Session, data: BatchCreateIn) -> BatchOut:
         updated_at=now,
     )
     reprice(batch)
-    result = routing_recommendation.compute(batch, cold_storage, weather.temperature_c, now)
+    result = routing_recommendation.compute(
+        batch,
+        cold_storage,
+        weather.temperature_c,
+        now,
+        batch_repo.booked_for_cold_storage(db),
+    )
     batch.routing_recommendation = routing_recommendation.to_json(result, now)
     db.add(batch)
     db.commit()

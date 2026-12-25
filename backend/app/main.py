@@ -13,6 +13,7 @@ from app.api.environment import router as environment_router
 from app.api.health import router as health_router
 from app.api.master import router as master_router
 from app.api.orders import router as orders_router
+from app.api.recommendations import router as recommendations_router
 from app.api.reports import router as reports_router
 from app.api.simulate import router as simulate_router
 from app.core.config import get_settings
@@ -109,6 +110,7 @@ def create_app() -> FastAPI:
         catalog_router,
         orders_router,
         reports_router,
+        recommendations_router,
     ):
         application.include_router(router, prefix="/api")
 
