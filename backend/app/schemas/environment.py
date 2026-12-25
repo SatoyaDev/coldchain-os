@@ -30,6 +30,7 @@ class EnvironmentOut(BaseModel):
     weather_bmkg: WeatherOut
     cold_storage_simulator: ColdStorageOut
     simulated_now: WitaDateTime
+    capacity_warning: str | None
 
 
 class TemperatureIn(BaseModel):

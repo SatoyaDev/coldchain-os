@@ -5,6 +5,7 @@
 - **Base URL lokal:** `http://localhost:8000`, semua endpoint berawalan `/api`. Dokumentasi interaktif: `/docs`.
 - **Status angka domain:** seluruh angka suhu, umur simpan, ambang `FLASH_SALE`, harga, persentase susut, tarif, dan jarak masih **DUMMY** sampai divalidasi Yogi di `backend/config/domain_params.yaml` dan `backend/config/route_matrix.yaml`.
 - Setiap perubahan kontrak ditulis di file ini **sebelum** kode diubah, lalu diumumkan ke Aris dan Nana.
+- **Perubahan terbaru (25 Des 2026, S7):** `GET /api/environment` mendapat field baru `capacity_warning` (aditif, lihat §5.8). Frontend lama tetap jalan.
 
 ---
 
@@ -597,7 +598,8 @@ Satu `OperationTask` per pesanan; `arrived_at` dan `received_at` disalin dari `O
     "capacity_used_kg": 65.0,
     "capacity_total_kg": 200.0
   },
-  "simulated_now": "2026-12-19T12:00:00+08:00"
+  "simulated_now": "2026-12-19T12:00:00+08:00",
+  "capacity_warning": null
 }
 ```
 
@@ -606,6 +608,13 @@ Satu `OperationTask` per pesanan; `arrived_at` dan `received_at` disalin dari `O
 **[UBAH S5]** `weather_bmkg` mendapat tiga field tambahan (aditif): `wind_speed_kmh` (angka atau `null`), `wind_direction` (teks arah angin atau `null`), dan `attribution` (`"BMKG"` bila data dari BMKG; `null` bila data statis). UI yang menampilkan cuaca BMKG wajib mencantumkan atribusi itu.
 
 **[UBAH audit S2–S5]** Prakiraan BMKG hanya dipakai bila ada slot berjarak **≤ 3 jam** dari jam aplikasi (`external_services.bmkg.max_slot_gap_hours`). Di luar itu, termasuk jam simulasi yang jauh dari hari ini, dipakai data statis (`is_fallback_static: true`, `attribution: null`). Slot dengan suhu atau kelembapan bukan angka dilewati.
+
+**[UBAH S7]** Field baru `capacity_warning` (`string` atau `null`, di tingkat teratas): peringatan kapasitas *cold storage*. Yang dihitung adalah `capacity_used_kg` **ditambah** kg yang sudah diputuskan ke *cold storage* tetapi belum tiba, sehingga peringatan bisa muncul walau `capacity_used_kg` masih rendah. `null` bila di bawah ambang `planning.cold_storage_warning_percent` (80, dummy). Teksnya siap ditampilkan apa adanya (jangan diurai):
+
+- `"Penyimpanan cold storage hampir penuh: 90% terpakai atau sudah dipesan (sisa 10 kg)."`
+- `"Penyimpanan cold storage penuh: 100% terpakai atau sudah dipesan. Batch baru tidak akan diangkut ke cold storage."` (bila terpakai + dipesan sudah mencapai atau melebihi kapasitas; persentasenya bisa di atas 100).
+
+Frontend: tampilkan sebagai banner bila tidak `null`; bila field tidak ada (mock), anggap `null`.
 
 ---
 
