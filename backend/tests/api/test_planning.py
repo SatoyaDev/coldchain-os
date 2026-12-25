@@ -160,3 +160,27 @@ def test_rencana_disetujui_tidak_diubah(
     found = plans(seeded)
     assert found["REC-AI-101"] == before
     assert batch_id in loaded(found["REC-AI-102"])
+
+
+def _new_cold_batch(client: TestClient, make_batch, hours: float) -> dict[str, Any]:
+    assert client.post("/api/simulate/advance-time", json={"hours": hours}).status_code == 200
+    return make_batch("COLD_STORAGE", weight_kg=10.0)
+
+
+def _plan_of(client: TestClient, key: str) -> dict[str, Any]:
+    return next(p for p in plans(client).values() if p["status"] != "DITOLAK" and key in loaded(p))
+
+
+def test_tidak_berangkat_sebelum_jam_paling_awal(seeded: TestClient, make_batch) -> None:
+    batch = _new_cold_batch(seeded, make_batch, 11.5)  # 23:30
+    plan = _plan_of(seeded, batch["batch_id"])
+    assert plan["departure_time"].startswith("2026-12-20T05:00")
+    assert plan["trip_date"] == "2026-12-20"
+
+
+def test_tenggat_dini_hari_diangkut_malam_sebelumnya(seeded: TestClient, make_batch) -> None:
+    batch = _new_cold_batch(seeded, make_batch, 8)  # 20:00, batas masuk cold storage 02:00
+    plan = _plan_of(seeded, batch["batch_id"])
+    assert plan["trip_date"] == "2026-12-19"
+    assert plan["departure_time"].startswith("2026-12-19T21:00")
+    assert not any(batch["batch_id"] in w and "batas simpan" in w for w in plan["warnings"])

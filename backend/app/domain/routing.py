@@ -31,7 +31,7 @@ rencana tidak layak (kapasitas atau jumlah titik) dicatat di ``unassigned``.
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from decimal import Decimal
 from itertools import permutations
 
@@ -97,6 +97,7 @@ class Context:
     ambient_rate: float  # jam umur simpan terkuras per jam, di hub dan di jalan
     cold_rate: float
     min_arrival_hours: float
+    day_start: time  # jam paling awal truk boleh berangkat (WITA)
 
 
 @dataclass(frozen=True)
@@ -242,6 +243,10 @@ def _deadlines(seq: Sequence[_Node], arrivals: Sequence[int]) -> list[tuple[Job,
 
 def _departure(deadlines: Sequence[tuple[Job, datetime, int]], ctx: Context) -> datetime:
     latest = min(due - timedelta(minutes=offset) for _, due, offset in deadlines)
+    # Jam ideal yang jatuh sebelum jam kerja (dini hari) tidak dipakai: berangkat secepatnya,
+    # yaitu malam sebelumnya, agar tenggat tetap terpenuhi.
+    if latest.astimezone(ctx.earliest_departure.tzinfo).time() < ctx.day_start:
+        return ctx.earliest_departure
     return max(latest, ctx.earliest_departure)
 
 

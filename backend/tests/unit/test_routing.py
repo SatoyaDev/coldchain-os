@@ -1,6 +1,6 @@
 """Tes perencana rute murni (BR-11, BR-12, BR-13, BR-14, BR-25)."""
 
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from decimal import Decimal
 
 from app.core.clock import WITA_TZ
@@ -38,6 +38,7 @@ def context(**overrides) -> routing.Context:
         cold_rate=1.0,
         min_arrival_hours=24.0,
     )
+    values.setdefault("day_start", time(5, 0))
     return routing.Context(**{**values, **overrides})
 
 

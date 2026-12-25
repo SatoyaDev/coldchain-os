@@ -188,3 +188,57 @@ def test_susut_item_lain_tidak_dihitung(seeded: TestClient, db_session: Session)
     args = (db_session, "ORD-20261219-04", ["BATCH-BDG-001"])
     assert order_repo.shrinkage_total(*args, items[0].id) == Decimal("0.5")
     assert order_repo.shrinkage_total(*args, items[0].id + 999) == Decimal("0")
+
+
+def test_floor_tetap_berlaku_saat_kategori_tidak_punya_stok(
+    seeded: TestClient, db_session: Session
+) -> None:
+    order = order_ok(seeded, [("CAT-PREM-B", 500.0)], delivery_date="2026-12-25")
+    assert seeded.post("/api/simulate/advance-time", json={"hours": 100}).status_code == 200
+    body = {
+        "items": [{"product_id": "CAT-PREM-B", "agreed_qty_kg": 500.0, "agreed_price_per_kg": 1}],
+        "agreed_delivery_date": "2026-12-25",
+    }
+    response = seeded.post(f"/api/orders/{order['order_id']}/confirm-negotiation", json=body)
+    assert response.status_code == 400, response.text
+
+
+def test_floor_memakai_acuan_bila_tanpa_batch_sama_sekali(
+    seeded: TestClient, db_session: Session
+) -> None:
+    order = order_ok(seeded, [("CAT-PREM-B", 500.0)], delivery_date="2026-12-25")
+    db_session.query(Batch).filter(Batch.grade == "B").update({"status": "HABIS_TERJUAL"})
+    db_session.commit()
+    body = {
+        "items": [
+            {"product_id": "CAT-PREM-B", "agreed_qty_kg": 500.0, "agreed_price_per_kg": 27499}
+        ],
+        "agreed_delivery_date": "2026-12-25",
+    }
+    response = seeded.post(f"/api/orders/{order['order_id']}/confirm-negotiation", json=body)
+    assert response.status_code == 400, response.text
+
+
+def test_pesanan_berat_nol_tidak_bisa_siap_dikirim(seeded: TestClient, db_session: Session) -> None:
+    order = order_ok(seeded, [("CAT-PREM-A", 5.0)])
+    from app.models import OrderItem
+
+    # Meniru hasil timbang ulang: seluruh berat item susut habis.
+    db_session.query(OrderItem).filter_by(order_id=order["order_id"]).one().actual_qty_kg = Decimal(
+        "0"
+    )
+    db_session.commit()
+    response = seeded.patch(
+        f"/api/orders/{order['order_id']}/status", json={"delivery_status": "SIAP_DIKIRIM"}
+    )
+    assert response.status_code == 400, response.text
+
+
+def test_confirm_receipt_tanpa_body(seeded: TestClient, db_session: Session) -> None:
+    order = order_ok(seeded, [("CAT-PREM-A", 5.0)])
+    row = db_session.get(Order, order["order_id"])
+    row.delivery_status = DeliveryStatus.SEDANG_DIKIRIM
+    row.arrived_at = clock.now()
+    db_session.commit()
+    response = seeded.post(f"/api/orders/{order['order_id']}/confirm-receipt")
+    assert response.status_code == 200, response.text

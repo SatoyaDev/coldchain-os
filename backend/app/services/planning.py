@@ -231,16 +231,38 @@ def _plan_cargo(plan: routing.Plan) -> dict[Key, Lots]:
     return {key: tuple(sorted(lots)) for key, lots in found.items()}
 
 
+def _first_departure(now: datetime) -> datetime:
+    """Waktu berangkat paling cepat: ``sekarang + persiapan``, tidak sebelum jam paling awal."""
+    cfg = load_domain_config().planning
+    ready = clock.to_wita(now) + timedelta(minutes=cfg.dispatch_preparation_minutes)
+    if ready.time() < cfg.earliest_departure_time:
+        return datetime.combine(ready.date(), cfg.earliest_departure_time, tzinfo=clock.WITA_TZ)
+    return ready
+
+
+def _trip_day(deadline: datetime, first: datetime) -> date:
+    """Tanggal perjalanan untuk satu tenggat (BR-25).
+
+    Tenggat sebelum jam berangkat paling awal diangkut pada hari sebelumnya.
+    """
+    local = clock.to_wita(deadline)
+    day = local.date()
+    if local.time() < load_domain_config().planning.earliest_departure_time:
+        day -= timedelta(days=1)
+    return max(first.date(), day)
+
+
 def _context(db: Session, day: date, now: datetime, ambient: float, cs: ColdStorage):
     cfg = load_domain_config()
     matrix = load_route_matrix()
     earliest = max(
-        now + timedelta(minutes=cfg.planning.dispatch_preparation_minutes),
+        _first_departure(now),
         datetime.combine(day, cfg.planning.earliest_departure_time, tzinfo=clock.WITA_TZ),
     )
     return routing.Context(
         now=now,
         earliest_departure=earliest,
+        day_start=cfg.planning.earliest_departure_time,
         hub=_location_id(LocationType.HUB),
         cold_storage=cs.location_id,
         export=_location_id(LocationType.ARMADA_EKSPOR),
@@ -426,7 +448,7 @@ def request_auto_plan(db: Session, trigger: str) -> None:
         return
     db.flush()
     now = clock.now()
-    today = now.date()
+    first = _first_departure(now)
     cfg = load_domain_config()
     ambient = get_weather(now).temperature_c
     horizon = now + timedelta(hours=cfg.planning.planning_horizon_hours)
@@ -455,13 +477,13 @@ def request_auto_plan(db: Session, trigger: str) -> None:
     for rec in plans:
         if rec.status in _EDITABLE:
             cargo = _stored_cargo(db, rec)
-            drafts.setdefault(max(rec.trip_date, today), []).append((rec, cargo))
+            drafts.setdefault(max(rec.trip_date, first.date()), []).append((rec, cargo))
     in_drafts = {k for group in drafts.values() for _, cargo in group for k in cargo}
 
     fresh: dict[date, dict[Key, Candidate]] = {}
     for key, candidate in candidates.items():
         if key not in planned | in_drafts and candidate.deadline <= horizon:
-            day = max(today, candidate.deadline.date())
+            day = _trip_day(candidate.deadline, first)
             fresh.setdefault(day, {})[key] = candidate
 
     for day in sorted(set(drafts) | set(fresh)):

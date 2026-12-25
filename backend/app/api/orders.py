@@ -40,6 +40,6 @@ def update_status(db: Db, order_id: str, data: OrderStatusIn):
 
 
 @router.post("/{order_id}/confirm-receipt", response_model=OrderOut)
-def confirm_receipt(db: Db, order_id: str, data: ReceiptIn):
+def confirm_receipt(db: Db, order_id: str, data: ReceiptIn | None = None):
     """Konfirmasi terima oleh pembeli (BR-15)."""
-    return order.confirm_receipt(db, order_id, data.receipt_notes)
+    return order.confirm_receipt(db, order_id, data.receipt_notes if data else None)

@@ -13,6 +13,7 @@ from decimal import Decimal
 from sqlalchemy.orm import Session
 
 from app.core import clock
+from app.core.params import load_domain_params
 from app.domain.errors import DomainRuleError
 from app.domain.pricing import round_half_up
 from app.models import Buyer, DeliveryLocation, Order, OrderItem, OrderItemAllocation
@@ -187,17 +188,27 @@ def create_order(db: Session, data: OrderCreateIn) -> OrderOut:
 
 
 def _highest_floor(db: Session, item: OrderItem) -> int:
-    """Floor tertinggi batch aktif pada grade dan kategori item (BR-16); 0 bila tidak ada."""
+    """Harga terendah yang boleh disepakati untuk item (BR-01, BR-16).
+
+    Floor tertinggi batch aktif pada grade dan kategori item. Bila kategori itu sedang tanpa
+    batch aktif (mis. semua sudah menjadi ``FLASH_SALE``), dipakai floor tertinggi dari semua
+    batch grade tersebut; bila belum pernah ada batch, ``biaya produksi + margin petani`` acuan
+    YAML. Hasilnya tidak pernah 0, sehingga pre-order tidak bisa disepakati di bawah harga dasar.
+    """
     category, grade = stock.split_category(item.category_code)
     gone = (BatchLocation.PEMBELI, BatchLocation.ARMADA_EKSPOR)
-    return max(
-        (
-            b.floor_price_per_kg
-            for b in batch_repo.list_all(db, grade=grade, category=category)
-            if b.status != BatchStatus.HABIS_TERJUAL and b.current_location not in gone
-        ),
-        default=0,
-    )
+    active = [
+        b.floor_price_per_kg
+        for b in batch_repo.list_all(db, grade=grade, category=category)
+        if b.status != BatchStatus.HABIS_TERJUAL and b.current_location not in gone
+    ]
+    if active:
+        return max(active)
+    history = [b.floor_price_per_kg for b in batch_repo.list_all(db, grade=grade)]
+    if history:
+        return max(history)
+    ref = load_domain_params()["pricing"]["farmer_price_reference"][grade.value]
+    return ref["production_cost_per_kg"] + ref["farmer_margin_per_kg"]
 
 
 @serialized
@@ -241,7 +252,10 @@ def update_status(db: Session, order_id: str, target: DeliveryStatus) -> OrderOu
         or target != DeliveryStatus.SIAP_DIKIRIM
     ):
         raise DomainRuleError("Transisi status tidak diizinkan.")
-    if any(shortage(db, order, item) > 0 for item in order_repo.items_of(db, order_id)):
+    items = order_repo.items_of(db, order_id)
+    if all(item.actual_qty_kg == 0 for item in items):
+        raise DomainRuleError("Seluruh isi pesanan sudah susut, tidak ada yang bisa dikirim.")
+    if any(shortage(db, order, item) > 0 for item in items):
         raise DomainRuleError("Pesanan belum memiliki stok teralokasi penuh.")
     order.delivery_status = target
     order.ready_to_ship_at = order.updated_at = clock.now()
