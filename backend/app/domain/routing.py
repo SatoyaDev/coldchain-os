@@ -18,7 +18,9 @@ jaraknya terpendek.
 
 **Waktu**: ``eta = berangkat stop sebelumnya + durasi``; berangkat = ``eta + dwell``. Jam
 berangkat dari hub dibuat **selambat mungkin** agar semua tenggat terpenuhi, tetapi tidak
-lebih awal dari ``earliest_departure``. Tenggat ke cold storage adalah tenggat *keluar hub*
+lebih awal dari ``earliest_departure``. Bila jam ideal itu jatuh dini hari (sebelum
+``day_start``), truk berangkat secepatnya, jadi malam sebelumnya.
+Tenggat ke cold storage adalah tenggat *keluar hub*
 (``intake + max_hours_before_cold_storage``); tenggat pembeli dan ekspor adalah tenggat *tiba*.
 
 **Biaya** (BR-14): ``base_fee + per_km_fee x km``; ``cost_per_kg`` dibulatkan ``ROUND_HALF_UP``.
