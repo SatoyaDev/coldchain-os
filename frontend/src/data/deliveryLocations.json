@@ -1,0 +1,50 @@
+[
+  {
+    "location_id": "LOC-HUB-01",
+    "name": "Hub Stroberi Bedugul",
+    "area": "Bedugul",
+    "location_type": "HUB",
+    "latitude": -8.2752,
+    "longitude": 115.1668
+  },
+  {
+    "location_id": "LOC-CS-01",
+    "name": "Cold Storage Mitra Tabanan",
+    "area": "Tabanan",
+    "location_type": "COLD_STORAGE",
+    "latitude": -8.5413,
+    "longitude": 115.1252
+  },
+  {
+    "location_id": "LOC-EXP-01",
+    "name": "Titik Serah Armada Ekspor",
+    "area": "Badung",
+    "location_type": "ARMADA_EKSPOR",
+    "latitude": -8.7482,
+    "longitude": 115.1672
+  },
+  {
+    "location_id": "LOC-PBL-01",
+    "name": "Dapur MBG Denpasar Barat",
+    "area": "Denpasar",
+    "location_type": "PEMBELI",
+    "latitude": -8.65,
+    "longitude": 115.2
+  },
+  {
+    "location_id": "LOC-PBL-02",
+    "name": "Hotel Contoh Bedugul",
+    "area": "Bedugul",
+    "location_type": "PEMBELI",
+    "latitude": -8.2816,
+    "longitude": 115.1631
+  },
+  {
+    "location_id": "LOC-PBL-03",
+    "name": "Hotel Grand Seminyak Resort",
+    "area": "Badung",
+    "location_type": "PEMBELI",
+    "latitude": -8.6857,
+    "longitude": 115.1558
+  }
+]

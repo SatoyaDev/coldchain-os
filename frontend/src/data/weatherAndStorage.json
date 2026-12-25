@@ -1,0 +1,19 @@
+{
+  "weather_bmkg": {
+    "region": "Kecamatan Baturiti (Bedugul), Tabanan, Bali",
+    "temperature_c": 21.5,
+    "humidity_percent": 82,
+    "condition": "Berawan Tebal",
+    "is_fallback_static": false,
+    "last_updated": "2026-12-19T08:00:00+08:00"
+  },
+  "cold_storage_simulator": {
+    "partner_name": "Cold Storage Mitra Tabanan",
+    "current_temp_c": 2.0,
+    "safe_min_temp_c": 0.0,
+    "safe_max_temp_c": 4.0,
+    "capacity_used_kg": 65.0,
+    "capacity_total_kg": 200.0
+  },
+  "simulated_now": "2026-12-19T08:00:00+08:00"
+}
