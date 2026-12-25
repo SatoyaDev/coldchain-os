@@ -99,7 +99,8 @@ def test_cold_storage_penuh_masuk_unassigned(
     assert batch["batch_id"] not in loaded(plan)
     assert [u["id"] for u in plan["unassigned_items"]] == [batch["batch_id"]]
     assert "penuh" in plan["unassigned_items"][0]["reason"]
-    assert any("hampir penuh" in w for w in plan["warnings"])
+    # Dipesan 25 + 10 kg melebihi sisa 30 kg: peringatan rencana sama dengan /api/environment.
+    assert any("cold storage penuh" in w for w in plan["warnings"])
 
 
 def test_draf_kosong_ditolak(seeded: TestClient, db_session: Session) -> None:

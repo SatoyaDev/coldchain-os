@@ -61,6 +61,7 @@ from app.repositories import master as master_repo
 from app.repositories import order as order_repo
 from app.repositories import trip as trip_repo
 from app.services.backfill import shortage
+from app.services.cold_storage import capacity_warning
 from app.services.shelf_state import current_remaining
 from app.services.stock import kg
 from app.services.weather import get_weather
@@ -96,10 +97,6 @@ class _Capacity:
     def free(self) -> Decimal:
         used = kg(self.storage.capacity_used_kg)
         return max(kg(self.storage.capacity_total_kg) - used - self.booked, Decimal("0"))
-
-    def percent(self) -> Decimal:
-        total = kg(self.storage.capacity_total_kg)
-        return (kg(self.storage.capacity_used_kg) + self.booked) * 100 / total
 
 
 def _location_id(kind: LocationType) -> str:
@@ -190,11 +187,13 @@ def _order_candidates(db: Session) -> dict[Key, Candidate]:
                     cold_lots.append(_lot(batch, row.qty_kg))  # BR-13: sudah ada di sana
                 else:
                     problem = f"{batch.batch_id} tidak ada di hub atau cold storage."
+        if not (problem or hub_lots or cold_lots):
+            problem = "Seluruh isi pesanan sudah susut; tidak ada yang bisa diangkut."
         key = ("ORDER", order.order_id)
         if problem:
             blocked = routing.Unassigned("ORDER", order.order_id, problem)
             found[key] = Candidate(deadline, blocked=blocked)
-        elif hub_lots or cold_lots:
+        else:
             job = routing.Job(
                 order.order_id,
                 routing.ORDER,
@@ -351,15 +350,12 @@ def _build(
     return plan, logs
 
 
-def _warnings(plan: routing.Plan, capacity: _Capacity, cold_in_plan: bool) -> list[str]:
+def _warnings(db: Session, plan: routing.Plan, cs: ColdStorage, cold_in_plan: bool) -> list[str]:
     warnings = list(plan.warnings)
     full = any(u.reason.startswith("Cold storage penuh") for u in plan.unassigned)
-    threshold = load_domain_config().planning.cold_storage_warning_percent
-    if (cold_in_plan or full) and capacity.percent() >= threshold:
-        warnings.append(
-            f"Penyimpanan cold storage hampir penuh: {float(capacity.percent()):.0f}% "
-            "terpakai atau sudah dipesan."
-        )
+    message = capacity_warning(db, cs) if cold_in_plan or full else None
+    if message:
+        warnings.append(message)
     return warnings
 
 
@@ -502,8 +498,8 @@ def request_auto_plan(db: Session, trigger: str) -> None:
             unchanged = (
                 len(existing) == 1
                 and content == stored
-                and {(u["type"], u["id"]) for u in rec.unassigned_items}
-                == {(u.item_type, u.item_id) for u in (plan.unassigned if plan else ())}
+                and {(u["type"], u["id"], u["reason"]) for u in rec.unassigned_items}
+                == {(u.item_type, u.item_id, u.reason) for u in (plan.unassigned if plan else ())}
                 and clock.to_wita(rec.departure_time) >= now
             )
             if unchanged:
@@ -516,7 +512,7 @@ def request_auto_plan(db: Session, trigger: str) -> None:
             continue
         capacity.booked += cold_kg
         planned |= set(content)
-        warnings = _warnings(plan, capacity, cold_kg > 0)
+        warnings = _warnings(db, plan, cs, cold_kg > 0)
         if rec is None:
             rec = TripRecommendation(
                 recommendation_id=trip_repo.next_id(db),

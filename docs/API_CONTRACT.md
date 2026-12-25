@@ -5,7 +5,8 @@
 - **Base URL lokal:** `http://localhost:8000`, semua endpoint berawalan `/api`. Dokumentasi interaktif: `/docs`.
 - **Status angka domain:** seluruh angka suhu, umur simpan, ambang `FLASH_SALE`, harga, persentase susut, tarif, dan jarak masih **DUMMY** sampai divalidasi Yogi di `backend/config/domain_params.yaml` dan `backend/config/route_matrix.yaml`.
 - Setiap perubahan kontrak ditulis di file ini **sebelum** kode diubah, lalu diumumkan ke Aris dan Nana.
-- **Perubahan terbaru (25 Des 2026, S7):** `GET /api/environment` mendapat field baru `capacity_warning` (aditif, lihat §5.8). Frontend lama tetap jalan.
+- **Perubahan 26 Des 2026 (audit S6–S7):** validasi baru pada `recipient_phone` (§ `POST /api/orders`), `offline-sale`, dan `reweigh`; perilaku `GET /api/catalog` untuk `delivery_date` sebelum lead time diperjelas. Tandanya `[UBAH audit S6–S7]`.
+- **Perubahan 25 Des 2026 (S7):** `GET /api/environment` mendapat field baru `capacity_warning` (aditif, lihat §5.8). Frontend lama tetap jalan.
 
 ---
 
@@ -721,7 +722,7 @@ Frontend: tampilkan sebagai banner bila tidak `null`; bila field tidak ada (mock
 
 **`PATCH /api/batches/{batch_id}/price`** — `{ "price_per_kg": 40000, "farmer_price_confirmed": true }`. `farmer_price_confirmed` wajib (BR-21): hilang `422`, `false` `400` `"Perubahan harga belum dikonfirmasi petani."`. `200 Batch` (`price_source: "MANUAL"`). `400` di bawah floor (`"Harga jual tidak boleh di bawah harga dasar petani (Rp35.000)."`); `400` batch `EKSPOR` (`"Batch ekspor tidak dijual lewat katalog."`); `404`. **[UBAH audit S2–S5]** `400` juga untuk batch `MENUNGGU_KEPUTUSAN_ALOKASI`, `HABIS_TERJUAL`, atau berlokasi `PEMBELI`/`ARMADA_EKSPOR`. Harga `MANUAL` dipertahankan saat hitung ulang selama tidak di bawah floor.
 
-**`POST /api/batches/{batch_id}/offline-sale`** (BR-22) — `{ "qty_kg": 5.0, "notes": "Dijual langsung di pasar." }`. Hanya stok bebas di hub (`current_location = HUB`). **[UBAH audit S2–S5]** Hanya status `TERSEDIA_DI_KATALOG` dan `MENUNGGU_LOGISTIK`; status lain `400`. `400` jika `qty_kg > available_kg` (`"Jumlah melebihi stok bebas."`) atau batch bukan di hub. Efek: `available_kg -= qty_kg`, `total_offline_sold_kg += qty_kg`; jika `available_kg = 0` dan tidak ada alokasi pesanan aktif, status `HABIS_TERJUAL`. `200 Batch`.
+**`POST /api/batches/{batch_id}/offline-sale`** (BR-22) — `{ "qty_kg": 5.0, "notes": "Dijual langsung di pasar." }`. Hanya stok bebas di hub (`current_location = HUB`). **[UBAH audit S2–S5]** Hanya status `TERSEDIA_DI_KATALOG` dan `MENUNGGU_LOGISTIK`; status lain `400`. `400` jika `qty_kg > available_kg` (`"Jumlah melebihi stok bebas."`) atau batch bukan di hub. Efek: `available_kg -= qty_kg`, `total_offline_sold_kg += qty_kg`; jika `available_kg = 0` dan tidak ada alokasi pesanan aktif, status `HABIS_TERJUAL`. `200 Batch`. **[UBAH audit S6–S7]** `400` juga bila batch sudah masuk rencana pengiriman yang disetujui (`"Batch sudah masuk rencana pengiriman."`).
 
 **`POST /api/batches/{batch_id}/reweigh`**
 ```json
@@ -737,7 +738,7 @@ Frontend: tampilkan sebagai banner bila tidak `null`; bila field tidak ada (mock
 }
 ```
 - `order_id`, `trip_stop_id`, `trip_stop_cargo_id`, `notes` opsional. Menerapkan BR-19.
-- Validasi: `400` jika `actual_kg > expected_kg` (`"Berat aktual tidak boleh melebihi berat tercatat."`); `400` jika `actual_kg == expected_kg` (`"Tidak ada selisih berat untuk dicatat."`); `400` jika `order_id` diberikan tetapi `expected_kg` tidak sama dengan alokasi saat ini, atau pesanan sudah `SELESAI`; `400` jika tanpa `order_id` dan `expected_kg > available_kg`; `400` jika `trip_stop_cargo_id` tidak cocok dengan batch/pesanan; **[UBAH audit S2–S5]** `400` jika `actual_kg` melebihi berat muatan itu (`"Berat aktual melebihi berat muatan."`); `404` batch/pesanan/stop tidak ada; `422` `actual_kg < 0`.
+- Validasi: `400` jika `actual_kg > expected_kg` (`"Berat aktual tidak boleh melebihi berat tercatat."`); `400` jika `actual_kg == expected_kg` (`"Tidak ada selisih berat untuk dicatat."`); `400` jika `order_id` diberikan tetapi `expected_kg` tidak sama dengan alokasi saat ini, atau pesanan sudah `SELESAI`; `400` jika tanpa `order_id` dan `expected_kg > available_kg`; `400` jika `trip_stop_cargo_id` tidak cocok dengan batch/pesanan; **[UBAH audit S2–S5]** `400` jika `actual_kg` melebihi berat muatan itu (`"Berat aktual melebihi berat muatan."`); `404` batch/pesanan/stop tidak ada; `422` `actual_kg < 0`. **[UBAH audit S6–S7]** `400` bila `recorded_location` tidak sama dengan `current_location` batch (`"Lokasi timbang tidak sesuai dengan lokasi batch saat ini."`). Untuk `PRE_ORDER` yang baru terisi sebagian, `warnings` menyebut kg teralokasi dan kg yang menunggu *backfill*.
 - Efek tambahan: `trip_stop_cargos.actual_qty_kg = actual_kg` bila `trip_stop_cargo_id` diberikan. Bila stok bebas 0 dan tidak ada alokasi aktif tersisa, status batch menjadi `HABIS_TERJUAL` (dengan atau tanpa `order_id`).
 - `201`:
 ```json
@@ -784,7 +785,7 @@ Frontend: tampilkan sebagai banner bila tidak `null`; bila field tidak ada (mock
 
 ### 6.4 Katalog dan pesanan
 
-**`GET /api/catalog`** — query opsional `delivery_date` (`YYYY-MM-DD`). → `200 CatalogProduct[]` (4 produk). Tanpa `delivery_date`, tiap produk dihitung pada tanggal kirim paling awal kategorinya (BR-26): `PREMIUM` pada H+2, `FLASH_SALE` pada hari ini. Dengan `delivery_date`, semua produk dihitung pada tanggal itu; `delivery_date` lebih awal dari lead time kategori `400`.
+**`GET /api/catalog`** — query opsional `delivery_date` (`YYYY-MM-DD`). → `200 CatalogProduct[]` (4 produk). Tanpa `delivery_date`, tiap produk dihitung pada tanggal kirim paling awal kategorinya (BR-26): `PREMIUM` pada H+2, `FLASH_SALE` pada hari ini. Dengan `delivery_date`, semua produk dihitung pada tanggal itu. **[UBAH audit S6–S7]** Kategori yang lead time-nya belum terpenuhi pada tanggal itu tetap muncul (`200`) dengan `available_stock_kg: 0`; `400` hanya bila `delivery_date` sebelum hari ini (jam aplikasi).
 
 **`POST /api/orders`**
 ```json
@@ -801,7 +802,7 @@ Frontend: tampilkan sebagai banner bila tidak `null`; bila field tidak ada (mock
 - Backend menghitung `title`, `price_per_kg`, `subtotal`, `total_amount`.
 - **`REGULER`** (semua item stoknya cukup): wajib lead time per kategori, nilai terbesar untuk pesanan campuran (BR-17); alokasi FEFO (sisa umur terkecil dulu); `available_kg` berkurang; `201 Order` dengan `order_type: "REGULER"`, `LUNAS`, `SEDANG_DISIAPKAN`.
 - **`PRE_ORDER`** (ada item `qty_kg > available_stock_kg`; di UI tombol checkout berlabel **"Kirim Pengajuan"**, bukan "Bayar"): seluruh item harus `PREMIUM`; bebas lead time; tanpa alokasi; `201 Order` `MENUNGGU_NEGOSIASI`, `MENUNGGU_KESEPAKATAN`, dengan `whatsapp_draft_message` dan `whatsapp_url`; `requested_delivery_date` diisi, `delivery_date` = `null` sampai konfirmasi.
-- Error `400`: stok layak jual untuk tanggal kirim tidak cukup (BR-23, `"Stok layak jual untuk tanggal kirim tersebut tidak mencukupi."`); `delivery_date` kurang dari lead time untuk `REGULER` (`"Pengiriman minimal H+2 dari hari ini untuk produk Premium."`; angka mengikuti kategori terlama); ada `FLASH_SALE` yang melebihi stok (`"Stok Flash Sale — Grade A tidak cukup (tersedia 18.0 kg); pre-order hanya untuk produk Premium."`). `404`: `product_id`/`delivery_location_id` tidak dikenal (lokasi harus bertipe `PEMBELI`). `422`: `qty_kg <= 0`, `items` kosong, `recipient_name`/`recipient_phone` kosong.
+- Error `400`: stok layak jual untuk tanggal kirim tidak cukup (BR-23, `"Stok layak jual untuk tanggal kirim tersebut tidak mencukupi."`); `delivery_date` kurang dari lead time untuk `REGULER` (`"Pengiriman minimal H+2 dari hari ini untuk produk Premium."`; angka mengikuti kategori terlama); ada `FLASH_SALE` yang melebihi stok (`"Stok Flash Sale — Grade A tidak cukup (tersedia 18.0 kg); pre-order hanya untuk produk Premium."`). `404`: `product_id`/`delivery_location_id` tidak dikenal (lokasi harus bertipe `PEMBELI`). `422`: `qty_kg <= 0`, `items` kosong, `recipient_name`/`recipient_phone` kosong. **[UBAH audit S6–S7]** `422` juga bila `recipient_phone` bukan 8–15 digit (boleh diawali `+`; antar digit boleh satu spasi atau `-`).
 
 **`GET /api/orders`** — query opsional `buyer_name`, `delivery_status`, `order_type`. `200 Order[]`.
 

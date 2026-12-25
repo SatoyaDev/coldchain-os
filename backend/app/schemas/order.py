@@ -9,9 +9,10 @@ from app.models.enums import BuyerType, DeliveryStatus
 from app.schemas.common import Kg, Money, PositiveKg, WitaDateTime
 
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+# 8-15 digit, boleh diawali "+", antar digit boleh satu spasi atau "-".
 Phone = Annotated[
     str,
-    StringConstraints(strip_whitespace=True, min_length=1, max_length=30, pattern=r"\d"),
+    StringConstraints(strip_whitespace=True, max_length=30, pattern=r"^\+?\d(?:[ -]?\d){7,14}$"),
 ]
 Notes = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
 

@@ -190,17 +190,19 @@ def create_order(db: Session, data: OrderCreateIn) -> OrderOut:
 def _highest_floor(db: Session, item: OrderItem) -> int:
     """Harga terendah yang boleh disepakati untuk item (BR-01, BR-16).
 
-    Floor tertinggi batch aktif pada grade dan kategori item. Bila kategori itu sedang tanpa
-    batch aktif (mis. semua sudah menjadi ``FLASH_SALE``), dipakai floor tertinggi dari semua
-    batch grade tersebut; bila belum pernah ada batch, ``biaya produksi + margin petani`` acuan
-    YAML. Hasilnya tidak pernah 0, sehingga pre-order tidak bisa disepakati di bawah harga dasar.
+    Floor tertinggi batch aktif (sudah diputuskan alokasinya) pada grade dan kategori item.
+    Bila kategori itu sedang tanpa batch aktif (mis. semua sudah menjadi ``FLASH_SALE``),
+    dipakai floor tertinggi dari semua batch grade tersebut; bila belum pernah ada batch,
+    ``biaya produksi + margin petani`` acuan YAML. Hasilnya tidak pernah 0, sehingga pre-order
+    tidak bisa disepakati di bawah harga dasar.
     """
     category, grade = stock.split_category(item.category_code)
     gone = (BatchLocation.PEMBELI, BatchLocation.ARMADA_EKSPOR)
     active = [
         b.floor_price_per_kg
         for b in batch_repo.list_all(db, grade=grade, category=category)
-        if b.status != BatchStatus.HABIS_TERJUAL and b.current_location not in gone
+        if b.status not in (BatchStatus.HABIS_TERJUAL, BatchStatus.MENUNGGU_KEPUTUSAN_ALOKASI)
+        and b.current_location not in gone
     ]
     if active:
         return max(active)

@@ -30,6 +30,8 @@ def sell(db: Session, batch_id: str, data: OfflineSaleIn) -> BatchOut:
         raise DomainRuleError(
             "Penjualan offline hanya untuk batch di katalog atau menunggu logistik."
         )
+    if batch.trip_recommendation_id is not None:
+        raise DomainRuleError("Batch sudah masuk rencana pengiriman.")
     qty = kg(data.qty_kg)
     if qty > kg(batch.available_kg):
         raise DomainRuleError("Jumlah melebihi stok bebas.")

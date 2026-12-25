@@ -33,6 +33,8 @@ def shortage(db: Session, order: Order, item: OrderItem) -> Decimal:
 
 def _candidates(db: Session, order: Order, item: OrderItem, ambient: float) -> list[Batch]:
     day = order.delivery_date or order.requested_delivery_date
+    if day < clock.now().date():
+        return []  # tanggal kirim sudah lewat: stok baru tidak boleh tersangkut di pesanan ini
     found = sellable_batches(db, item.category_code, day, ambient)
     return [b for b in found if b.floor_price_per_kg <= item.price_per_kg]
 
