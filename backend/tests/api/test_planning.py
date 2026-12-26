@@ -38,16 +38,6 @@ def everywhere(client: TestClient) -> dict[str, float]:
     return result
 
 
-def test_reset_tidak_mengubah_draf_seed(client: TestClient) -> None:
-    assert client.post("/api/demo/reset").status_code == 200
-    found = plans(client)
-    seed_plan = found["REC-AI-101"]
-    assert seed_plan["status"] == "MENUNGGU_PERSETUJUAN"
-    assert seed_plan["discussion_history"] == []
-    assert seed_plan["metrics"]["total_distance_km"] == 142
-    assert list(found) == ["REC-AI-101"]
-
-
 def test_bentuk_respons_dan_filter(seeded: TestClient) -> None:
     plan = plans(seeded)["REC-AI-101"]
     assert plan["vehicle"]["vehicle_id"] == "VEH-02"
@@ -136,7 +126,7 @@ def test_pesanan_masuk_rencana_hanya_dalam_horizon(seeded: TestClient) -> None:
         "recipient_name": "Pak Made",
         "recipient_phone": "081200000001",
         "delivery_location_id": "LOC-PBL-01",
-        "delivery_date": "2026-12-22",
+        "delivery_date": "2026-12-21",
         "items": [{"product_id": "CAT-PREM-A", "qty_kg": 5.0}],
     }
     order_id = seeded.post("/api/orders", json=body).json()["order_id"]

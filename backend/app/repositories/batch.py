@@ -82,3 +82,20 @@ def booked_for_cold_storage(db: Session, exclude_batch_id: str | None = None) ->
         (Decimal(str(kg)) for batch_id, kg in db.execute(query) if batch_id != exclude_batch_id),
         Decimal("0"),
     )
+
+
+def has_active_allocation_outside(db: Session, batch_id: str, order_ids: set[str]) -> bool:
+    """Ada alokasi aktif milik pesanan di luar ``order_ids``."""
+    query = (
+        select(Order.order_id)
+        .join(OrderItem, OrderItem.order_id == Order.order_id)
+        .join(OrderItemAllocation, OrderItemAllocation.order_item_id == OrderItem.id)
+        .where(
+            OrderItemAllocation.batch_id == batch_id,
+            OrderItemAllocation.qty_kg > 0,
+            Order.delivery_status.not_in([DeliveryStatus.SELESAI, DeliveryStatus.DIBATALKAN]),
+            Order.order_id.not_in(order_ids),
+        )
+        .limit(1)
+    )
+    return db.execute(query).first() is not None

@@ -14,6 +14,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    false,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -100,6 +101,10 @@ class TripRecommendation(Base):
         default=list,
     )
     is_fallback_mode: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Ditolak pengelola: muatannya tidak direncanakan otomatis sampai "Susun Ulang".
+    holds_cargo: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
     quick_reject_reasons: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list)
     discussion_history: Mapped[list[dict[str, Any]]] = mapped_column(
         JSON,

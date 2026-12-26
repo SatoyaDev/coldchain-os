@@ -12,7 +12,7 @@ from app.schemas.order import (
     OrderStatusIn,
     ReceiptIn,
 )
-from app.services import order
+from app.services import order, trip_progress
 
 router = APIRouter(prefix="/orders", tags=["orders"])
 
@@ -31,6 +31,7 @@ def get_orders(
     order_type: OrderType | None = None,
 ):
     """Daftar pesanan, terbaru dulu."""
+    trip_progress.settle_due(db)
     return order.list_orders(db, buyer_name, delivery_status, order_type)
 
 

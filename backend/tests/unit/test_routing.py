@@ -128,7 +128,7 @@ def test_muat_cold_storage_setelah_bongkar_digabung_satu_stop() -> None:
 def test_berangkat_selambat_mungkin_tapi_tidak_sebelum_batas_awal() -> None:
     late = routing.plan_trip([order(location="B1", hub=("5",), hours=24)], [BIG], context())
     assert late.stops[1].eta == NOW + timedelta(hours=24)
-    assert not late.warnings
+    assert not any("terlambat" in w for w in late.warnings)
     rushed = routing.plan_trip([order(location="B1", hub=("5",), hours=1)], [BIG], context())
     assert rushed.departure_time == NOW + timedelta(hours=1)
     assert any("terlambat" in w for w in rushed.warnings)
@@ -192,3 +192,37 @@ def test_jam_ideal_dini_hari_diganti_berangkat_secepatnya() -> None:
     assert departs(3).departure_time == evening
     # Ideal sesudah day_start: tetap berangkat selambat mungkin.
     assert departs(9).departure_time > evening + timedelta(hours=8)
+
+
+# --- S8: armada bertermal, jam berangkat tetap, urutan berikutnya ----------
+
+THERMAL = routing.VehicleSpec("V3", Decimal("150"), 150000, 2500, has_thermal_box=True)
+
+
+def test_armada_bertermal_didahulukan_walau_lebih_mahal() -> None:
+    plan = routing.plan_trip([cs_job()], [SMALL, THERMAL], context())
+    assert plan.vehicle_id == "V3"
+    assert not any("box termal" in w for w in plan.warnings)
+
+
+def test_tanpa_box_termal_diberi_peringatan() -> None:
+    plan = routing.plan_trip([cs_job()], [SMALL], context())
+    assert any("box termal" in w for w in plan.warnings)
+
+
+def test_jam_berangkat_tetap() -> None:
+    at = NOW + timedelta(hours=3)
+    plan = routing.plan_trip([cs_job()], [BIG], context(), departure_at=at)
+    assert plan.departure_time == at and plan.stops[1].eta == at + timedelta(minutes=60)
+
+
+def test_urutan_terbaik_berikutnya() -> None:
+    jobs = [order("ORD-1", "B1", hub=("5",)), order("ORD-2", "B2", hub=("5",))]
+    best = routing.plan_trip(jobs, [BIG], context())
+    ids = [s.location_id for s in best.stops[1:-1]]
+    second = routing.plan_trip(jobs, [BIG], context(), after_sequence=ids)
+    assert [s.location_id for s in second.stops[1:-1]] == list(reversed(ids))
+    last = routing.plan_trip(
+        jobs, [BIG], context(), after_sequence=[s.location_id for s in second.stops[1:-1]]
+    )
+    assert last.stops == ()

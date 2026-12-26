@@ -44,6 +44,7 @@ def to_out(db: Session, rec: TripRecommendation) -> RecommendationOut:
         rec,
         batch_ids=list(batch_ids),
         order_ids=list(order_ids),
+        cargo_held=rec.holds_cargo,
         vehicle=_fields(TripVehicleOut, rec.vehicle),
         stops=stops,
         metrics=_fields(MetricsOut, rec),

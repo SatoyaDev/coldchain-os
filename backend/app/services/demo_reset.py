@@ -1,4 +1,8 @@
-"""``POST /api/demo/reset``: hapus semua tabel, setel jam awal, lalu seed ulang."""
+"""``POST /api/demo/reset``: hapus semua tabel, seed ulang, setel jam awal, lalu susun rencana.
+
+Rencana contoh dari seed diganti hasil perencana (BR-25), sehingga angka yang tampil di demo
+sama dengan yang dihitung ``app/domain/routing.py``.
+"""
 
 from sqlalchemy import delete
 from sqlalchemy.orm import Session
@@ -6,6 +10,7 @@ from sqlalchemy.orm import Session
 from app import models  # noqa: F401  (mendaftarkan semua tabel pada Base.metadata)
 from app.core import clock
 from app.core.database import Base
+from app.repositories import trip as trip_repo
 from app.seed import seed
 from app.services import weather
 from app.services.clock_state import initial_simulated_now
@@ -22,5 +27,9 @@ def reset_demo(db: Session) -> None:
     weather.clear_cache()
     seed(db)
     clock.set_simulated_now(initial_simulated_now())
-    request_auto_plan(db, "MANUAL")
+    for rec in trip_repo.list_all(db):
+        trip_repo.clear_route(db, rec.recommendation_id)
+        db.delete(rec)
+    db.flush()
+    request_auto_plan(db, "ALOKASI_BATCH")
     db.commit()

@@ -72,6 +72,7 @@ def test_allocation_orders_planning_values(cfg: DomainConfig) -> None:
     assert al.risk_multiplier[RouteRisk.TINGGI] == Decimal("0.5")
 
     assert cfg.orders.default_delivery_time == time(9, 0)
+    assert cfg.orders.route_delivery_deadline == time(17, 0)
     assert cfg.orders.min_lead_time_days[ProductCategory.PREMIUM] == 2
     assert cfg.orders.min_lead_time_days[ProductCategory.FLASH_SALE] == 0
     assert cfg.planning.export_default_handover_days == 1

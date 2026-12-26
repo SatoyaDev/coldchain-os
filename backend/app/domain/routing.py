@@ -23,6 +23,11 @@ lebih awal dari ``earliest_departure``. Bila jam ideal itu jatuh dini hari (sebe
 Tenggat ke cold storage adalah tenggat *keluar hub*
 (``intake + max_hours_before_cold_storage``); tenggat pembeli dan ekspor adalah tenggat *tiba*.
 
+**Pilihan armada**: yang ber-box termal didahulukan, lalu yang termurah. Armada tanpa box termal
+tetap boleh dipakai dan diberi peringatan.
+**Revisi (tolak rencana)**: ``departure_at`` mengunci jam berangkat; ``after_sequence`` meminta
+urutan peringkat berikutnya (terlambat, lalu jarak) setelah urutan yang diberikan.
+
 **Biaya** (BR-14): ``base_fee + per_km_fee x km``; ``cost_per_kg`` dibulatkan ``ROUND_HALF_UP``.
 **Penghematan** = ``(jumlah biaya bila tiap muatan jalan sendiri - biaya gabungan) / jumlah``;
 ``None`` bila hanya satu muatan atau hasilnya negatif.
@@ -83,6 +88,7 @@ class VehicleSpec:
     capacity_kg: Decimal
     base_fee: int
     per_km_fee: int
+    has_thermal_box: bool = False
 
 
 @dataclass(frozen=True)
@@ -269,14 +275,20 @@ class _Route:
     hub_loads: list[Cargo]
 
 
-def _best_route(jobs: Sequence[Job], capacity: Decimal, ctx: Context) -> _Route | None:
+def _best_route(
+    jobs: Sequence[Job],
+    capacity: Decimal,
+    ctx: Context,
+    departure_at: datetime | None = None,
+    after_sequence: Sequence[str] | None = None,
+) -> _Route | None:
     hub_loads, out, back, cold_loads = _nodes(jobs, ctx)
     if len(_sequence(out, back, cold_loads, ctx)) > ctx.max_stops:
         # Urutan lain mungkin masih bisa menggabungkan titik cold storage.
         merge = cold_loads and any(n.location_id == ctx.cold_storage for n in out)
         if not merge or len(out) + len(back) > ctx.max_stops:
             return None
-    best_key, best = None, None
+    ranked: list[tuple[tuple[float, int], _Route]] = []
     for out_order in permutations(sorted(out, key=lambda n: n.location_id)):
         for back_order in permutations(sorted(back, key=lambda n: n.location_id)):
             seq = _sequence(out_order, back_order, cold_loads, ctx)
@@ -284,12 +296,20 @@ def _best_route(jobs: Sequence[Job], capacity: Decimal, ctx: Context) -> _Route 
                 continue
             arrivals, back_minutes, km = _offsets(seq, ctx)
             deadlines = _deadlines(seq, arrivals)
-            departure = _departure(deadlines, ctx)
+            departure = departure_at or _departure(deadlines, ctx)
             key = (_lateness(deadlines, departure), km)
-            if best_key is None or key < best_key:
-                best_key = key
-                best = _Route(seq, departure, arrivals, back_minutes, km, hub_loads)
-    return best
+            route = _Route(seq, departure, arrivals, back_minutes, km, hub_loads)
+            ranked.append((key, route))
+    ranked.sort(key=lambda item: item[0])  # stabil: seri memakai urutan permutasi
+    routes = [route for _, route in ranked]
+    if after_sequence is None:
+        return routes[0] if routes else None
+    orders = [[node.location_id for node in route.seq] for route in routes]
+    current = list(after_sequence)
+    if current not in orders:
+        return routes[0] if routes else None
+    position = orders.index(current) + 1
+    return routes[position] if position < len(routes) else None
 
 
 def _cost(vehicle: VehicleSpec, km: int) -> int:
@@ -297,14 +317,23 @@ def _cost(vehicle: VehicleSpec, km: int) -> int:
 
 
 def _cheapest(
-    jobs: Sequence[Job], vehicles: Sequence[VehicleSpec], ctx: Context
+    jobs: Sequence[Job],
+    vehicles: Sequence[VehicleSpec],
+    ctx: Context,
+    departure_at: datetime | None = None,
+    after_sequence: Sequence[str] | None = None,
 ) -> tuple[int, VehicleSpec, _Route] | None:
+    """Armada bertermal dulu, lalu biaya terendah, lalu ``vehicle_id``."""
     options = []
     for vehicle in sorted(vehicles, key=lambda v: v.vehicle_id):
-        route = _best_route(jobs, vehicle.capacity_kg, ctx)
+        route = _best_route(jobs, vehicle.capacity_kg, ctx, departure_at, after_sequence)
         if route is not None:
             options.append((_cost(vehicle, route.km), vehicle, route))
-    return min(options, key=lambda o: (o[0], o[1].vehicle_id), default=None)
+    return min(
+        options,
+        key=lambda o: (not o[1].has_thermal_box, o[0], o[1].vehicle_id),
+        default=None,
+    )
 
 
 def _savings(
@@ -375,11 +404,20 @@ def _warnings(route: _Route, ctx: Context) -> list[str]:
     return messages
 
 
+def _vehicle_warnings(vehicle: VehicleSpec) -> list[str]:
+    if vehicle.has_thermal_box:
+        return []
+    return [f"Armada {vehicle.vehicle_id} tanpa box termal; stroberi terpapar suhu luar."]
+
+
 def plan_trip(
     jobs: Sequence[Job],
     vehicles: Sequence[VehicleSpec],
     ctx: Context,
     unassigned: Sequence[Unassigned] = (),
+    *,
+    departure_at: datetime | None = None,
+    after_sequence: Sequence[str] | None = None,
 ) -> Plan:
     """Menyusun satu rencana dari ``jobs``; ``unassigned`` awal ikut dibawa ke hasil."""
     accepted: list[Job] = []
@@ -395,7 +433,9 @@ def plan_trip(
             else "Tidak muat: melebihi kapasitas armada atau jumlah titik maksimum."
         )
         rejected.append(Unassigned(job.item_type, job.job_id, reason))
-    chosen = _cheapest(accepted, vehicles, ctx) if accepted else None
+    chosen = None
+    if accepted:
+        chosen = _cheapest(accepted, vehicles, ctx, departure_at, after_sequence)
     if chosen is None:
         return Plan(None, None, None, (), 0, 0, 0, Decimal("0"), 0, 0, None, (), tuple(rejected))
 
@@ -430,6 +470,6 @@ def plan_trip(
         outbound_percent=round_half_up(outbound * percent),
         return_percent=round_half_up(returning * percent),
         savings_percent=_savings(accepted, total, vehicles, ctx),
-        warnings=tuple(_warnings(route, ctx)),
+        warnings=tuple(_warnings(route, ctx) + _vehicle_warnings(vehicle)),
         unassigned=tuple(rejected),
     )

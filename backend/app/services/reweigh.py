@@ -4,6 +4,8 @@ Invarian: ``weight = available + alokasi + shrinkage + offline``. ``susut = expe
 Dengan pesanan: alokasi dikurangi susut, ``actual_qty = actual_qty|qty - susut``,
 ``subtotal = ROUND_HALF_UP(actual_qty * harga)``, tanpa top-up. Tanpa pesanan: stok bebas
 dikurangi. Lokasi timbang harus sama dengan lokasi batch.
+Timbang ulang hanya sebelum muatan berangkat. Tanpa ``trip_stop_cargo_id``, baris muatan
+pasangan batch-pesanan dicari sendiri dan berat aktualnya diperbarui.
 ``capacity_used_kg`` hanya berkurang untuk stok di cold storage (minimal 0).
 """
 
@@ -14,12 +16,20 @@ from sqlalchemy.orm import Session
 from app.core import clock
 from app.domain.errors import DomainRuleError
 from app.domain.pricing import round_half_up
-from app.models import Batch, BatchWeightLog, Order, TripStop, TripStopCargo
-from app.models.enums import BatchLocation, BatchStatus, DeliveryStatus
+from app.models import Batch, BatchWeightLog, Order, TripRecommendation, TripStop, TripStopCargo
+from app.models.enums import (
+    BatchLocation,
+    BatchStatus,
+    CargoAction,
+    DeliveryStatus,
+    RecommendationStatus,
+    StopStatus,
+)
 from app.repositories import batch as batch_repo
 from app.repositories import order as order_repo
+from app.repositories import trip as trip_repo
 from app.schemas.batch import ReweighIn, ReweighOut, WeightLogOut
-from app.services import order_view
+from app.services import order_view, trip_progress
 from app.services.batch import require_batch, views
 from app.services.errors import NotFoundError
 from app.services.locking import serialized
@@ -57,6 +67,43 @@ def _links(db: Session, batch: Batch, data: ReweighIn) -> tuple[Order | None, Tr
         ):
             raise DomainRuleError("Muatan tidak cocok dengan batch atau pesanan.")
     return order, cargo
+
+
+def _planned_cargos(
+    db: Session, batch_id: str, order_id: str | None
+) -> list[tuple[TripRecommendation, TripStopCargo]]:
+    """Baris ``LOAD`` pasangan batch-pesanan di draf, rencana aktif, atau muatan ditahan."""
+    found = []
+    for rec in trip_repo.list_all(db):
+        if rec.status == RecommendationStatus.DITOLAK and not rec.holds_cargo:
+            continue
+        for stop in trip_repo.stops_of(db, rec.recommendation_id):
+            found += [
+                (rec, c)
+                for c in trip_repo.cargos_of(db, stop.id)
+                if c.action == CargoAction.LOAD
+                and c.batch_id == batch_id
+                and c.order_id == order_id
+            ]
+    return found
+
+
+def _departed(db: Session, rec: TripRecommendation, cargo: TripStopCargo) -> bool:
+    """Muatan pesanan: sudah dimuat. Muatan batch: sedang di perjalanan (belum dibongkar)."""
+    if rec.status not in (RecommendationStatus.BERJALAN, RecommendationStatus.SELESAI):
+        return False
+    if cargo.trip_stop.status != StopStatus.SELESAI:
+        return False
+    if cargo.order_id:
+        return True
+    return rec.status == RecommendationStatus.BERJALAN and any(
+        c.action == CargoAction.UNLOAD
+        and c.batch_id == cargo.batch_id
+        and c.order_id is None
+        and stop.status != StopStatus.SELESAI
+        for stop in trip_repo.stops_of(db, rec.recommendation_id)
+        for c in trip_repo.cargos_of(db, stop.id)
+    )
 
 
 def _apply_to_order(
@@ -117,6 +164,10 @@ def reweigh(db: Session, batch_id: str, data: ReweighIn) -> ReweighOut:
         raise DomainRuleError("Berat aktual tidak boleh melebihi berat tercatat.")
     if actual == expected:
         raise DomainRuleError("Tidak ada selisih berat untuk dicatat.")
+    trip_progress.settle(db)
+    planned = _planned_cargos(db, batch_id, data.order_id)
+    if any(_departed(db, rec, row) for rec, row in planned):
+        raise DomainRuleError("Timbang ulang hanya bisa sebelum muatan berangkat.")
     # recorded_location hanya HUB/COLD_STORAGE, jadi batch di PEMBELI/ARMADA_EKSPOR ikut ditolak.
     if batch.current_location != BatchLocation(data.recorded_location):
         raise DomainRuleError("Lokasi timbang tidak sesuai dengan lokasi batch saat ini.")
@@ -128,6 +179,17 @@ def reweigh(db: Session, batch_id: str, data: ReweighIn) -> ReweighOut:
         cargo_kg = cargo.actual_qty_kg if cargo.actual_qty_kg is not None else cargo.qty_kg
         if expected != kg(cargo_kg):
             raise DomainRuleError("Berat tercatat tidak sama dengan berat muatan.")
+    if cargo is None:
+        cargo = next(
+            (
+                row
+                for rec, row in planned
+                if rec.status != RecommendationStatus.SELESAI
+                and kg(row.actual_qty_kg if row.actual_qty_kg is not None else row.qty_kg)
+                == expected
+            ),
+            None,
+        )
     shrink = expected - actual
     now = clock.now()
     warnings = []
@@ -153,8 +215,8 @@ def reweigh(db: Session, batch_id: str, data: ReweighIn) -> ReweighOut:
         batch_id=batch_id,
         order_id=data.order_id,
         order_item_id=order_item_id,
-        trip_stop_id=data.trip_stop_id,
-        trip_stop_cargo_id=data.trip_stop_cargo_id,
+        trip_stop_id=cargo.trip_stop_id if cargo else data.trip_stop_id,
+        trip_stop_cargo_id=cargo.id if cargo else None,
         recorded_location=data.recorded_location,
         expected_kg=expected,
         actual_kg=actual,

@@ -321,7 +321,7 @@ def test_tie_candidates_skip_infeasible_options(cfg: DomainConfig) -> None:
 
 def test_pickup_deadline_to_buyer(cfg: DomainConfig) -> None:
     got = pickup_deadline_to_buyer(date(2026, 12, 21), 85, cfg.orders)
-    assert got == datetime(2026, 12, 21, 7, 35, tzinfo=WITA_TZ)  # 09:00 - 85 menit
+    assert got == datetime(2026, 12, 21, 15, 35, tzinfo=WITA_TZ)  # tenggat rute 17:00 - 85 menit
 
 
 def test_pickup_deadline_to_cold_storage(cfg: DomainConfig) -> None:

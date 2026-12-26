@@ -12,8 +12,11 @@ Dipanggil setelah keputusan alokasi, perubahan pesanan atau stok, ``advance-time
 Masuk rencana bila ``pickup_deadline <= sekarang + planning_horizon_hours``;
 ``trip_date = max(hari ini, tanggal(pickup_deadline))``.
 
-**Draf yang sudah ada** (``MENUNGGU_PERSETUJUAN``/``DIREVISI_AI``) disusun ulang hanya bila
-isinya berubah atau jam berangkatnya sudah lewat. Rencana yang sudah disetujui tidak diubah.
+**Draf sistem** (``MENUNGGU_PERSETUJUAN``) disusun ulang hanya bila isinya berubah, armadanya
+tidak bebas lagi, atau jam berangkatnya sudah lewat. Rencana yang sudah disetujui tidak diubah.
+**Draf beku** (``DIREVISI_AI`` atau dibuat pengelola) tidak menerima muatan baru dan hanya
+disusun ulang bila sudah tidak berlaku. **Muatan ditahan** (rencana ditolak pengelola,
+``holds_cargo``) tidak direncanakan otomatis sampai "Susun Ulang".
 
 **Kapasitas cold storage**: ``sisa = total - terpakai - sudah dipesan di rencana``. Batch yang
 tidak muat masuk ``unassigned_items``; terpakai + dipesan >= batas YAML -> peringatan.
@@ -68,7 +71,7 @@ from app.services.weather import get_weather
 
 _EDITABLE = (RecommendationStatus.MENUNGGU_PERSETUJUAN, RecommendationStatus.DIREVISI_AI)
 _COMMITTED = (RecommendationStatus.DISETUJUI, RecommendationStatus.BERJALAN)
-_QUICK_REJECT = [
+QUICK_REJECT = [
     "Biaya terlalu mahal",
     "Jadwal berangkat tidak cocok",
     "Urutan pemberhentian kurang sesuai",
@@ -257,10 +260,7 @@ def _trip_day(deadline: datetime, first: datetime) -> date:
 def _context(db: Session, day: date, now: datetime, ambient: float, cs: ColdStorage):
     cfg = load_domain_config()
     matrix = load_route_matrix()
-    earliest = max(
-        _first_departure(now),
-        datetime.combine(day, cfg.planning.earliest_departure_time, tzinfo=clock.WITA_TZ),
-    )
+    earliest = earliest_departure(day, now)
     return routing.Context(
         now=now,
         earliest_departure=earliest,
@@ -286,7 +286,9 @@ def _vehicles(db: Session, day: date) -> list[routing.VehicleSpec]:
         rec.vehicle_id for rec in trip_repo.list_all(db, trip_date=day) if rec.status in _COMMITTED
     }
     return [
-        routing.VehicleSpec(v.vehicle_id, kg(v.capacity_kg), v.base_fee, v.per_km_fee)
+        routing.VehicleSpec(
+            v.vehicle_id, kg(v.capacity_kg), v.base_fee, v.per_km_fee, v.has_thermal_box
+        )
         for v in master_repo.vehicles(db)
         if v.is_available and v.vehicle_id not in busy
     ]
@@ -322,6 +324,8 @@ def _build(
     now: datetime,
     ambient: float,
     capacity: _Capacity,
+    vehicles: list[routing.VehicleSpec] | None = None,
+    **options: object,
 ) -> tuple[routing.Plan, list[tuple[str, str, int]]]:
     """Menyusun rencana dan jejak *tool* (nama, ringkasan, durasi ms) untuk BR-08."""
     logs = []
@@ -336,10 +340,10 @@ def _build(
     values = list(members.values())
     jobs, rejected = _fit_cold_storage(values, capacity)
     log("get_pending_cargo", f"{len(values)} muatan menunggu untuk {day.isoformat()}.")
-    vehicles = _vehicles(db, day)
+    vehicles = _vehicles(db, day) if vehicles is None else vehicles
     log("list_vehicles", f"{len(vehicles)} armada tersedia.")
     plan = routing.plan_trip(
-        jobs, vehicles, _context(db, day, now, ambient, capacity.storage), rejected
+        jobs, vehicles, _context(db, day, now, ambient, capacity.storage), rejected, **options
     )
     log("plan_route", f"Urutan terbaik dipilih, jarak {plan.total_distance_km} km.")
     log(
@@ -369,6 +373,7 @@ def _write(
     logs: list[tuple[str, str, int]],
     warnings: list[str],
     now: datetime,
+    status: ToolCallStatus = ToolCallStatus.OK,
 ) -> None:
     rec.vehicle_id = plan.vehicle_id
     rec.departure_time = plan.departure_time
@@ -421,7 +426,7 @@ def _write(
                 step=step,
                 tool_name=name,
                 summary=summary,
-                status=ToolCallStatus.OK,
+                status=status,
                 duration_ms=duration,
                 created_at=now,
             )
@@ -429,15 +434,124 @@ def _write(
     db.flush()
 
 
-def _note(rec: TripRecommendation, message: str, now: datetime) -> None:
-    entry = {"role": "AI", "message": message, "timestamp": clock.to_iso(now)}
+def candidates_now(db: Session, now: datetime) -> dict[Key, Candidate]:
+    """Semua muatan yang belum masuk rencana disetujui."""
+    ambient = get_weather(now).temperature_c
+    return _batch_candidates(db, now, ambient) | _order_candidates(db)
+
+
+def stored_cargo(db: Session, rec: TripRecommendation) -> dict[Key, Lots]:
+    return _stored_cargo(db, rec)
+
+
+def job_lots(job: routing.Job) -> Lots:
+    """Isi satu muatan dalam bentuk yang sama dengan :func:`stored_cargo`."""
+    return tuple(sorted((x.batch_id, kg(x.qty_kg)) for x in job.hub_lots + job.cold_lots))
+
+
+def is_frozen(rec: TripRecommendation) -> bool:
+    """Draf pilihan manusia: tidak diisi atau disusun ulang selama masih berlaku."""
+    return rec.status == RecommendationStatus.DIREVISI_AI or (
+        rec.status == RecommendationStatus.MENUNGGU_PERSETUJUAN
+        and rec.created_by == RecommendationCreatedBy.PENGELOLA
+    )
+
+
+def booked_cold_kg(db: Session, plans: list[TripRecommendation]) -> Decimal:
+    """Kg yang akan dibongkar di cold storage oleh rencana disetujui atau berjalan."""
+    booked = Decimal("0")
+    for rec in plans:
+        if rec.status not in _COMMITTED:
+            continue
+        for stop in trip_repo.stops_of(db, rec.recommendation_id):
+            for row in trip_repo.cargos_of(db, stop.id):
+                if (
+                    row.action == CargoAction.LOAD
+                    and row.cargo_type == CargoType.KE_COLD_STORAGE
+                    and row.batch.current_location != BatchLocation.COLD_STORAGE
+                ):
+                    booked += kg(row.qty_kg)
+    return booked
+
+
+def available_vehicles(db: Session, day: date) -> list[routing.VehicleSpec]:
+    return _vehicles(db, day)
+
+
+def build_plan(
+    db: Session,
+    day: date,
+    members: dict[Key, Candidate],
+    now: datetime,
+    booked: Decimal,
+    **options: object,
+) -> tuple[routing.Plan, list[tuple[str, str, int]]]:
+    """(rencana, jejak tool) untuk tolak dan ``generate``; ``options`` diteruskan ke perencana."""
+    capacity = _Capacity(master_repo.cold_storage(db), booked)
+    ambient = get_weather(now).temperature_c
+    return _build(db, day, members, now, ambient, capacity, **options)
+
+
+def earliest_departure(day: date, now: datetime) -> datetime:
+    """Jam berangkat paling awal pada ``day``."""
+    start = load_domain_config().planning.earliest_departure_time
+    return max(_first_departure(now), datetime.combine(day, start, tzinfo=clock.WITA_TZ))
+
+
+def write_plan(
+    db: Session,
+    rec: TripRecommendation,
+    plan: routing.Plan,
+    logs: list[tuple[str, str, int]],
+    cold_in_plan: bool,
+    now: datetime,
+) -> None:
+    """Mengganti rute ``rec`` dengan hasil perencana jalur cadangan (tanpa LLM)."""
+    trip_repo.clear_route(db, rec.recommendation_id)
+    cs = master_repo.cold_storage(db)
+    warnings = _warnings(db, plan, cs, cold_in_plan)
+    _write(db, rec, plan, logs, warnings, now, ToolCallStatus.FALLBACK)
+
+
+def new_record(db: Session, created_by: RecommendationCreatedBy, now: datetime):
+    return TripRecommendation(
+        recommendation_id=trip_repo.next_id(db),
+        created_by=created_by,
+        status=RecommendationStatus.MENUNGGU_PERSETUJUAN,
+        holds_cargo=False,
+        quick_reject_reasons=list(QUICK_REJECT),
+        discussion_history=[],
+        created_at=now,
+    )
+
+
+def add_note(rec: TripRecommendation, role: str, message: str, now: datetime) -> None:
+    entry = {"role": role, "message": message, "timestamp": clock.to_iso(now)}
     rec.discussion_history = [*(rec.discussion_history or []), entry]
 
 
 def _discard(rec: TripRecommendation, message: str, now: datetime) -> None:
     rec.status = RecommendationStatus.DITOLAK
     rec.updated_at = now
-    _note(rec, message, now)
+    add_note(rec, "AI", message, now)
+
+
+def _still_valid(
+    db: Session,
+    rec: TripRecommendation,
+    stored: dict[Key, Lots],
+    candidates: dict[Key, Candidate],
+    now: datetime,
+    capacity: _Capacity,
+    cold_keys: set[Key],
+) -> bool:
+    jobs = {k: c.job for k, c in candidates.items() if c.job}
+    return (
+        all(k in jobs and job_lots(jobs[k]) == lots for k, lots in stored.items())
+        and clock.to_wita(rec.departure_time) >= now
+        and any(v.vehicle_id == rec.vehicle_id for v in _vehicles(db, rec.trip_date))
+        and _cold_kg(stored, cold_keys) <= capacity.free
+    )
 
 
 def request_auto_plan(db: Session, trigger: str) -> None:
@@ -457,31 +571,51 @@ def request_auto_plan(db: Session, trigger: str) -> None:
     }
 
     plans = trip_repo.list_all(db)
-    capacity = _Capacity(cs)
+    capacity = _Capacity(cs, booked_cold_kg(db, plans))
     planned: set[Key] = set()
+    held: set[Key] = set()
     for rec in plans:
         if rec.status in _COMMITTED:
-            cargo = _stored_cargo(db, rec)
-            planned |= set(cargo)
-            for stop in trip_repo.stops_of(db, rec.recommendation_id):
-                for row in trip_repo.cargos_of(db, stop.id):
-                    if (
-                        row.action == CargoAction.LOAD
-                        and row.cargo_type == CargoType.KE_COLD_STORAGE
-                        and row.batch.current_location != BatchLocation.COLD_STORAGE
-                    ):
-                        capacity.booked += kg(row.qty_kg)
+            planned |= set(_stored_cargo(db, rec))
+        elif rec.holds_cargo:
+            held |= set(_stored_cargo(db, rec))
 
     drafts: dict[date, list[tuple[TripRecommendation, dict[Key, Lots]]]] = {}
+    stale: list[tuple[TripRecommendation, dict[Key, Lots]]] = []
     for rec in plans:
-        if rec.status in _EDITABLE:
-            cargo = _stored_cargo(db, rec)
+        if rec.status not in _EDITABLE:
+            continue
+        cargo = _stored_cargo(db, rec)
+        if not is_frozen(rec):
             drafts.setdefault(max(rec.trip_date, first.date()), []).append((rec, cargo))
+        elif _still_valid(db, rec, cargo, candidates, now, capacity, cold_keys):
+            planned |= set(cargo)
+            capacity.booked += _cold_kg(cargo, cold_keys)
+        else:
+            stale.append((rec, cargo))
+
+    for rec, cargo in stale:
+        members = {k: candidates[k] for k in cargo if k in candidates and k not in planned}
+        day = max(rec.trip_date, first.date())
+        plan, logs = _build(db, day, members, now, ambient, capacity) if members else (None, [])
+        content = _plan_cargo(plan) if plan else {}
+        if not content:
+            _discard(rec, "Revisi sebelumnya tidak berlaku lagi: tidak ada muatan.", now)
+            continue
+        cold_kg = _cold_kg(content, cold_keys)
+        capacity.booked += cold_kg
+        planned |= set(content)
+        trip_repo.clear_route(db, rec.recommendation_id)
+        add_note(rec, "AI", "Revisi sebelumnya tidak berlaku lagi; rencana disusun ulang.", now)
+        rec.trigger = RecommendationTrigger(trigger)
+        rec.trip_date = day
+        _write(db, rec, plan, logs, _warnings(db, plan, cs, cold_kg > 0), now)
+
     in_drafts = {k for group in drafts.values() for _, cargo in group for k in cargo}
 
     fresh: dict[date, dict[Key, Candidate]] = {}
     for key, candidate in candidates.items():
-        if key not in planned | in_drafts and candidate.deadline <= horizon:
+        if key not in planned | held | in_drafts and candidate.deadline <= horizon:
             day = _trip_day(candidate.deadline, first)
             fresh.setdefault(day, {})[key] = candidate
 
@@ -489,7 +623,9 @@ def request_auto_plan(db: Session, trigger: str) -> None:
         members = dict(fresh.get(day, {}))
         existing = drafts.get(day, [])
         for _, cargo in existing:
-            members |= {k: candidates[k] for k in cargo if k in candidates and k not in planned}
+            members |= {
+                k: candidates[k] for k in cargo if k in candidates and k not in planned | held
+            }
         rec, stored = existing[0] if existing else (None, {})
         for extra, _ in existing[1:]:
             _discard(extra, f"Digabung ke {rec.recommendation_id} karena tanggalnya sama.", now)
@@ -504,6 +640,7 @@ def request_auto_plan(db: Session, trigger: str) -> None:
                 and {(u["type"], u["id"], u["reason"]) for u in rec.unassigned_items}
                 == {(u.item_type, u.item_id, u.reason) for u in (plan.unassigned if plan else ())}
                 and clock.to_wita(rec.departure_time) >= now
+                and any(v.vehicle_id == rec.vehicle_id for v in _vehicles(db, day))
             )
             if unchanged:
                 capacity.booked += cold_kg
@@ -517,17 +654,10 @@ def request_auto_plan(db: Session, trigger: str) -> None:
         planned |= set(content)
         warnings = _warnings(db, plan, cs, cold_kg > 0)
         if rec is None:
-            rec = TripRecommendation(
-                recommendation_id=trip_repo.next_id(db),
-                created_by=RecommendationCreatedBy.SISTEM,
-                status=RecommendationStatus.MENUNGGU_PERSETUJUAN,
-                quick_reject_reasons=list(_QUICK_REJECT),
-                discussion_history=[],
-                created_at=now,
-            )
+            rec = new_record(db, RecommendationCreatedBy.SISTEM, now)
         else:
             trip_repo.clear_route(db, rec.recommendation_id)
-            _note(rec, "Draf disusun ulang karena muatan atau jadwal berubah.", now)
+            add_note(rec, "AI", "Draf disusun ulang karena muatan atau jadwal berubah.", now)
         rec.trigger = RecommendationTrigger(trigger)
         rec.trip_date = day
         db.add(rec)

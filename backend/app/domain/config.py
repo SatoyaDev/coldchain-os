@@ -87,6 +87,7 @@ class OrdersConfig:
     """Parameter pesanan yang dipakai domain (YAML ``orders``; BR-17, BR-23, BR-25)."""
 
     default_delivery_time: time
+    route_delivery_deadline: time
     min_lead_time_days: Mapping[ProductCategory, int]
 
 
@@ -202,6 +203,7 @@ class DomainConfig:
 
         orders = OrdersConfig(
             default_delivery_time=time.fromisoformat(_value(od["default_delivery_time"])),
+            route_delivery_deadline=time.fromisoformat(_value(od["route_delivery_deadline"])),
             min_lead_time_days=_frozen_map(
                 {ProductCategory(k): int(_value(v)) for k, v in od["min_lead_time_days"].items()}
             ),

@@ -1,8 +1,8 @@
 """Simulator suhu dan waktu (BR-06, BR-16).
 
 Perubahan suhu berlaku untuk waktu sesudahnya: sisa umur yang sudah lewat tidak dihitung
-ulang. ``advance-time`` mengurangi sisa umur tiap batch sesuai lokasinya. Penyelesaian stop
-rencana ``BERJALAN`` menyusul di S8.
+ulang. ``advance-time`` mengurangi sisa umur tiap batch sesuai lokasinya, dipotong per ETA stop
+rencana ``BERJALAN``: waktu sebelum stop memakai lokasi lama, sesudahnya lokasi baru.
 """
 
 from datetime import timedelta
@@ -15,6 +15,7 @@ from app.models.enums import BatchLocation
 from app.repositories import batch as batch_repo
 from app.repositories import master as master_repo
 from app.schemas.batch import BatchOut
+from app.services import trip_progress
 from app.services.backfill import backfill_preorders
 from app.services.batch import list_batches
 from app.services.errors import InputError, NotFoundError
@@ -51,20 +52,27 @@ def advance_time(db: Session, hours: float) -> list[BatchOut]:
         raise InputError(f"Jam harus lebih dari 0 dan paling banyak {limit}.")
     start = clock.now()
     ambient = get_weather(start).temperature_c
-    batches = batch_repo.list_all(db)
-    for batch in batches:
-        advance(batch, hours, ambient)
     target = start + timedelta(hours=hours)
-    for batch in batches:
-        if batch.current_location in _TRACKED:
-            batch.updated_at = target
-    clock.set_simulated_now(target)
+    batches = batch_repo.list_all(db)
+    marks = sorted({t for t in trip_progress.pending_etas(db) if start < t < target} | {target})
     try:
-        db.flush()
+        trip_progress.settle(db)
+        previous = start
+        for mark in marks:
+            elapsed = (mark - previous).total_seconds() / 3600
+            for batch in batches:
+                advance(batch, elapsed, ambient)
+                if batch.current_location in _TRACKED:
+                    batch.updated_at = mark
+            clock.set_simulated_now(mark)
+            db.flush()
+            trip_progress.settle(db)
+            previous = mark
         backfill_preorders(db)
         request_auto_plan(db, "WAKTU")
         db.commit()
     except Exception:
+        db.rollback()
         clock.set_simulated_now(start)
         raise
     return list_batches(db, None, None, None)

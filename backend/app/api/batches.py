@@ -16,7 +16,14 @@ from app.schemas.batch import (
     RoutingDecisionsIn,
     WeightLogOut,
 )
-from app.services import batch, offline_sale, pricing_preview, reweigh, routing_decision
+from app.services import (
+    batch,
+    offline_sale,
+    pricing_preview,
+    reweigh,
+    routing_decision,
+    trip_progress,
+)
 
 router = APIRouter(prefix="/batches", tags=["batches"])
 
@@ -29,6 +36,7 @@ def get_batches(
     current_location: BatchLocation | None = None,
 ):
     """Daftar batch, terbaru dulu (BR-22, BR-23, BR-25)."""
+    trip_progress.settle_due(db)
     return batch.list_batches(db, category, status, current_location)
 
 

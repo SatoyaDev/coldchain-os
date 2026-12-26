@@ -182,8 +182,8 @@ def export_handover_datetime(handover_date: date, cfg: PlanningConfig) -> dateti
 def pickup_deadline_to_buyer(
     delivery_date: date, travel_minutes: float, cfg: OrdersConfig
 ) -> datetime:
-    """Ke pembeli: ``delivery_date + default_delivery_time - waktu tempuh`` (BR-25)."""
-    arrival = datetime.combine(delivery_date, cfg.default_delivery_time, tzinfo=WITA_TZ)
+    """Ke pembeli: ``delivery_date + route_delivery_deadline - waktu tempuh`` (BR-25)."""
+    arrival = datetime.combine(delivery_date, cfg.route_delivery_deadline, tzinfo=WITA_TZ)
     return arrival - timedelta(minutes=travel_minutes)
 
 

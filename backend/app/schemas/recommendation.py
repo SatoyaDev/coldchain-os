@@ -1,11 +1,28 @@
 """Skema ``AiRecommendation`` (kontrak §5.4)."""
 
 from datetime import date
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, StringConstraints
 
 from app.schemas.common import Kg, WitaDateTime
+
+Reason = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+
+
+class RejectIn(BaseModel):
+    reason: Reason
+
+
+class GenerateIn(BaseModel):
+    trip_date: date | None = None
+    batch_ids: list[str] = []
+    order_ids: list[str] = []
+    vehicle_id: str | None = None
+    instruction: Annotated[str, StringConstraints(strip_whitespace=True, max_length=300)] | None = (
+        None
+    )
+    replace_recommendation_id: str | None = None
 
 
 class TripVehicleOut(BaseModel):
@@ -78,6 +95,7 @@ class RecommendationOut(BaseModel):
     warnings: list[str]
     unassigned_items: list[dict[str, Any]]
     is_fallback_mode: bool
+    cargo_held: bool
     tool_calls: list[ToolCallOut]
     quick_reject_reasons: list[str]
     discussion_history: list[dict[str, Any]]
