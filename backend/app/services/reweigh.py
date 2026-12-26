@@ -3,7 +3,8 @@
 Invarian: ``weight = available + alokasi + shrinkage + offline``. ``susut = expected - actual``.
 Dengan pesanan: alokasi dikurangi susut, ``actual_qty = actual_qty|qty - susut``,
 ``subtotal = ROUND_HALF_UP(actual_qty * harga)``, tanpa top-up. Tanpa pesanan: stok bebas
-dikurangi. ``capacity_used_kg`` hanya berkurang untuk stok di cold storage (minimal 0).
+dikurangi. Lokasi timbang harus sama dengan lokasi batch.
+``capacity_used_kg`` hanya berkurang untuk stok di cold storage (minimal 0).
 """
 
 from decimal import Decimal
@@ -19,9 +20,11 @@ from app.repositories import batch as batch_repo
 from app.repositories import order as order_repo
 from app.schemas.batch import ReweighIn, ReweighOut, WeightLogOut
 from app.services import order_view
-from app.services.backfill import kg
 from app.services.batch import require_batch, views
 from app.services.errors import NotFoundError
+from app.services.locking import serialized
+from app.services.planning import request_auto_plan
+from app.services.stock import kg
 
 
 def log_out(log: BatchWeightLog) -> WeightLogOut:
@@ -60,6 +63,8 @@ def _apply_to_order(
     db: Session, batch: Batch, order: Order, expected: Decimal, shrink: Decimal
 ) -> tuple[str, int | None]:
     """Mengurangi alokasi dan tagihan; mengembalikan peringatan dan item (bila hanya satu)."""
+    if order.delivery_status == DeliveryStatus.DIBATALKAN:
+        raise DomainRuleError("Pesanan sudah dibatalkan; berat tidak dapat diubah.")
     if order.delivery_status == DeliveryStatus.SELESAI:
         raise DomainRuleError("Pesanan sudah selesai; berat tidak dapat diubah.")
     pairs = [
@@ -83,16 +88,28 @@ def _apply_to_order(
         item.subtotal = round_half_up(kg(item.actual_qty_kg) * item.price_per_kg)
         left -= cut
         cut_items.append(item.id)
-        messages.append(
-            f"Pesanan {order.order_id} menerima {float(item.actual_qty_kg)} kg dari "
-            f"{float(item.qty_kg)} kg dipesan (susut {float(cut)} kg). Tagihan disesuaikan."
+        allocated = sum(
+            (kg(r.qty_kg) for r in order_repo.allocations_of_item(db, item.id)), Decimal("0")
         )
+        waiting = kg(item.actual_qty_kg) - allocated
+        if waiting > 0:  # PRE_ORDER yang baru terisi sebagian
+            messages.append(
+                f"Pesanan {order.order_id}: susut {float(cut):g} kg. "
+                f"{float(allocated):g} kg sudah teralokasi, {float(waiting):g} kg menunggu "
+                f"backfill (dipesan {float(item.qty_kg):g} kg). Tagihan disesuaikan."
+            )
+        else:
+            messages.append(
+                f"Pesanan {order.order_id} menerima {float(item.actual_qty_kg)} kg dari "
+                f"{float(item.qty_kg)} kg dipesan (susut {float(cut)} kg). Tagihan disesuaikan."
+            )
     db.flush()
     order.total_amount = sum(i.subtotal for i in order_repo.items_of(db, order.order_id))
     order.updated_at = clock.now()
     return " ".join(messages), cut_items[0] if len(set(cut_items)) == 1 else None
 
 
+@serialized
 def reweigh(db: Session, batch_id: str, data: ReweighIn) -> ReweighOut:
     batch = require_batch(db, batch_id, for_update=True)
     expected, actual = kg(data.expected_kg), kg(data.actual_kg)
@@ -100,9 +117,17 @@ def reweigh(db: Session, batch_id: str, data: ReweighIn) -> ReweighOut:
         raise DomainRuleError("Berat aktual tidak boleh melebihi berat tercatat.")
     if actual == expected:
         raise DomainRuleError("Tidak ada selisih berat untuk dicatat.")
+    # recorded_location hanya HUB/COLD_STORAGE, jadi batch di PEMBELI/ARMADA_EKSPOR ikut ditolak.
+    if batch.current_location != BatchLocation(data.recorded_location):
+        raise DomainRuleError("Lokasi timbang tidak sesuai dengan lokasi batch saat ini.")
     order, cargo = _links(db, batch, data)
     if cargo is not None and actual > kg(cargo.qty_kg):
         raise DomainRuleError("Berat aktual melebihi berat muatan.")
+    if cargo is not None:
+        # Satu muatan per pasangan batch-pesanan: berat tercatat = hasil timbang terakhir muatan.
+        cargo_kg = cargo.actual_qty_kg if cargo.actual_qty_kg is not None else cargo.qty_kg
+        if expected != kg(cargo_kg):
+            raise DomainRuleError("Berat tercatat tidak sama dengan berat muatan.")
     shrink = expected - actual
     now = clock.now()
     warnings = []
@@ -139,6 +164,7 @@ def reweigh(db: Session, batch_id: str, data: ReweighIn) -> ReweighOut:
         recorded_at=now,
     )
     db.add(log)
+    request_auto_plan(db, "ALOKASI_BATCH")
     db.commit()
     return ReweighOut(
         log=log_out(log),

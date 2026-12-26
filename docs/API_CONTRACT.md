@@ -8,6 +8,34 @@
 
 ---
 
+## Perubahan 25–26 Des 2026 (branch `feat/s6-s7`): baca ini dulu
+
+Cari tanda `[UBAH S7]`, `[UBAH audit S6–S7]`, dan `[UBAH batal]` untuk rinciannya.
+
+### Yang perlu disesuaikan frontend
+
+| # | Perubahan | Tugas frontend | Rincian |
+|---|---|---|---|
+| 1 | **Baru:** `POST /api/orders/{order_id}/cancel` | Sambungkan tombol "Batalkan Pesanan"; tampilkan hanya bila `delivery_status` `MENUNGGU_NEGOSIASI` atau `SEDANG_DISIAPKAN` dan `trip_recommendation_id` `null` | §6.4 |
+| 2 | **Baru:** `delivery_status` `DIBATALKAN` | Label "Pesanan Dibatalkan"; jangan anggap pesanan aktif; `tracking_steps` hanya 2 langkah | §2, §5.6 |
+| 3 | **Baru:** `Order.cancelled_at`, `Order.cancel_reason` | Tampilkan di detail pesanan bila terisi | §5.6 |
+| 4 | **Baru:** `capacity_warning` di `GET /api/environment` | Banner bila tidak `null` | §5.8 |
+| 5 | `recipient_phone` wajib 8–15 digit, selain itu `422` | Validasi di form checkout | §6.4 |
+| 6 | `GET /api/catalog`: kategori yang lead time-nya belum terpenuhi tampil stok 0 (bukan `400`) | Tampilkan sebagai stok habis untuk tanggal itu | §6.4 |
+| 7 | `offline-sale` ditolak `400` bila batch sudah masuk rencana; `reweigh` ditolak `400` bila `recorded_location` tidak sama dengan lokasi batch, atau bila `expected_kg` tidak sama dengan berat muatan `trip_stop_cargo_id` | Tampilkan `detail` sebagai pesan error | §6.2 |
+| 8 | Pre-order lewat tanggal yang belum penuh muncul di `unassigned_items` | Tampilkan alasan apa adanya | §6.4 |
+
+### Ketersediaan endpoint di backend saat ini
+
+- **Sudah ada:** `health`, semua `batches`, `environment`, `simulate`, `vehicles`, `delivery-locations`, `demo/reset`, `catalog`, `orders` (termasuk `cancel`), `farmer-statements`, `impact-summary`, `GET /api/ai/recommendations`.
+- **Belum ada (irisan S8), pakai mock dulu:** `POST /api/ai/recommendations/generate`, `.../{id}/approve`, `.../{id}/reject`, `.../{id}/dispatch`, dan `GET /api/operations`. Akibatnya `confirm-receipt` belum bisa diuji sampai tuntas.
+
+### Untuk yang menjalankan backend
+
+Ada migrasi baru `e52a9c7d3b10`. Jalankan `alembic upgrade head` **sebelum** menjalankan kode ini pada database yang sudah ada.
+
+---
+
 ## 0. Ringkasan
 
 ### 0.1 Konsep inti
@@ -102,7 +130,7 @@
 | `buyer_type` | `HOTEL_RITEL`, `KAFE_BAKERY`, `DAPUR_MBG`, `LAINNYA` |
 | `order_type` | `REGULER`, `PRE_ORDER` |
 | `payment_status` | `LUNAS`, `MENUNGGU_KESEPAKATAN` |
-| `delivery_status` | `MENUNGGU_NEGOSIASI`, `SEDANG_DISIAPKAN`, `SIAP_DIKIRIM`, `SEDANG_DIKIRIM`, `SELESAI` |
+| `delivery_status` | `MENUNGGU_NEGOSIASI`, `SEDANG_DISIAPKAN`, `SIAP_DIKIRIM`, `SEDANG_DIKIRIM`, `SELESAI`, `DIBATALKAN` **[UBAH batal]** |
 | `category_code` | `PREMIUM_GRADE_A`, `PREMIUM_GRADE_B`, `FLASH_SALE_GRADE_A`, `FLASH_SALE_GRADE_B` |
 | `recorded_location` | `HUB`, `COLD_STORAGE` |
 | `shrinkage_reason` | `PENYUSUTAN_ALAMI`, `RUSAK_SORTIR`, `KOREKSI_TIMBANG` (hanya koreksi ke bawah) |
@@ -119,6 +147,7 @@
 - `SIAP_DIKIRIM` → "Pesanan Siap Dikirim"
 - `SEDANG_DIKIRIM` → "Pesanan dalam Proses Pengiriman" (jika `arrived_at != null`, tambahkan sub-label "Telah tiba, menunggu konfirmasi pembeli")
 - `SELESAI` → "Pesanan Selesai"
+- `DIBATALKAN` → "Pesanan Dibatalkan" **[UBAH batal]** (tidak tampil di sub-menu Operasional)
 
 **Pemetaan sub-menu Operasional:** *Produk yang Harus Disiapkan* = `SEDANG_DISIAPKAN`; *Menunggu Dikirim* = `SIAP_DIKIRIM`; *Sedang Dikirim* = `SEDANG_DIKIRIM`; *Terselesaikan* = `SELESAI`. (`MENUNGGU_NEGOSIASI` tampil di tab Negosiasi, bukan di Operasional.)
 
@@ -173,6 +202,7 @@
 | 6 | Stop `COLD_STORAGE` (muat) selesai | `SEDANG_DISIAPKAN` atau `SIAP_DIKIRIM` | `SEDANG_DIKIRIM` | Sistem | Untuk pesanan yang dimuat di stop itu dan belum `SEDANG_DIKIRIM`. Pesanan `RETURN` murni tidak wajib melewati `SIAP_DIKIRIM` |
 | 7 | Stop `PEMBELI` selesai (`clock.now() >= eta`) | `SEDANG_DIKIRIM` | `SEDANG_DIKIRIM` | Sistem | Hanya mengisi `arrived_at`; **status tidak berubah** |
 | 8 | `confirm-receipt` | `SEDANG_DIKIRIM` | `SELESAI` | **Pembeli** | Wajib `arrived_at != null`, jika tidak `400`. Mengisi `received_at` |
+| 9 | `cancel` **[UBAH batal]** | `MENUNGGU_NEGOSIASI` atau `SEDANG_DISIAPKAN` | `DIBATALKAN` | **Pembeli** | Belum masuk rencana disetujui. Alokasi dikembalikan ke stok bebas. Mengisi `cancelled_at` |
 
 Transisi lain ditolak `400`. Pesanan campuran menjadi `SEDANG_DIKIRIM` saat `dispatch` (muatan hub sudah di truk); bagian *cold storage* menyusul dimuat di stop pulang.
 
@@ -519,6 +549,8 @@ Aturan field:
   "arrived_at": null,
   "received_at": null,
   "receipt_notes": null,
+  "cancelled_at": null,
+  "cancel_reason": null,
   "negotiation_notes": null,
   "whatsapp_draft_message": null,
   "whatsapp_url": null,
@@ -536,6 +568,7 @@ Aturan field:
 - `delivery_leg` = `RETURN` jika ada alokasi dari batch *cold storage*, selain itu `OUTBOUND`; `null` sebelum masuk rencana.
 - Nota untuk petani tidak lagi menempel pada `Order`; lihat `GET /api/farmer-statements` (BR-27).
 - Pembeli dikenali dari `buyer_name` (dibuat otomatis jika belum ada).
+- **[UBAH batal]** Pesanan `DIBATALKAN`: `cancelled_at` terisi; `cancel_reason` bisa `null`; `tracking_steps` hanya 2 langkah (langkah awal pesanan lalu `{ "step": "DIBATALKAN", "label": "Pesanan Dibatalkan", "done": true }`); `allocations` tetap ada dengan `qty_kg: 0`; `total_amount` dan `payment_status` tidak diubah (catatan pesanan, bukan tagihan baru).
 
 ### 5.7 `OperationTask`
 
@@ -597,7 +630,8 @@ Satu `OperationTask` per pesanan; `arrived_at` dan `received_at` disalin dari `O
     "capacity_used_kg": 65.0,
     "capacity_total_kg": 200.0
   },
-  "simulated_now": "2026-12-19T12:00:00+08:00"
+  "simulated_now": "2026-12-19T12:00:00+08:00",
+  "capacity_warning": null
 }
 ```
 
@@ -606,6 +640,13 @@ Satu `OperationTask` per pesanan; `arrived_at` dan `received_at` disalin dari `O
 **[UBAH S5]** `weather_bmkg` mendapat tiga field tambahan (aditif): `wind_speed_kmh` (angka atau `null`), `wind_direction` (teks arah angin atau `null`), dan `attribution` (`"BMKG"` bila data dari BMKG; `null` bila data statis). UI yang menampilkan cuaca BMKG wajib mencantumkan atribusi itu.
 
 **[UBAH audit S2–S5]** Prakiraan BMKG hanya dipakai bila ada slot berjarak **≤ 3 jam** dari jam aplikasi (`external_services.bmkg.max_slot_gap_hours`). Di luar itu, termasuk jam simulasi yang jauh dari hari ini, dipakai data statis (`is_fallback_static: true`, `attribution: null`). Slot dengan suhu atau kelembapan bukan angka dilewati.
+
+**[UBAH S7]** Field baru `capacity_warning` (`string` atau `null`, di tingkat teratas): peringatan kapasitas *cold storage*. Yang dihitung adalah `capacity_used_kg` **ditambah** kg yang sudah diputuskan ke *cold storage* tetapi belum tiba, sehingga peringatan bisa muncul walau `capacity_used_kg` masih rendah. `null` bila di bawah ambang `planning.cold_storage_warning_percent` (80, dummy). Teksnya siap ditampilkan apa adanya (jangan diurai):
+
+- `"Penyimpanan cold storage hampir penuh: 90% terpakai atau sudah dipesan (sisa 10 kg)."`
+- `"Penyimpanan cold storage penuh: 100% terpakai atau sudah dipesan. Batch baru tidak akan diangkut ke cold storage."` (bila terpakai + dipesan sudah mencapai atau melebihi kapasitas; persentasenya bisa di atas 100).
+
+Frontend: tampilkan sebagai banner bila tidak `null`; bila field tidak ada (mock), anggap `null`.
 
 ---
 
@@ -712,7 +753,7 @@ Satu `OperationTask` per pesanan; `arrived_at` dan `received_at` disalin dari `O
 
 **`PATCH /api/batches/{batch_id}/price`** — `{ "price_per_kg": 40000, "farmer_price_confirmed": true }`. `farmer_price_confirmed` wajib (BR-21): hilang `422`, `false` `400` `"Perubahan harga belum dikonfirmasi petani."`. `200 Batch` (`price_source: "MANUAL"`). `400` di bawah floor (`"Harga jual tidak boleh di bawah harga dasar petani (Rp35.000)."`); `400` batch `EKSPOR` (`"Batch ekspor tidak dijual lewat katalog."`); `404`. **[UBAH audit S2–S5]** `400` juga untuk batch `MENUNGGU_KEPUTUSAN_ALOKASI`, `HABIS_TERJUAL`, atau berlokasi `PEMBELI`/`ARMADA_EKSPOR`. Harga `MANUAL` dipertahankan saat hitung ulang selama tidak di bawah floor.
 
-**`POST /api/batches/{batch_id}/offline-sale`** (BR-22) — `{ "qty_kg": 5.0, "notes": "Dijual langsung di pasar." }`. Hanya stok bebas di hub (`current_location = HUB`). **[UBAH audit S2–S5]** Hanya status `TERSEDIA_DI_KATALOG` dan `MENUNGGU_LOGISTIK`; status lain `400`. `400` jika `qty_kg > available_kg` (`"Jumlah melebihi stok bebas."`) atau batch bukan di hub. Efek: `available_kg -= qty_kg`, `total_offline_sold_kg += qty_kg`; jika `available_kg = 0` dan tidak ada alokasi pesanan aktif, status `HABIS_TERJUAL`. `200 Batch`.
+**`POST /api/batches/{batch_id}/offline-sale`** (BR-22) — `{ "qty_kg": 5.0, "notes": "Dijual langsung di pasar." }`. Hanya stok bebas di hub (`current_location = HUB`). **[UBAH audit S2–S5]** Hanya status `TERSEDIA_DI_KATALOG` dan `MENUNGGU_LOGISTIK`; status lain `400`. `400` jika `qty_kg > available_kg` (`"Jumlah melebihi stok bebas."`) atau batch bukan di hub. Efek: `available_kg -= qty_kg`, `total_offline_sold_kg += qty_kg`; jika `available_kg = 0` dan tidak ada alokasi pesanan aktif, status `HABIS_TERJUAL`. `200 Batch`. **[UBAH audit S6–S7]** `400` juga bila batch sudah masuk rencana pengiriman yang disetujui (`"Batch sudah masuk rencana pengiriman."`).
 
 **`POST /api/batches/{batch_id}/reweigh`**
 ```json
@@ -728,7 +769,7 @@ Satu `OperationTask` per pesanan; `arrived_at` dan `received_at` disalin dari `O
 }
 ```
 - `order_id`, `trip_stop_id`, `trip_stop_cargo_id`, `notes` opsional. Menerapkan BR-19.
-- Validasi: `400` jika `actual_kg > expected_kg` (`"Berat aktual tidak boleh melebihi berat tercatat."`); `400` jika `actual_kg == expected_kg` (`"Tidak ada selisih berat untuk dicatat."`); `400` jika `order_id` diberikan tetapi `expected_kg` tidak sama dengan alokasi saat ini, atau pesanan sudah `SELESAI`; `400` jika tanpa `order_id` dan `expected_kg > available_kg`; `400` jika `trip_stop_cargo_id` tidak cocok dengan batch/pesanan; **[UBAH audit S2–S5]** `400` jika `actual_kg` melebihi berat muatan itu (`"Berat aktual melebihi berat muatan."`); `404` batch/pesanan/stop tidak ada; `422` `actual_kg < 0`.
+- Validasi: `400` jika `actual_kg > expected_kg` (`"Berat aktual tidak boleh melebihi berat tercatat."`); `400` jika `actual_kg == expected_kg` (`"Tidak ada selisih berat untuk dicatat."`); `400` jika `order_id` diberikan tetapi `expected_kg` tidak sama dengan alokasi saat ini, atau pesanan sudah `SELESAI`; `400` jika tanpa `order_id` dan `expected_kg > available_kg`; `400` jika `trip_stop_cargo_id` tidak cocok dengan batch/pesanan; **[UBAH audit S2–S5]** `400` jika `actual_kg` melebihi berat muatan itu (`"Berat aktual melebihi berat muatan."`); **[UBAH audit S6–S7]** `400` bila `trip_stop_cargo_id` diberikan dan `expected_kg` tidak sama dengan berat muatan itu (`actual_qty_kg`, atau `qty_kg` bila belum ditimbang) (`"Berat tercatat tidak sama dengan berat muatan."`); `404` batch/pesanan/stop tidak ada; `422` `actual_kg < 0`. **[UBAH audit S6–S7]** `400` bila `recorded_location` tidak sama dengan `current_location` batch (`"Lokasi timbang tidak sesuai dengan lokasi batch saat ini."`). Untuk `PRE_ORDER` yang baru terisi sebagian, `warnings` menyebut kg teralokasi dan kg yang menunggu *backfill*.
 - Efek tambahan: `trip_stop_cargos.actual_qty_kg = actual_kg` bila `trip_stop_cargo_id` diberikan. Bila stok bebas 0 dan tidak ada alokasi aktif tersisa, status batch menjadi `HABIS_TERJUAL` (dengan atau tanpa `order_id`).
 - `201`:
 ```json
@@ -775,7 +816,7 @@ Satu `OperationTask` per pesanan; `arrived_at` dan `received_at` disalin dari `O
 
 ### 6.4 Katalog dan pesanan
 
-**`GET /api/catalog`** — query opsional `delivery_date` (`YYYY-MM-DD`). → `200 CatalogProduct[]` (4 produk). Tanpa `delivery_date`, tiap produk dihitung pada tanggal kirim paling awal kategorinya (BR-26): `PREMIUM` pada H+2, `FLASH_SALE` pada hari ini. Dengan `delivery_date`, semua produk dihitung pada tanggal itu; `delivery_date` lebih awal dari lead time kategori `400`.
+**`GET /api/catalog`** — query opsional `delivery_date` (`YYYY-MM-DD`). → `200 CatalogProduct[]` (4 produk). Tanpa `delivery_date`, tiap produk dihitung pada tanggal kirim paling awal kategorinya (BR-26): `PREMIUM` pada H+2, `FLASH_SALE` pada hari ini. Dengan `delivery_date`, semua produk dihitung pada tanggal itu. **[UBAH audit S6–S7]** Kategori yang lead time-nya belum terpenuhi pada tanggal itu tetap muncul (`200`) dengan `available_stock_kg: 0`; `400` hanya bila `delivery_date` sebelum hari ini (jam aplikasi).
 
 **`POST /api/orders`**
 ```json
@@ -792,7 +833,7 @@ Satu `OperationTask` per pesanan; `arrived_at` dan `received_at` disalin dari `O
 - Backend menghitung `title`, `price_per_kg`, `subtotal`, `total_amount`.
 - **`REGULER`** (semua item stoknya cukup): wajib lead time per kategori, nilai terbesar untuk pesanan campuran (BR-17); alokasi FEFO (sisa umur terkecil dulu); `available_kg` berkurang; `201 Order` dengan `order_type: "REGULER"`, `LUNAS`, `SEDANG_DISIAPKAN`.
 - **`PRE_ORDER`** (ada item `qty_kg > available_stock_kg`; di UI tombol checkout berlabel **"Kirim Pengajuan"**, bukan "Bayar"): seluruh item harus `PREMIUM`; bebas lead time; tanpa alokasi; `201 Order` `MENUNGGU_NEGOSIASI`, `MENUNGGU_KESEPAKATAN`, dengan `whatsapp_draft_message` dan `whatsapp_url`; `requested_delivery_date` diisi, `delivery_date` = `null` sampai konfirmasi.
-- Error `400`: stok layak jual untuk tanggal kirim tidak cukup (BR-23, `"Stok layak jual untuk tanggal kirim tersebut tidak mencukupi."`); `delivery_date` kurang dari lead time untuk `REGULER` (`"Pengiriman minimal H+2 dari hari ini untuk produk Premium."`; angka mengikuti kategori terlama); ada `FLASH_SALE` yang melebihi stok (`"Stok Flash Sale — Grade A tidak cukup (tersedia 18.0 kg); pre-order hanya untuk produk Premium."`). `404`: `product_id`/`delivery_location_id` tidak dikenal (lokasi harus bertipe `PEMBELI`). `422`: `qty_kg <= 0`, `items` kosong, `recipient_name`/`recipient_phone` kosong.
+- Error `400`: stok layak jual untuk tanggal kirim tidak cukup (BR-23, `"Stok layak jual untuk tanggal kirim tersebut tidak mencukupi."`); `delivery_date` kurang dari lead time untuk `REGULER` (`"Pengiriman minimal H+2 dari hari ini untuk produk Premium."`; angka mengikuti kategori terlama); ada `FLASH_SALE` yang melebihi stok (`"Stok Flash Sale — Grade A tidak cukup (tersedia 18.0 kg); pre-order hanya untuk produk Premium."`). `404`: `product_id`/`delivery_location_id` tidak dikenal (lokasi harus bertipe `PEMBELI`). `422`: `qty_kg <= 0`, `items` kosong, `recipient_name`/`recipient_phone` kosong. **[UBAH audit S6–S7]** `422` juga bila `recipient_phone` bukan 8–15 digit (boleh diawali `+`; antar digit boleh satu spasi atau `-`).
 
 **`GET /api/orders`** — query opsional `buyer_name`, `delivery_status`, `order_type`. `200 Order[]`.
 
@@ -813,6 +854,14 @@ Satu `OperationTask` per pesanan; `arrived_at` dan `received_at` disalin dari `O
 **`PATCH /api/orders/{order_id}/status`** — `{ "delivery_status": "SIAP_DIKIRIM" }`. Hanya transisi `SEDANG_DISIAPKAN → SIAP_DIKIRIM` (tombol "Pesanan Sudah Disiapkan"). `400` jika belum teralokasi penuh (`"Pesanan belum memiliki stok teralokasi penuh."`) atau transisi lain (`"Transisi status tidak diizinkan."`).
 
 **`POST /api/orders/{order_id}/confirm-receipt`** — oleh pembeli: `{ "receipt_notes": "Barang sesuai." }` (opsional). Hanya `SEDANG_DIKIRIM` dengan `arrived_at != null`; selain itu `400` (`"Pesanan belum tiba, belum bisa dikonfirmasi."`). `200 Order` `SELESAI`, `received_at = clock.now()`. Efek batch (`HABIS_TERJUAL`) di §4.2.
+
+**`POST /api/orders/{order_id}/cancel`** **[UBAH batal]** — oleh pembeli: `{ "reason": "Acara ditunda." }` (opsional, maks. 500 karakter; boleh tanpa body).
+- Hanya `MENUNGGU_NEGOSIASI` atau `SEDANG_DISIAPKAN`, dan belum masuk rencana yang disetujui.
+- `200 Order` dengan `delivery_status: "DIBATALKAN"`.
+- `400`: `"Pesanan tidak bisa dibatalkan: sudah siap dikirim, masuk rencana pengiriman, selesai, atau sudah dibatalkan."` `404`: pesanan tidak ada.
+- Efek: stok teralokasi kembali ke `available_kg` batch asal (BR-19 tetap berlaku), mengisi pre-order lain yang menunggu, dan draf rencana disusun ulang. Pengembalian dana diurus di luar sistem (§9).
+
+**Pre-order lewat tanggal.** **[UBAH audit S6–S7]** Pre-order yang `delivery_date`-nya sudah lewat tidak lagi diisi *backfill*. Selama belum penuh, ia muncul di `unassigned_items` draf rencana dengan alasan `"Tanggal kirim sudah lewat; hubungi pembeli. ..."` (hanya bila ada draf). Sistem tidak membatalkan sendiri.
 
 ---
 
@@ -907,6 +956,7 @@ Seed membaca YAML untuk armada, *cold storage*, lokasi, dan harga acuan; tidak m
 - *Top-up* FEFO saat timbang ulang; surplus timbang.
 - Pemindahan otomatis `SANGAT_MATANG` ke *cold storage* oleh agen, konfirmasi petani untuk setiap penurunan tier flash sale, dan login petani (konfirmasi dicatat pengelola).
 - Alur retur/komplain pasca-terima.
+- *Refund* untuk pesanan `DIBATALKAN` **[UBAH batal]**: diurus di luar sistem.
 - Pembayaran kas kelompok ke petani, pembukuan keuangan kelompok, dan aturan bagi hasil (urusan kelompok tani; sistem hanya mencatat dan menampilkan, BR-27).
 
 ---

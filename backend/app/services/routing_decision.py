@@ -23,6 +23,7 @@ from app.services import routing_recommendation
 from app.services.backfill import backfill_preorders
 from app.services.batch import require_batch, views
 from app.services.errors import InputError, NotFoundError
+from app.services.locking import serialized
 from app.services.planning import request_auto_plan
 from app.services.shelf_state import current_remaining, reprice
 from app.services.weather import get_weather
@@ -46,7 +47,8 @@ def _check(db: Session, batch: Batch, route: StorageRoute, cs: ColdStorage, ambi
         raise DomainRuleError(
             "Batch tidak dapat dialihkan: masih ada pesanan aktif atau sudah masuk rencana."
         )
-    result = routing_recommendation.compute(batch, cs, ambient, clock.now())
+    booked = batch_repo.booked_for_cold_storage(db, batch.batch_id)
+    result = routing_recommendation.compute(batch, cs, ambient, clock.now(), booked)
     option = next(o for o in result.options if o.route == route)
     if not option.feasible:
         raise DomainRuleError(f"Rute tidak aman: {option.blockers[0].rstrip('.')}.")
@@ -74,6 +76,7 @@ def _apply(batch: Batch, decision: RoutingDecisionIn) -> None:
     reprice(batch)
 
 
+@serialized
 def decide(db: Session, decisions: list[RoutingDecisionIn]) -> list[BatchOut]:
     ids = [d.batch_id for d in decisions]
     if len(set(ids)) != len(ids):

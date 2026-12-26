@@ -97,6 +97,9 @@ class PlanningConfig:
     planning_horizon_hours: float
     export_default_handover_days: int
     export_handover_time: time
+    dispatch_preparation_minutes: int
+    earliest_departure_time: time
+    cold_storage_warning_percent: int
 
 
 def _value(node: Mapping[str, Any]) -> Any:
@@ -209,6 +212,9 @@ class DomainConfig:
             planning_horizon_hours=float(_value(pl["planning_horizon_hours"])),
             export_default_handover_days=int(_value(handover["export_default_handover_days"])),
             export_handover_time=time.fromisoformat(_value(handover["export_handover_time"])),
+            dispatch_preparation_minutes=int(_value(pl["dispatch_preparation_minutes"])),
+            earliest_departure_time=time.fromisoformat(_value(pl["earliest_departure_time"])),
+            cold_storage_warning_percent=int(_value(pl["cold_storage_warning_percent"])),
         )
 
         return cls(

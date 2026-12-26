@@ -1,9 +1,13 @@
 """GET /api/environment, simulate/temperature, simulate/advance-time (BR-06)."""
 
+from decimal import Decimal
+
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.orm import Session
 
 from app.core import clock
+from app.models import ColdStorage
 from tests.api.conftest import HUB_RATE, batch_payload, get_batch
 
 CS_RATE_6C = 2.5**0.4
@@ -31,6 +35,7 @@ def test_environment_shape(seeded: TestClient) -> None:
         "capacity_total_kg": 200.0,
     }
     assert body["simulated_now"] == "2026-12-19T12:00:00+08:00"
+    assert body["capacity_warning"] is None
 
 
 def test_temperature_range(seeded: TestClient) -> None:
@@ -102,3 +107,25 @@ def test_clock_recovers_after_restart(seeded: TestClient) -> None:
 def test_empty_database_starts_at_initial_clock(client: TestClient) -> None:
     client.get("/api/batches")
     assert clock.to_iso() == "2026-12-19T12:00:00+08:00"
+
+
+@pytest.mark.parametrize(
+    ("total", "expected"),
+    [
+        ("200", None),  # (65 + 25) / 200 = 45%
+        ("113", None),  # 79,6%: masih di bawah ambang 80
+        ("100", "hampir penuh: 90% terpakai atau sudah dipesan (sisa 10 kg)"),
+        ("90", "cold storage penuh: 100%"),
+        ("80", "cold storage penuh: 112%"),
+    ],
+)
+def test_capacity_warning_menghitung_stok_yang_dipesan(
+    seeded: TestClient, db_session: Session, total: str, expected: str | None
+) -> None:
+    db_session.query(ColdStorage).one().capacity_total_kg = Decimal(total)
+    db_session.commit()
+    body = seeded.get("/api/environment").json()
+    if expected is None:
+        assert body["capacity_warning"] is None
+    else:
+        assert expected in body["capacity_warning"]
