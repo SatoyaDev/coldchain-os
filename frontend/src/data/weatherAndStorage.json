@@ -18,5 +18,6 @@
     "capacity_used_kg": 65.0,
     "capacity_total_kg": 200.0
   },
-  "simulated_now": "2026-12-19T08:00:00+08:00"
+  "simulated_now": "2026-12-19T08:00:00+08:00",
+  "capacity_warning": null
 }

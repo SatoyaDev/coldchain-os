@@ -47,10 +47,23 @@ function parseDecimalInput(raw) {
 
 function getRecordedKg(batchItem) {
   const value =
-    batchItem?.actual_kg !== null && batchItem?.actual_kg !== undefined
-      ? batchItem.actual_kg
-      : batchItem?.expected_kg || 0
+    batchItem?.actual_qty_kg !== null && batchItem?.actual_qty_kg !== undefined
+      ? batchItem.actual_qty_kg
+      : batchItem?.actual_kg !== null && batchItem?.actual_kg !== undefined
+        ? batchItem.actual_kg
+        : batchItem?.expected_kg ?? batchItem?.qty_kg ?? 0
   return roundWeight(value)
+}
+
+function getDefaultRecordedLocation(batchItem, batchMap) {
+  const liveBatch = batchMap?.get?.(batchItem?.batch_id)
+  if (
+    liveBatch?.current_location === 'HUB' ||
+    liveBatch?.current_location === 'COLD_STORAGE'
+  ) {
+    return liveBatch.current_location
+  }
+  return batchItem?.current_location === 'COLD_STORAGE' ? 'COLD_STORAGE' : 'HUB'
 }
 
 function getDefaultActualInput(recordedKg) {
@@ -68,6 +81,7 @@ function getDefaultActualInput(recordedKg) {
  */
 export default function ReweighModal({
   task,
+  batchMap = null,
   initialBatchIndex = 0,
   onClose,
   onSaved,
@@ -83,6 +97,9 @@ export default function ReweighModal({
   const [selectedIndex, setSelectedIndex] = useState(safeInitialIndex)
   const activeBatchItem = batchItems[selectedIndex] || batchItems[0] || null
   const recordedKg = getRecordedKg(activeBatchItem)
+  const recordedLocation = getDefaultRecordedLocation(activeBatchItem, batchMap)
+  const recordedLocationLabel =
+    recordedLocation === 'COLD_STORAGE' ? 'Cold Storage' : 'Hub'
 
   const [actualKgInput, setActualKgInput] = useState(() =>
     getDefaultActualInput(recordedKg)
@@ -142,11 +159,6 @@ export default function ReweighModal({
 
     setSaving(true)
     try {
-      const recordedLocation =
-        activeBatchItem.current_location === 'COLD_STORAGE'
-          ? 'COLD_STORAGE'
-          : 'HUB'
-
       const response = await reweighBatch(activeBatchItem.batch_id, {
         order_id: task.order_id,
         trip_stop_id: activeBatchItem.trip_stop_id,
@@ -160,13 +172,12 @@ export default function ReweighModal({
 
       await onSaved()
 
+      showToast(
+        `Timbang ulang ${activeBatchItem.batch_id} tersimpan (berat aktual ${formatDecimalComma(parsedActual)} kg).`,
+        'success'
+      )
       if (Array.isArray(response?.warnings) && response.warnings.length > 0) {
-        response.warnings.forEach((msg) => showToast(msg, 'info', 6000))
-      } else {
-        showToast(
-          `Timbang ulang ${activeBatchItem.batch_id} tersimpan (berat aktual ${formatDecimalComma(parsedActual)} kg).`,
-          'success'
-        )
+        response.warnings.forEach((msg) => showToast(msg, 'info', 8000))
       }
       onClose()
     } catch (error) {
@@ -209,8 +220,8 @@ export default function ReweighModal({
                 Timbang Ulang
               </h2>
               <p className="text-xs text-[var(--text-secondary)]">
-                {activeBatchItem.batch_id} · {task.order_id} ·{' '}
-                {task.destination_name}
+                {activeBatchItem.batch_id} · {recordedLocationLabel} ·{' '}
+                {task.order_id} · {task.destination_name}
               </p>
             </div>
 
@@ -405,8 +416,8 @@ export default function ReweighModal({
                 Timbang Ulang
               </h2>
               <p className="text-xs text-[var(--text-secondary)]">
-                {activeBatchItem.batch_id} · {task.order_id} ·{' '}
-                {task.destination_name}
+                {activeBatchItem.batch_id} · {recordedLocationLabel} ·{' '}
+                {task.order_id} · {task.destination_name}
               </p>
             </div>
 
@@ -610,8 +621,8 @@ export default function ReweighModal({
                 Timbang Ulang
               </h2>
               <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
-                {activeBatchItem.batch_id} · {task.order_id} ·{' '}
-                {task.destination_name}
+                {activeBatchItem.batch_id} · {recordedLocationLabel} ·{' '}
+                {task.order_id} · {task.destination_name}
               </p>
             </div>
 

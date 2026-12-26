@@ -15,6 +15,7 @@ import {
   formatWeight,
   roundHalfUp,
   roundWeight,
+  validateRecipientPhone,
 } from '../../utils/formatters'
 import Badge from '../../components/ui/Badge'
 import Button from '../../components/ui/Button'
@@ -78,6 +79,12 @@ export default function BuyerCheckoutPage() {
   const [recipientName, setRecipientName] = useState('')
   const [recipientPhone, setRecipientPhone] = useState(
     buyerProfile?.recipient_phone || ''
+  )
+  const [phoneTouched, setPhoneTouched] = useState(false)
+
+  const recipientPhoneError = useMemo(
+    () => validateRecipientPhone(recipientPhone),
+    [recipientPhone]
   )
 
   // Pemilih tambah produk khusus mode PRE_ORDER
@@ -174,9 +181,12 @@ export default function BuyerCheckoutPage() {
     return map
   }, [catalogProducts])
 
-  // Produk Premium untuk pengajuan Pre-Order (BR-16: Pre-Order hanya untuk Premium)
+  // Produk Premium untuk pengajuan Pre-Order (BR-16: Pre-Order hanya untuk produk preorder_allowed)
   const preOrderSelectableProducts = useMemo(
-    () => catalogProducts.filter((p) => p.tier === 'PREMIUM'),
+    () =>
+      catalogProducts.filter(
+        (p) => p.preorder_allowed ?? p.tier === 'PREMIUM'
+      ),
     [catalogProducts]
   )
 
@@ -363,8 +373,10 @@ export default function BuyerCheckoutPage() {
       return
     }
 
-    if (!recipientPhone.trim()) {
-      showToast('Nomor HP penerima wajib diisi.', 'error')
+    const phoneValidationError = validateRecipientPhone(recipientPhone)
+    if (phoneValidationError) {
+      setPhoneTouched(true)
+      showToast(phoneValidationError, 'error', 6000)
       return
     }
 
@@ -443,7 +455,6 @@ export default function BuyerCheckoutPage() {
     setSubmitting(true)
     try {
       const payload = {
-        order_type: isPreOrder ? 'PRE_ORDER' : 'REGULER',
         buyer_name: selectedLocation.name,
         buyer_type: inferBuyerType(selectedLocation),
         recipient_name: recipientName.trim(),
@@ -997,9 +1008,27 @@ export default function BuyerCheckoutPage() {
                     required
                     placeholder="0812-xxxx-xxxx"
                     value={recipientPhone}
-                    onChange={(e) => setRecipientPhone(e.target.value)}
-                    className="w-full h-11 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--text-primary)]"
+                    aria-invalid={Boolean(phoneTouched && recipientPhoneError)}
+                    onChange={(e) => {
+                      setPhoneTouched(true)
+                      setRecipientPhone(e.target.value)
+                    }}
+                    onBlur={() => setPhoneTouched(true)}
+                    className={[
+                      'w-full h-11 rounded-xl border bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--text-primary)]',
+                      phoneTouched && recipientPhoneError
+                        ? 'border-[var(--border-warning)]'
+                        : 'border-[var(--border-default)]',
+                    ].join(' ')}
                   />
+                  {phoneTouched && recipientPhoneError ? (
+                    <p
+                      role="alert"
+                      className="text-[11px] leading-snug text-[var(--text-primary)] font-medium"
+                    >
+                      {recipientPhoneError}
+                    </p>
+                  ) : null}
                 </div>
               </div>
 
@@ -1674,9 +1703,29 @@ export default function BuyerCheckoutPage() {
                       required
                       placeholder="0812-xxxx-xxxx"
                       value={recipientPhone}
-                      onChange={(e) => setRecipientPhone(e.target.value)}
-                      className="w-full h-11 rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--text-primary)]"
+                      aria-invalid={Boolean(
+                        phoneTouched && recipientPhoneError
+                      )}
+                      onChange={(e) => {
+                        setPhoneTouched(true)
+                        setRecipientPhone(e.target.value)
+                      }}
+                      onBlur={() => setPhoneTouched(true)}
+                      className={[
+                        'w-full h-11 rounded-xl border bg-[var(--bg-surface)] px-3 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--text-primary)]',
+                        phoneTouched && recipientPhoneError
+                          ? 'border-[var(--border-warning)]'
+                          : 'border-[var(--border-default)]',
+                      ].join(' ')}
                     />
+                    {phoneTouched && recipientPhoneError ? (
+                      <p
+                        role="alert"
+                        className="text-[11px] leading-snug text-[var(--text-primary)] font-medium"
+                      >
+                        {recipientPhoneError}
+                      </p>
+                    ) : null}
                   </div>
                 </div>
 
@@ -2116,9 +2165,27 @@ export default function BuyerCheckoutPage() {
                   required
                   placeholder="081200000001"
                   value={recipientPhone}
-                  onChange={(e) => setRecipientPhone(e.target.value)}
-                  className="w-full rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 py-2.5 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--text-primary)]"
+                  aria-invalid={Boolean(phoneTouched && recipientPhoneError)}
+                  onChange={(e) => {
+                    setPhoneTouched(true)
+                    setRecipientPhone(e.target.value)
+                  }}
+                  onBlur={() => setPhoneTouched(true)}
+                  className={[
+                    'w-full rounded-[var(--radius-md)] border bg-[var(--bg-surface)] px-3 py-2.5 text-sm text-[var(--text-primary)] focus:outline-none focus:border-[var(--text-primary)]',
+                    phoneTouched && recipientPhoneError
+                      ? 'border-[var(--border-warning)]'
+                      : 'border-[var(--border-default)]',
+                  ].join(' ')}
                 />
+                {phoneTouched && recipientPhoneError ? (
+                  <p
+                    role="alert"
+                    className="text-[11px] leading-snug text-[var(--text-primary)] font-medium"
+                  >
+                    {recipientPhoneError}
+                  </p>
+                ) : null}
               </div>
             </div>
 

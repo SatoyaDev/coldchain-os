@@ -1,4 +1,108 @@
-import { formatWeight, roundWeight } from '../../utils/formatters'
+import {
+  DELIVERY_STATUS_LABELS,
+  formatWeight,
+  roundWeight,
+} from '../../utils/formatters'
+
+const SHORT_TRACKING_STEP_LABELS = {
+  MENUNGGU_NEGOSIASI: 'Menunggu negosiasi',
+  SEDANG_DISIAPKAN: 'Disiapkan',
+  SIAP_DIKIRIM: 'Siap dikirim',
+  SEDANG_DIKIRIM: 'Dikirim',
+  SELESAI: 'Selesai',
+  DIBATALKAN: 'Pesanan Dibatalkan',
+}
+
+/**
+ * Mengembalikan daftar langkah tracking_steps yang aman untuk dirender (termasuk
+ * 2 langkah untuk DIBATALKAN dan aman bila step.time null atau tidak ada).
+ */
+export function getOrderTrackingSteps(order) {
+  if (!order) {
+    return []
+  }
+
+  const rawSteps = Array.isArray(order.tracking_steps)
+    ? order.tracking_steps
+    : []
+
+  if (rawSteps.length > 0) {
+    return rawSteps.map((raw, idx) => {
+      const stepKey = raw?.step || `STEP_${idx}`
+      const defaultLabel =
+        DELIVERY_STATUS_LABELS[stepKey] ||
+        SHORT_TRACKING_STEP_LABELS[stepKey] ||
+        stepKey
+      const fullLabel =
+        typeof raw?.label === 'string' && raw.label.trim()
+          ? raw.label.trim()
+          : defaultLabel
+      const shortLabel =
+        stepKey === 'DIBATALKAN'
+          ? 'Pesanan Dibatalkan'
+          : SHORT_TRACKING_STEP_LABELS[stepKey] || fullLabel
+      const timeStr =
+        typeof raw?.time === 'string' && raw.time.trim()
+          ? raw.time.trim()
+          : null
+
+      return {
+        key: stepKey,
+        label: fullLabel,
+        shortLabel,
+        done: Boolean(raw?.done),
+        time: timeStr,
+        isCancelled: stepKey === 'DIBATALKAN',
+      }
+    })
+  }
+
+  const isPreOrder = order.order_type === 'PRE_ORDER'
+  if (order.delivery_status === 'DIBATALKAN') {
+    const firstKey = isPreOrder ? 'MENUNGGU_NEGOSIASI' : 'SEDANG_DISIAPKAN'
+    return [
+      {
+        key: firstKey,
+        label:
+          firstKey === 'MENUNGGU_NEGOSIASI'
+            ? 'Menunggu Negosiasi'
+            : DELIVERY_STATUS_LABELS.SEDANG_DISIAPKAN,
+        shortLabel: SHORT_TRACKING_STEP_LABELS[firstKey],
+        done: true,
+        time: null,
+        isCancelled: false,
+      },
+      {
+        key: 'DIBATALKAN',
+        label: DELIVERY_STATUS_LABELS.DIBATALKAN,
+        shortLabel: 'Pesanan Dibatalkan',
+        done: true,
+        time: null,
+        isCancelled: true,
+      },
+    ]
+  }
+
+  const fallbackKeys = isPreOrder
+    ? [
+        'MENUNGGU_NEGOSIASI',
+        'SEDANG_DISIAPKAN',
+        'SIAP_DIKIRIM',
+        'SEDANG_DIKIRIM',
+        'SELESAI',
+      ]
+    : ['SEDANG_DISIAPKAN', 'SIAP_DIKIRIM', 'SEDANG_DIKIRIM', 'SELESAI']
+
+  const currentIdx = fallbackKeys.indexOf(order.delivery_status)
+  return fallbackKeys.map((key, idx) => ({
+    key,
+    label: DELIVERY_STATUS_LABELS[key] || SHORT_TRACKING_STEP_LABELS[key] || key,
+    shortLabel: SHORT_TRACKING_STEP_LABELS[key] || key,
+    done: currentIdx >= 0 && idx <= currentIdx,
+    time: null,
+    isCancelled: false,
+  }))
+}
 
 const DISPLAY_TITLE_BY_PRODUCT_ID = {
   'CAT-PREM-A': 'Stroberi Premium Grade A',

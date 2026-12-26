@@ -55,8 +55,14 @@ export default function OfflineSaleModal({
     event.preventDefault()
 
     if (!isOfflineSaleAllowed) {
+      const hasApprovedTrip =
+        batch.trip_recommendation_id !== null &&
+        batch.trip_recommendation_id !== undefined &&
+        batch.trip_recommendation_id !== ''
       showToast(
-        'Penjualan offline hanya dapat dicatat untuk batch di HUB dengan stok bebas dan status Tersedia di Katalog atau Menunggu Logistik.',
+        hasApprovedTrip
+          ? 'Batch sudah masuk rencana pengiriman.'
+          : 'Penjualan offline hanya dapat dicatat untuk batch di HUB dengan stok bebas dan status Tersedia di Katalog atau Menunggu Logistik.',
         'error'
       )
       return

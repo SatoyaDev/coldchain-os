@@ -20,6 +20,7 @@ import Badge from '../../components/ui/Badge'
 import Button from '../../components/ui/Button'
 import DecisionCard from '../../components/ui/DecisionCard'
 import StatCard from '../../components/ui/StatCard'
+import CapacityWarningBanner from '../../components/hub/CapacityWarningBanner'
 
 const ROUTE_LABELS = {
   COLD_STORAGE: 'Cold Storage',
@@ -214,9 +215,19 @@ export default function HubDashboardPage() {
           return
         }
         setPendingPreOrders(
-          Array.isArray(negotiationOrders) ? negotiationOrders : []
+          Array.isArray(negotiationOrders)
+            ? negotiationOrders.filter(
+                (order) => order?.delivery_status === 'MENUNGGU_NEGOSIASI'
+              )
+            : []
         )
-        setPreparingOperations(Array.isArray(preparingOps) ? preparingOps : [])
+        setPreparingOperations(
+          Array.isArray(preparingOps)
+            ? preparingOps.filter(
+                (op) => op?.delivery_status === 'SEDANG_DISIAPKAN'
+              )
+            : []
+        )
       } catch (error) {
         if (!cancelled) {
           handleApiError(error, 'Gagal memuat antrean keputusan Beranda.')
@@ -400,6 +411,9 @@ export default function HubDashboardPage() {
 
     return preparingOperations
       .filter((op) => {
+        if (op.delivery_status !== 'SEDANG_DISIAPKAN') {
+          return false
+        }
         const rec = recById.get(op.trip_recommendation_id)
         const tripStatus = op.trip_status || rec?.status
         return ['DISETUJUI', 'BERJALAN'].includes(tripStatus)
@@ -735,6 +749,9 @@ export default function HubDashboardPage() {
     <>
       {/* Tampilan Mobile (< md) persis wireframe Beranda */}
       <div className="md:hidden space-y-4">
+        {/* Banner Peringatan Kapasitas Cold Storage (§5.8) */}
+        <CapacityWarningBanner message={environment?.capacity_warning} />
+
         {/* Grid 2x2 KPI Ringkas */}
         <section
           aria-label="Ringkasan Stok dan Lingkungan Mobile"
@@ -858,6 +875,9 @@ export default function HubDashboardPage() {
             Beranda
           </h1>
         </header>
+
+        {/* Banner Peringatan Kapasitas Cold Storage (§5.8) */}
+        <CapacityWarningBanner message={environment?.capacity_warning} />
 
         {/* 4 KPI StatCard Sejajar */}
         <section

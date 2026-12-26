@@ -14,6 +14,7 @@ import {
   formatWitaDate,
   formatWitaDateTime,
   formatWitaTime,
+  getOrderAllocationSummary,
 } from '../../utils/formatters'
 import Badge from '../../components/ui/Badge'
 import Button from '../../components/ui/Button'
@@ -235,6 +236,14 @@ export default function HubOperasionalPage() {
     }
   }, [handleApiError, refreshTrigger])
 
+  const orderMap = useMemo(() => {
+    const map = new Map()
+    orders.forEach((order) => {
+      map.set(order.order_id, order)
+    })
+    return map
+  }, [orders])
+
   const orderTypeMap = useMemo(() => {
     const map = new Map()
     orders.forEach((order) => {
@@ -242,6 +251,29 @@ export default function HubOperasionalPage() {
     })
     return map
   }, [orders])
+
+  // Kecualikan pesanan DIBATALKAN dan MENUNGGU_NEGOSIASI dari seluruh sub-menu Operasional
+  const operationalTasks = useMemo(
+    () =>
+      operations.filter((task) => {
+        if (
+          ![
+            'SEDANG_DISIAPKAN',
+            'SIAP_DIKIRIM',
+            'SEDANG_DIKIRIM',
+            'SELESAI',
+          ].includes(task?.delivery_status)
+        ) {
+          return false
+        }
+        const matchedOrder = orderMap.get(task.order_id)
+        if (matchedOrder?.delivery_status === 'DIBATALKAN') {
+          return false
+        }
+        return true
+      }),
+    [operations, orderMap]
+  )
 
   const batchMap = useMemo(() => {
     const map = new Map()
@@ -266,17 +298,17 @@ export default function HubOperasionalPage() {
       SEDANG_DIKIRIM: 0,
       SELESAI: 0,
     }
-    operations.forEach((task) => {
+    operationalTasks.forEach((task) => {
       if (Object.prototype.hasOwnProperty.call(counts, task.delivery_status)) {
         counts[task.delivery_status] += 1
       }
     })
     return counts
-  }, [operations])
+  }, [operationalTasks])
 
   const activeTasks = useMemo(
-    () => operations.filter((task) => task.delivery_status === activeTab),
-    [operations, activeTab]
+    () => operationalTasks.filter((task) => task.delivery_status === activeTab),
+    [operationalTasks, activeTab]
   )
 
   // Kelompokkan tugas berdasarkan trip_recommendation_id
@@ -542,12 +574,12 @@ export default function HubOperasionalPage() {
           <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-3">
             <div className="space-y-1">
               <h2 className="text-sm font-bold text-[var(--text-primary)]">
-                {operations.length === 0
+                {operationalTasks.length === 0
                   ? 'Belum ada rencana pengiriman yang disetujui'
                   : 'Tidak ada pesanan pada tab ini'}
               </h2>
               <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
-                {operations.length === 0
+                {operationalTasks.length === 0
                   ? 'Pesanan muncul di menu Operasional setelah rencana pengiriman disetujui. Buka halaman Rencana untuk meninjau draf AI.'
                   : activeTab === 'SEDANG_DISIAPKAN'
                     ? 'Semua pesanan pada rencana aktif sudah disiapkan atau sedang dikirim.'
@@ -558,7 +590,7 @@ export default function HubOperasionalPage() {
                         : 'Belum ada pesanan yang selesai dikonfirmasi pembeli.'}
               </p>
             </div>
-            {operations.length === 0 ? (
+            {operationalTasks.length === 0 ? (
               <Button
                 variant="primary"
                 size="sm"
@@ -643,6 +675,24 @@ export default function HubOperasionalPage() {
                           {formatMobileBatchLine(item, includeSource)}
                         </p>
                       ))}
+                      {(() => {
+                        const matchedOrder = orderMap.get(task.order_id)
+                        const allocSummary = matchedOrder
+                          ? getOrderAllocationSummary(matchedOrder)
+                          : null
+                        if (!allocSummary?.isPartialPreOrder) {
+                          return null
+                        }
+                        return (
+                          <p className="text-[11px] font-medium text-[var(--text-primary)]">
+                            Alokasi pre-order:{' '}
+                            {formatWeight(allocSummary.allocatedKg)} teralokasi
+                            dari {formatWeight(allocSummary.billableKg)} (
+                            {formatWeight(allocSummary.waitingBackfillKg)}{' '}
+                            menunggu stok)
+                          </p>
+                        )
+                      })()}
                     </div>
 
                     {/* Baris 3: Tujuan -> Penerima */}
@@ -845,12 +895,12 @@ export default function HubOperasionalPage() {
           <div className="rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-5 space-y-3">
             <div className="space-y-1">
               <h2 className="text-base font-bold text-[var(--text-primary)]">
-                {operations.length === 0
+                {operationalTasks.length === 0
                   ? 'Belum ada rencana pengiriman yang disetujui'
                   : 'Tidak ada pesanan pada tab ini'}
               </h2>
               <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
-                {operations.length === 0
+                {operationalTasks.length === 0
                   ? 'Pesanan baru muncul di menu Operasional setelah rencana pengiriman disetujui. Buka halaman Rencana untuk meninjau dan menyetujui draf rencana dari AI.'
                   : activeTab === 'SEDANG_DISIAPKAN'
                     ? 'Semua pesanan pada rencana aktif sudah disiapkan atau sedang dikirim.'
@@ -861,7 +911,7 @@ export default function HubOperasionalPage() {
                         : 'Belum ada pesanan yang selesai dikonfirmasi pembeli.'}
               </p>
             </div>
-            {operations.length === 0 ? (
+            {operationalTasks.length === 0 ? (
               <div>
                 <Button variant="primary" size="sm" to="/hub/rencana">
                   Buka Rencana Pengiriman
@@ -965,6 +1015,26 @@ export default function HubOperasionalPage() {
                                     </p>
                                   )
                                 })}
+                                {(() => {
+                                  const matchedOrder = orderMap.get(task.order_id)
+                                  const allocSummary = matchedOrder
+                                    ? getOrderAllocationSummary(matchedOrder)
+                                    : null
+                                  if (!allocSummary?.isPartialPreOrder) {
+                                    return null
+                                  }
+                                  return (
+                                    <p className="text-[11px] font-medium text-[var(--text-primary)]">
+                                      Teralokasi{' '}
+                                      {formatWeight(allocSummary.allocatedKg)} /{' '}
+                                      {formatWeight(allocSummary.billableKg)} (
+                                      {formatWeight(
+                                        allocSummary.waitingBackfillKg
+                                      )}{' '}
+                                      menunggu)
+                                    </p>
+                                  )
+                                })()}
                               </div>
                             </div>
 
@@ -1206,12 +1276,12 @@ export default function HubOperasionalPage() {
         <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 space-y-3">
           <div className="space-y-1">
             <h2 className="text-base font-bold text-[var(--text-primary)]">
-              {operations.length === 0
+              {operationalTasks.length === 0
                 ? 'Belum ada rencana pengiriman yang disetujui'
                 : 'Tidak ada pesanan pada tab ini'}
             </h2>
             <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
-              {operations.length === 0
+              {operationalTasks.length === 0
                 ? 'Pesanan baru muncul di menu Operasional setelah rencana pengiriman disetujui. Buka halaman Rencana untuk meninjau dan menyetujui draf rencana dari AI.'
                 : activeTab === 'SEDANG_DISIAPKAN'
                   ? 'Semua pesanan pada rencana aktif sudah disiapkan atau sedang dikirim.'
@@ -1222,7 +1292,7 @@ export default function HubOperasionalPage() {
                       : 'Belum ada pesanan yang selesai dikonfirmasi pembeli.'}
             </p>
           </div>
-          {operations.length === 0 ? (
+          {operationalTasks.length === 0 ? (
             <div>
               <Button variant="primary" size="sm" to="/hub/rencana">
                 Buka Rencana Pengiriman
@@ -1323,6 +1393,27 @@ export default function HubOperasionalPage() {
                                   </p>
                                 )
                               })}
+                              {(() => {
+                                const matchedOrder = orderMap.get(task.order_id)
+                                const allocSummary = matchedOrder
+                                  ? getOrderAllocationSummary(matchedOrder)
+                                  : null
+                                if (!allocSummary?.isPartialPreOrder) {
+                                  return null
+                                }
+                                return (
+                                  <p className="text-[11px] font-medium text-[var(--text-primary)]">
+                                    Alokasi pre-order:{' '}
+                                    {formatWeight(allocSummary.allocatedKg)}{' '}
+                                    teralokasi dari{' '}
+                                    {formatWeight(allocSummary.billableKg)} (
+                                    {formatWeight(
+                                      allocSummary.waitingBackfillKg
+                                    )}{' '}
+                                    menunggu stok)
+                                  </p>
+                                )
+                              })()}
                             </div>
                           </div>
 
@@ -1515,6 +1606,7 @@ export default function HubOperasionalPage() {
       {reweighTask ? (
         <ReweighModal
           task={reweighTask}
+          batchMap={batchMap}
           onClose={() => setReweighTask(null)}
           onSaved={triggerRefresh}
           showToast={showToast}

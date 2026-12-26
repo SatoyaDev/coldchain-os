@@ -8,11 +8,14 @@ import ordersData from '../data/orders.json'
 import weightLogsData from '../data/weightLogs.json'
 import {
   addDaysWita,
+  canCancelOrder,
   canRecordOfflineSale,
   formatRupiah,
+  getItemAllocatedKg,
   getUpdatePriceDisabledReason,
   roundHalfUp,
   roundWeight,
+  validateRecipientPhone,
 } from '../utils/formatters'
 
 export const API_BASE_URL =
@@ -71,6 +74,7 @@ const DOMAIN_PARAMS = {
   },
   baseline_food_loss_rate_percent: 25.0,
   baseline_farmer_price_per_kg: 30000,
+  cold_storage_warning_percent: 80,
 }
 
 const FORBIDDEN_CATALOG_FIELDS = [
@@ -354,22 +358,50 @@ function buildQueryString(params = {}) {
 }
 
 async function requestApi(endpoint, options = {}) {
+  const { headers = {}, ...restOptions } = options
+  const mergedHeaders = {
+    ...(restOptions.body !== undefined
+      ? { 'Content-Type': 'application/json' }
+      : {}),
+    ...headers,
+  }
+
   const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-    headers: {
-      'Content-Type': 'application/json',
-      ...options.headers,
-    },
-    ...options,
+    ...restOptions,
+    headers: mergedHeaders,
   })
 
   const payload = await response.json().catch(() => ({}))
 
   if (!response.ok) {
-    const detail =
-      typeof payload?.detail === 'string'
-        ? payload.detail
-        : 'Terjadi kesalahan saat menghubungi server ColdChain OS.'
-    throw createApiError(detail, response.status)
+    let detail = null
+    if (typeof payload?.detail === 'string' && payload.detail.trim()) {
+      detail = payload.detail.trim()
+    } else if (Array.isArray(payload?.detail) && payload.detail.length > 0) {
+      detail = payload.detail
+        .map((err) => {
+          if (typeof err === 'string') {
+            return err.trim()
+          }
+          if (typeof err?.msg === 'string') {
+            const loc = Array.isArray(err.loc)
+              ? err.loc.filter((part) => part !== 'body').join('.')
+              : ''
+            return loc ? `${loc}: ${err.msg}` : err.msg
+          }
+          return null
+        })
+        .filter(Boolean)
+        .join('; ')
+    } else if (typeof payload?.message === 'string' && payload.message.trim()) {
+      detail = payload.message.trim()
+    }
+
+    throw createApiError(
+      detail ||
+        `Terjadi kesalahan saat menghubungi server ColdChain OS (HTTP ${response.status}).`,
+      response.status
+    )
   }
 
   return payload
@@ -465,13 +497,17 @@ function computeColdStoragePhysicalUsedKg() {
     }
     total += Number(batch.available_kg || 0)
     mockState.orders.forEach((order) => {
-      if (order.delivery_status === 'SELESAI') {
+      if (
+        order.delivery_status === 'SELESAI' ||
+        order.delivery_status === 'DIBATALKAN'
+      ) {
         return
       }
       ;(order.items || []).forEach((item) => {
         ;(item.allocations || []).forEach((al) => {
           if (
             al.batch_id === batch.batch_id &&
+            Number(al.qty_kg || 0) > 0 &&
             !isOrderCargoLoadedFromColdStorage(order.order_id, batch.batch_id)
           ) {
             total += Number(al.qty_kg || 0)
@@ -483,9 +519,41 @@ function computeColdStoragePhysicalUsedKg() {
   return roundKg(total)
 }
 
+function computeColdStorageCapacityWarning() {
+  const csSim = mockState.environment.cold_storage_simulator
+  const capacityTotal = Number(csSim?.capacity_total_kg || 0)
+  if (capacityTotal <= 0) {
+    return null
+  }
+  const physicalUsed = computeColdStoragePhysicalUsedKg()
+  const pendingInboundToCs = mockState.batches
+    .filter(
+      (b) =>
+        b.storage_route === 'COLD_STORAGE' &&
+        b.current_location !== 'COLD_STORAGE' &&
+        ['MENUNGGU_LOGISTIK', 'DALAM_PENGIRIMAN_KE_COLD_STORAGE'].includes(
+          b.status
+        )
+    )
+    .reduce((sum, b) => sum + Number(b.weight_kg || 0), 0)
+
+  const committedKg = roundKg(physicalUsed + pendingInboundToCs)
+  const percent = roundHalfUp((committedKg / capacityTotal) * 100)
+  const remainingKg = roundKg(Math.max(0, capacityTotal - committedKg))
+
+  if (committedKg >= capacityTotal) {
+    return `Penyimpanan cold storage penuh: ${percent}% terpakai atau sudah dipesan. Batch baru tidak akan diangkut ke cold storage.`
+  }
+  if (percent >= DOMAIN_PARAMS.cold_storage_warning_percent) {
+    return `Penyimpanan cold storage hampir penuh: ${percent}% terpakai atau sudah dipesan (sisa ${remainingKg} kg).`
+  }
+  return null
+}
+
 function syncColdStorageCapacityUsed() {
   mockState.environment.cold_storage_simulator.capacity_used_kg =
     computeColdStoragePhysicalUsedKg()
+  mockState.environment.capacity_warning = computeColdStorageCapacityWarning()
   return mockState.environment.cold_storage_simulator.capacity_used_kg
 }
 
@@ -1023,6 +1091,33 @@ function buildRoutingRecommendation(batch) {
 
 function buildTrackingStepsForOrder(order) {
   const isPreOrder = order.order_type === 'PRE_ORDER'
+
+  // §5.6 [UBAH batal]: pesanan DIBATALKAN hanya memiliki 2 langkah (langkah awal lalu DIBATALKAN)
+  if (order.delivery_status === 'DIBATALKAN') {
+    const initialStep = isPreOrder
+      ? {
+          step: 'MENUNGGU_NEGOSIASI',
+          label: 'Menunggu Negosiasi',
+          done: true,
+          time: order.created_at ? getWitaClockHHMM(order.created_at) : null,
+        }
+      : {
+          step: 'SEDANG_DISIAPKAN',
+          label: 'Pesanan Sedang Disiapkan',
+          done: true,
+          time: order.created_at ? getWitaClockHHMM(order.created_at) : null,
+        }
+    return [
+      initialStep,
+      {
+        step: 'DIBATALKAN',
+        label: 'Pesanan Dibatalkan',
+        done: true,
+        time: order.cancelled_at ? getWitaClockHHMM(order.cancelled_at) : null,
+      },
+    ]
+  }
+
   const statusFlow = isPreOrder
     ? [
         { step: 'MENUNGGU_NEGOSIASI', label: 'Menunggu Negosiasi' },
@@ -1084,6 +1179,9 @@ function serializeOrder(order) {
   // Hapus field lama yang dihapus di v5.0 rev. 4 (BR-27)
   delete copy.farmer_receipt_preview_optional
 
+  copy.cancelled_at = copy.cancelled_at ?? null
+  copy.cancel_reason = copy.cancel_reason ?? null
+
   // whatsapp_url selalu dibangun saat serialisasi dan hanya terisi saat MENUNGGU_NEGOSIASI (§5.6)
   if (copy.delivery_status === 'MENUNGGU_NEGOSIASI') {
     copy.whatsapp_url = buildWhatsAppUrl(
@@ -1099,9 +1197,7 @@ function serializeOrder(order) {
 }
 
 function getOrderAllocatedQtyForItem(item) {
-  return roundKg(
-    (item.allocations || []).reduce((sum, al) => sum + Number(al.qty_kg || 0), 0)
-  )
+  return getItemAllocatedKg(item)
 }
 
 function isOrderFullyAllocated(order) {
@@ -1109,12 +1205,13 @@ function isOrderFullyAllocated(order) {
     return false
   }
   return order.items.every((item) => {
+    const allocated = getOrderAllocatedQtyForItem(item)
     const targetKg = roundKg(
       item.actual_qty_kg !== null && item.actual_qty_kg !== undefined
         ? item.actual_qty_kg
         : item.qty_kg
     )
-    return getOrderAllocatedQtyForItem(item) + 1e-6 >= targetKg
+    return allocated > 0 && allocated + 1e-6 >= targetKg
   })
 }
 
@@ -1174,7 +1271,7 @@ function buildCatalogFromBatches(requestedDeliveryDate = null) {
     }
     if (requestedDeliveryDate < todayStr) {
       throw createApiError(
-        'Tanggal kirim lebih awal dari lead time minimum kategori.',
+        'Tanggal kirim tidak boleh sebelum hari ini.',
         400
       )
     }
@@ -1358,11 +1455,14 @@ function isItemInActivePlan(type, id) {
 }
 
 function runPreOrderBackfill() {
+  const todayStr = getWitaDateOnly(getSimNow())
   const candidates = mockState.orders
     .filter(
       (o) =>
         o.order_type === 'PRE_ORDER' &&
         o.delivery_status === 'SEDANG_DISIAPKAN' &&
+        Boolean(o.delivery_date) &&
+        o.delivery_date >= todayStr &&
         !o.trip_recommendation_id &&
         !isItemInActivePlan('ORDER', o.order_id) &&
         !isOrderFullyAllocated(o)
@@ -1606,15 +1706,23 @@ function buildDeterministicTripPlan({
   })
 
   // 2. Pesanan (BR-11, BR-13, BR-20)
+  const todayStrForPlan = getWitaDateOnly(getSimNow())
   candidateOrders.forEach((order) => {
-    if (order.delivery_status === 'MENUNGGU_NEGOSIASI') {
+    if (
+      order.delivery_status === 'MENUNGGU_NEGOSIASI' ||
+      order.delivery_status === 'DIBATALKAN'
+    ) {
       return
     }
     if (!isOrderFullyAllocated(order)) {
+      const isOverdue =
+        Boolean(order.delivery_date) && order.delivery_date < todayStrForPlan
       unassignedItems.push({
         type: 'ORDER',
         id: order.order_id,
-        reason: 'Alokasi stok belum penuh (menunggu backfill stok).',
+        reason: isOverdue
+          ? 'Tanggal kirim sudah lewat; hubungi pembeli. Alokasi stok belum penuh.'
+          : 'Alokasi stok belum penuh (menunggu backfill stok).',
       })
       return
     }
@@ -2290,11 +2398,16 @@ export async function getHealth() {
 
 export async function getEnvironment() {
   if (!USE_MOCK_API) {
-    return requestApi('/api/environment')
+    const data = await requestApi('/api/environment')
+    return {
+      ...data,
+      capacity_warning: data?.capacity_warning ?? null,
+    }
   }
   evaluateRunningTrips()
   syncColdStorageCapacityUsed()
   const envCopy = cloneData(mockState.environment)
+  envCopy.capacity_warning = envCopy.capacity_warning ?? null
   if (envCopy?.weather_bmkg) {
     envCopy.weather_bmkg.attribution = envCopy.weather_bmkg.is_fallback_static
       ? null
@@ -2424,9 +2537,13 @@ export async function advanceTime(hoursInput) {
 
 export async function resetDemo() {
   if (!USE_MOCK_API) {
-    return requestApi('/api/demo/reset', {
+    const res = await requestApi('/api/demo/reset', {
       method: 'POST',
     })
+    // Reset juga state mock lokal untuk 5 endpoint S8 agar sinkron pada mode hybrid
+    mockState = createInitialMockState()
+    syncColdStorageCapacityUsed()
+    return res
   }
 
   mockState = createInitialMockState()
@@ -2717,9 +2834,10 @@ function batchHasActiveOrderAllocations(batchId) {
   return mockState.orders.some(
     (order) =>
       order.delivery_status !== 'SELESAI' &&
+      order.delivery_status !== 'DIBATALKAN' &&
       order.items.some((item) =>
         (item.allocations || []).some(
-          (al) => al.batch_id === batchId && al.qty_kg > 0
+          (al) => al.batch_id === batchId && Number(al.qty_kg || 0) > 0
         )
       )
   )
@@ -2923,6 +3041,13 @@ export async function recordOfflineSale(batchId, payload) {
   if (!batch) {
     throw createApiError(`Batch ${batchId} tidak ditemukan.`, 404)
   }
+  if (
+    batch.trip_recommendation_id !== null &&
+    batch.trip_recommendation_id !== undefined &&
+    batch.trip_recommendation_id !== ''
+  ) {
+    throw createApiError('Batch sudah masuk rencana pengiriman.', 400)
+  }
   if (batch.current_location !== 'HUB') {
     throw createApiError(
       'Penjualan offline hanya dapat dicatat untuk stok bebas yang berada di HUB.',
@@ -2931,7 +3056,7 @@ export async function recordOfflineSale(batchId, payload) {
   }
   if (!canRecordOfflineSale(batch)) {
     throw createApiError(
-      'Penjualan offline hanya dapat dicatat jika batch berada di HUB, memiliki stok bebas, dan berstatus TERSEDIA_DI_KATALOG atau MENUNGGU_LOGISTIK.',
+      'Penjualan offline hanya dapat dicatat jika batch berada di HUB, memiliki stok bebas, belum masuk rencana pengiriman, dan berstatus TERSEDIA_DI_KATALOG atau MENUNGGU_LOGISTIK.',
       400
     )
   }
@@ -2999,6 +3124,12 @@ export async function reweighBatch(batchId, payload) {
     throw createApiError(
       'Lokasi penimbangan harus HUB atau COLD_STORAGE.',
       422
+    )
+  }
+  if (recordedLocation !== batch.current_location) {
+    throw createApiError(
+      'Lokasi timbang tidak sesuai dengan lokasi batch saat ini.',
+      400
     )
   }
   if (
@@ -3083,6 +3214,24 @@ export async function reweighBatch(batchId, payload) {
     }
   }
 
+  if (matchedCargo) {
+    const cargoCurrentKg = roundKg(
+      matchedCargo.actual_qty_kg !== null &&
+        matchedCargo.actual_qty_kg !== undefined
+        ? matchedCargo.actual_qty_kg
+        : matchedCargo.qty_kg
+    )
+    if (Math.abs(expectedKg - cargoCurrentKg) > 1e-6) {
+      throw createApiError(
+        'Berat tercatat tidak sama dengan berat muatan.',
+        400
+      )
+    }
+    if (actualKg > cargoCurrentKg + 1e-6) {
+      throw createApiError('Berat aktual melebihi berat muatan.', 400)
+    }
+  }
+
   let updatedOrder = null
   let shortageKg
   const warnings = []
@@ -3095,6 +3244,12 @@ export async function reweighBatch(batchId, payload) {
     if (order.delivery_status === 'SELESAI') {
       throw createApiError(
         'Pesanan sudah SELESAI dan tidak dapat ditimbang ulang.',
+        400
+      )
+    }
+    if (order.delivery_status === 'DIBATALKAN') {
+      throw createApiError(
+        'Pesanan sudah DIBATALKAN dan tidak dapat ditimbang ulang.',
         400
       )
     }
@@ -3117,19 +3272,35 @@ export async function reweighBatch(batchId, payload) {
     }
 
     // BR-19 (c), (d), (e), (f): kurangi alokasi, JANGAN sentuh available_kg, tanpa top-up FEFO
+    const prevBillableItemKg = roundKg(
+      matchedItem.actual_qty_kg !== null &&
+        matchedItem.actual_qty_kg !== undefined
+        ? matchedItem.actual_qty_kg
+        : matchedItem.qty_kg
+    )
     matchedAlloc.qty_kg = roundKg(matchedAlloc.qty_kg - shrinkageKg)
     batch.total_shrinkage_kg = roundKg(batch.total_shrinkage_kg + shrinkageKg)
 
-    const totalActualItemKg = roundKg(
-      matchedItem.allocations.reduce((sum, a) => sum + a.qty_kg, 0)
+    const totalAllocatedItemKg = getOrderAllocatedQtyForItem(matchedItem)
+    const nextBillableItemKg = roundKg(
+      Math.max(totalAllocatedItemKg, prevBillableItemKg - shrinkageKg)
     )
-    matchedItem.actual_qty_kg = totalActualItemKg
+    matchedItem.actual_qty_kg = nextBillableItemKg
     recomputeOrderTotals(order)
 
-    shortageKg = roundKg(matchedItem.qty_kg - totalActualItemKg)
-    warnings.push(
-      `Pesanan ${order.order_id} menerima ${totalActualItemKg} kg dari ${matchedItem.qty_kg} kg dipesan (susut ${shrinkageKg} kg). Tagihan disesuaikan.`
+    shortageKg = roundKg(matchedItem.qty_kg - nextBillableItemKg)
+    const waitingBackfillKg = roundKg(
+      Math.max(0, nextBillableItemKg - totalAllocatedItemKg)
     )
+    if (order.order_type === 'PRE_ORDER' && waitingBackfillKg > 0.001) {
+      warnings.push(
+        `Pesanan ${order.order_id} mengalami susut ${shrinkageKg} kg (teralokasi ${totalAllocatedItemKg} kg, menunggu backfill ${waitingBackfillKg} kg dari ${matchedItem.qty_kg} kg dipesan). Tagihan disesuaikan.`
+      )
+    } else {
+      warnings.push(
+        `Pesanan ${order.order_id} menerima ${totalAllocatedItemKg} kg dari ${matchedItem.qty_kg} kg dipesan (susut ${shrinkageKg} kg). Tagihan disesuaikan.`
+      )
+    }
     updatedOrder = serializeOrder(order)
   } else {
     // BR-19 (b): stok bebas
@@ -3146,6 +3317,13 @@ export async function reweighBatch(batchId, payload) {
 
   if (matchedCargo) {
     matchedCargo.actual_qty_kg = actualKg
+  }
+
+  if (
+    batch.available_kg === 0 &&
+    !batchHasActiveOrderAllocations(batch.batch_id)
+  ) {
+    batch.status = 'HABIS_TERJUAL'
   }
 
   const log = {
@@ -3217,12 +3395,9 @@ export async function getAiRecommendations(filters = {}) {
 }
 
 export async function generateRecommendation(payload = {}) {
-  if (!USE_MOCK_API) {
-    return requestApi('/api/ai/recommendations/generate', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    })
-  }
+  // TODO(S8): sambungkan ke backend saat S8 siap
+  // Endpoint POST /api/ai/recommendations/generate belum tersedia di backend (irisan S8);
+  // tetap gunakan jalur mock lokal pada mode hybrid VITE_USE_MOCK=false.
 
   evaluateRunningTrips()
   mockState.batches.forEach(enrichDynamicBatchFields)
@@ -3384,12 +3559,9 @@ export async function generateRecommendation(payload = {}) {
 }
 
 export async function approveRecommendation(recommendationId) {
-  if (!USE_MOCK_API) {
-    return requestApi(
-      `/api/ai/recommendations/${encodeURIComponent(recommendationId)}/approve`,
-      { method: 'POST' }
-    )
-  }
+  // TODO(S8): sambungkan ke backend saat S8 siap
+  // Endpoint POST /api/ai/recommendations/{id}/approve belum tersedia di backend (irisan S8);
+  // tetap gunakan jalur mock lokal pada mode hybrid VITE_USE_MOCK=false.
 
   const rec = mockState.aiRecommendations.find(
     (r) => r.recommendation_id === recommendationId
@@ -3447,15 +3619,9 @@ export async function rejectRecommendation(recommendationId, payload) {
       ? payload.trim()
       : String(payload?.reason || '').trim()
 
-  if (!USE_MOCK_API) {
-    return requestApi(
-      `/api/ai/recommendations/${encodeURIComponent(recommendationId)}/reject`,
-      {
-        method: 'POST',
-        body: JSON.stringify({ reason }),
-      }
-    )
-  }
+  // TODO(S8): sambungkan ke backend saat S8 siap
+  // Endpoint POST /api/ai/recommendations/{id}/reject belum tersedia di backend (irisan S8);
+  // tetap gunakan jalur mock lokal pada mode hybrid VITE_USE_MOCK=false.
 
   if (!reason || reason.length > 300) {
     throw createApiError(
@@ -3628,14 +3794,9 @@ export async function rejectRecommendation(recommendationId, payload) {
 }
 
 export async function dispatchRecommendation(recommendationId) {
-  if (!USE_MOCK_API) {
-    return requestApi(
-      `/api/ai/recommendations/${encodeURIComponent(
-        recommendationId
-      )}/dispatch`,
-      { method: 'POST' }
-    )
-  }
+  // TODO(S8): sambungkan ke backend saat S8 siap
+  // Endpoint POST /api/ai/recommendations/{id}/dispatch belum tersedia di backend (irisan S8);
+  // tetap gunakan jalur mock lokal pada mode hybrid VITE_USE_MOCK=false.
 
   const rec = mockState.aiRecommendations.find(
     (r) => r.recommendation_id === recommendationId
@@ -3715,10 +3876,9 @@ export async function dispatchRecommendation(recommendationId) {
 }
 
 export async function getOperations(filters = {}) {
-  if (!USE_MOCK_API) {
-    const query = buildQueryString(filters)
-    return requestApi(`/api/operations${query}`)
-  }
+  // TODO(S8): sambungkan ke backend saat S8 siap
+  // Endpoint GET /api/operations belum tersedia di backend (irisan S8);
+  // tetap gunakan jalur mock lokal pada mode hybrid VITE_USE_MOCK=false.
 
   evaluateRunningTrips()
 
@@ -3741,7 +3901,15 @@ export async function getOperations(filters = {}) {
 
     ;(rec.order_ids || []).forEach((orderId) => {
       const order = getOrderById(orderId)
-      if (!order) {
+      if (
+        !order ||
+        ![
+          'SEDANG_DISIAPKAN',
+          'SIAP_DIKIRIM',
+          'SEDANG_DIKIRIM',
+          'SELESAI',
+        ].includes(order.delivery_status)
+      ) {
         return
       }
       if (
@@ -3872,8 +4040,9 @@ export async function createOrder(payload) {
   if (!recipientName) {
     throw createApiError('Nama penerima tidak boleh kosong.', 422)
   }
-  if (!recipientPhone) {
-    throw createApiError('Nomor telepon penerima tidak boleh kosong.', 422)
+  const phoneError = validateRecipientPhone(recipientPhone)
+  if (phoneError) {
+    throw createApiError(phoneError, 422)
   }
   if (!isValidDateString(requestedDate)) {
     throw createApiError(
@@ -3972,6 +4141,8 @@ export async function createOrder(payload) {
       arrived_at: null,
       received_at: null,
       receipt_notes: null,
+      cancelled_at: null,
+      cancel_reason: null,
       negotiation_notes: null,
       whatsapp_draft_message: draftMsg,
       whatsapp_url: null,
@@ -4059,6 +4230,8 @@ export async function createOrder(payload) {
     arrived_at: null,
     received_at: null,
     receipt_notes: null,
+    cancelled_at: null,
+    cancel_reason: null,
     negotiation_notes: null,
     whatsapp_draft_message: null,
     whatsapp_url: null,
@@ -4323,6 +4496,125 @@ export async function confirmOrderReceipt(orderId, payload = {}) {
   })
 
   syncColdStorageCapacityUsed()
+  return serializeOrder(order)
+}
+
+export async function cancelOrder(orderId, reasonInput) {
+  const rawReason =
+    typeof reasonInput === 'object' && reasonInput !== null
+      ? reasonInput.reason
+      : reasonInput
+  const trimmedReason =
+    rawReason !== undefined && rawReason !== null ? String(rawReason).trim() : ''
+
+  if (trimmedReason.length > 500) {
+    throw createApiError('Alasan pembatalan maksimal 500 karakter.', 422)
+  }
+
+  if (!USE_MOCK_API) {
+    const options = { method: 'POST' }
+    if (trimmedReason) {
+      options.body = JSON.stringify({ reason: trimmedReason })
+    }
+    return requestApi(`/api/orders/${encodeURIComponent(orderId)}/cancel`, options)
+  }
+
+  evaluateRunningTrips()
+
+  const order = getOrderById(orderId)
+  if (!order) {
+    throw createApiError(`Pesanan ${orderId} tidak ditemukan.`, 404)
+  }
+
+  if (!canCancelOrder(order)) {
+    throw createApiError(
+      'Pesanan tidak bisa dibatalkan: sudah siap dikirim, masuk rencana pengiriman, selesai, atau sudah dibatalkan.',
+      400
+    )
+  }
+
+  // Kembalikan stok teralokasi ke available_kg batch asal; baris allocations tetap ada dengan qty_kg: 0 (§5.6, BR-19)
+  ;(order.items || []).forEach((item) => {
+    ;(item.allocations || []).forEach((al) => {
+      const qty = roundKg(al.qty_kg || 0)
+      if (qty > 0) {
+        const batch = getBatchById(al.batch_id)
+        if (batch) {
+          batch.available_kg = roundKg(Number(batch.available_kg || 0) + qty)
+          if (batch.status === 'HABIS_TERJUAL' && batch.available_kg > 0) {
+            batch.status = 'TERSEDIA_DI_KATALOG'
+          }
+          enrichDynamicBatchFields(batch)
+        }
+        al.qty_kg = 0
+      }
+    })
+  })
+
+  // total_amount dan payment_status tidak diubah (§5.6)
+  order.delivery_status = 'DIBATALKAN'
+  order.cancelled_at = getSimNow()
+  order.cancel_reason = trimmedReason || null
+  order.whatsapp_draft_message = null
+  order.whatsapp_url = null
+  order.tracking_steps = buildTrackingStepsForOrder(order)
+
+  // Lepaskan pesanan dari draf rencana yang belum disetujui, lalu susun ulang draf
+  mockState.aiRecommendations = mockState.aiRecommendations
+    .map((rec) => {
+      if (
+        !['MENUNGGU_PERSETUJUAN', 'DIREVISI_AI'].includes(rec.status) ||
+        !(rec.order_ids || []).includes(order.order_id)
+      ) {
+        return rec
+      }
+      const remainingOrderIds = (rec.order_ids || []).filter(
+        (id) => id !== order.order_id
+      )
+      const remainingBatches = mockState.batches.filter(
+        (b) =>
+          (rec.batch_ids || []).includes(b.batch_id) &&
+          ['MENUNGGU_LOGISTIK', 'DIALOKASIKAN_EKSPOR'].includes(b.status)
+      )
+      const remainingOrders = mockState.orders.filter(
+        (o) =>
+          remainingOrderIds.includes(o.order_id) &&
+          ['SEDANG_DISIAPKAN', 'SIAP_DIKIRIM'].includes(o.delivery_status)
+      )
+      const rebuilt = buildDeterministicTripPlan({
+        tripDate: rec.trip_date,
+        candidateBatches: remainingBatches,
+        candidateOrders: remainingOrders,
+        departureTimeOverride: rec.departure_time,
+        createdBy: rec.created_by || 'SISTEM',
+        trigger: 'PESANAN',
+      })
+      if (!rebuilt) {
+        return null
+      }
+      rec.batch_ids = rebuilt.batch_ids
+      rec.order_ids = rebuilt.order_ids
+      rec.vehicle = rebuilt.vehicle
+      rec.estimated_return_time = rebuilt.estimated_return_time
+      rec.stops = rebuilt.stops
+      rec.metrics = rebuilt.metrics
+      rec.ai_explanation = rebuilt.ai_explanation
+      rec.warnings = rebuilt.warnings
+      rec.unassigned_items = rebuilt.unassigned_items
+      rec.tool_calls = rebuilt.tool_calls
+      rec.discussion_history.push({
+        role: 'AI',
+        message: `Draf diperbarui otomatis setelah pembatalan pesanan ${order.order_id}.`,
+        timestamp: getSimNow(),
+      })
+      return rec
+    })
+    .filter(Boolean)
+
+  runPreOrderBackfill()
+  syncAutomaticTripDraft('PESANAN')
+  syncColdStorageCapacityUsed()
+
   return serializeOrder(order)
 }
 

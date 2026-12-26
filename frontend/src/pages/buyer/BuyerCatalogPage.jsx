@@ -56,6 +56,7 @@ export default function BuyerCatalogPage() {
   )
   const [products, setProducts] = useState([])
   const [loadingCatalog, setLoadingCatalog] = useState(true)
+  const [catalogDateError, setCatalogDateError] = useState(null)
   const [qtyInputs, setQtyInputs] = useState({})
   const [useAutoDeliveryDate, setUseAutoDeliveryDate] = useState(true)
 
@@ -65,6 +66,7 @@ export default function BuyerCatalogPage() {
 
     async function syncEnvironmentAndCatalog() {
       setLoadingCatalog(true)
+      setCatalogDateError(null)
       try {
         const envData = await getEnvironment()
         if (cancelled) {
@@ -75,13 +77,14 @@ export default function BuyerCatalogPage() {
         setTodayStr(currentToday)
 
         const defaultDate = simNow ? addDaysWita(simNow, 2) : ''
-        const dateToQuery =
-          selectedDeliveryDate &&
-          (!currentToday || selectedDeliveryDate >= currentToday)
+        const dateToQuery = useAutoDeliveryDate
+          ? selectedDeliveryDate &&
+            (!currentToday || selectedDeliveryDate >= currentToday)
             ? selectedDeliveryDate
             : defaultDate
+          : selectedDeliveryDate || defaultDate
 
-        if (dateToQuery && dateToQuery !== selectedDeliveryDate) {
+        if (useAutoDeliveryDate && dateToQuery && dateToQuery !== selectedDeliveryDate) {
           setSelectedDeliveryDate(dateToQuery)
         }
 
@@ -119,7 +122,13 @@ export default function BuyerCatalogPage() {
         })
       } catch (error) {
         if (!cancelled) {
-          handleApiError(error, 'Gagal memuat data katalog stroberi.')
+          const detail = handleApiError(
+            error,
+            'Gagal memuat data katalog stroberi.'
+          )
+          if (error?.status === 400) {
+            setCatalogDateError(detail)
+          }
         }
       } finally {
         if (!cancelled) {
@@ -172,8 +181,33 @@ export default function BuyerCatalogPage() {
 
   const handleDateChange = (event) => {
     const nextDate = event.target.value
+    setCatalogDateError(null)
+    if (!nextDate) {
+      setUseAutoDeliveryDate(true)
+      return
+    }
     setUseAutoDeliveryDate(false)
     setSelectedDeliveryDate(nextDate)
+  }
+
+  const handleResetToValidDate = () => {
+    setCatalogDateError(null)
+    setUseAutoDeliveryDate(true)
+    if (todayStr) {
+      setSelectedDeliveryDate(addDaysWita(todayStr, 2))
+    }
+  }
+
+  const isLeadTimeUnmetForProduct = (product) => {
+    if (useAutoDeliveryDate || !selectedDeliveryDate || !todayStr) {
+      return false
+    }
+    const leadDays = Number(product?.min_lead_time_days || 0)
+    if (leadDays <= 0) {
+      return false
+    }
+    const earliest = addDaysWita(todayStr, leadDays)
+    return Boolean(earliest) && selectedDeliveryDate < earliest
   }
 
   const handleMobileDateChange = (event) => {
@@ -211,11 +245,11 @@ export default function BuyerCatalogPage() {
 
   const handleAddToCart = (product) => {
     const avail = Number(product.available_stock_kg || 0)
-    const isPremium = product.tier === 'PREMIUM'
+    const canPreOrder = product.preorder_allowed ?? product.tier === 'PREMIUM'
     if (avail <= 0) {
       showToast(
-        isPremium
-          ? 'Stok sedang habis untuk tanggal kirim ini. Ajukan lewat Pre-Order.'
+        canPreOrder
+          ? 'Stok tidak tersedia untuk tanggal kirim ini. Ajukan lewat Pre-Order.'
           : 'Stok Flash Sale habis untuk tanggal kirim ini.',
         'error'
       )
@@ -230,7 +264,7 @@ export default function BuyerCatalogPage() {
 
     if (parsedQty > avail) {
       showToast(
-        isPremium
+        canPreOrder
           ? `Jumlah melebihi stok tersedia (${formatWeight(
               avail
             )}). Kurangi jumlah atau ajukan Pre-Order.`
@@ -288,6 +322,22 @@ export default function BuyerCatalogPage() {
             Stok yang tampil layak jual pada tanggal kirim. Lead time mengikuti
             kategori.
           </p>
+
+          {catalogDateError ? (
+            <div
+              role="alert"
+              className="rounded-xl border border-[var(--border-warning)] bg-[var(--bg-warning-subtle)] px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-[var(--text-primary)]"
+            >
+              <span>{catalogDateError}</span>
+              <button
+                type="button"
+                onClick={handleResetToValidDate}
+                className="font-semibold underline shrink-0"
+              >
+                Reset
+              </button>
+            </div>
+          ) : null}
         </section>
 
         {/* Grid 2 Kolom Kartu Produk Mobile */}
@@ -314,7 +364,9 @@ export default function BuyerCatalogPage() {
             {products.map((product) => {
               const availKg = Number(product.available_stock_kg || 0)
               const isOutOfStock = availKg <= 0
-              const isPremium = product.tier === 'PREMIUM'
+              const canPreOrder =
+                product.preorder_allowed ?? product.tier === 'PREMIUM'
+              const leadTimeUnmet = isLeadTimeUnmetForProduct(product)
               const mobileTitle = formatMobileCatalogTitle(product)
               const shelfLifeText =
                 product.min_remaining_shelf_life_hours !== null &&
@@ -358,9 +410,11 @@ export default function BuyerCatalogPage() {
                     {/* Subteks Stok & Kesegaran */}
                     <p className="text-[11px] leading-snug text-[var(--text-secondary)]">
                       {isOutOfStock
-                        ? isPremium
-                          ? 'Stok habis untuk tanggal ini.'
-                          : 'Stok Flash Sale habis untuk tanggal ini.'
+                        ? leadTimeUnmet
+                          ? `Tidak tersedia untuk tanggal ini (lead time H+${product.min_lead_time_days}).`
+                          : canPreOrder
+                            ? 'Stok habis untuk tanggal ini.'
+                            : 'Stok Flash Sale habis untuk tanggal ini.'
                         : `Stok ${formatWeight(availKg)} · segar ± ${shelfLifeText}`}
                     </p>
                   </div>
@@ -378,7 +432,7 @@ export default function BuyerCatalogPage() {
                       {isOutOfStock ? 'Stok Habis' : '+ Keranjang'}
                     </Button>
 
-                    {isOutOfStock && isPremium ? (
+                    {isOutOfStock && canPreOrder ? (
                       <p className="text-[11px] text-[var(--text-secondary)] leading-snug text-center">
                         <Link
                           to="/pembeli/checkout?mode=PRE_ORDER"
@@ -458,6 +512,22 @@ export default function BuyerCatalogPage() {
             Stok yang tampil hanya yang masih layak jual pada tanggal kirim
             pilihan Anda. Lead time mengikuti kategori produk.
           </p>
+
+          {catalogDateError ? (
+            <div
+              role="alert"
+              className="rounded-xl border border-[var(--border-warning)] bg-[var(--bg-warning-subtle)] px-4 py-2.5 flex items-center justify-between gap-3 text-xs text-[var(--text-primary)]"
+            >
+              <span>{catalogDateError}</span>
+              <button
+                type="button"
+                onClick={handleResetToValidDate}
+                className="font-semibold underline shrink-0"
+              >
+                Kembali ke tanggal valid
+              </button>
+            </div>
+          ) : null}
         </header>
 
         {/* Banner Simulasi Monokrom */}
@@ -605,9 +675,12 @@ export default function BuyerCatalogPage() {
                     </div>
 
                     {isOutOfStock ? (
-                      product.tier === 'PREMIUM' ? (
+                      (product.preorder_allowed ??
+                      product.tier === 'PREMIUM') ? (
                         <p className="text-[11px] text-[var(--text-secondary)] leading-snug">
-                          Stok habis untuk tanggal ini.{' '}
+                          {isLeadTimeUnmetForProduct(product)
+                            ? `Tidak tersedia untuk tanggal ini (lead time minimal H+${product.min_lead_time_days}). `
+                            : 'Stok habis untuk tanggal ini. '}
                           <Link
                             to="/pembeli/checkout?mode=PRE_ORDER"
                             className="underline font-medium text-[var(--text-primary)]"
@@ -708,6 +781,22 @@ export default function BuyerCatalogPage() {
           Stok yang tampil hanya yang masih layak jual pada tanggal kirim
           pilihan Anda. Lead time mengikuti kategori produk.
         </p>
+
+        {catalogDateError ? (
+          <div
+            role="alert"
+            className="rounded-[var(--radius-md)] border border-[var(--border-warning)] bg-[var(--bg-warning-subtle)] px-4 py-2.5 flex items-center justify-between gap-3 text-xs sm:text-sm text-[var(--text-primary)]"
+          >
+            <span>{catalogDateError}</span>
+            <button
+              type="button"
+              onClick={handleResetToValidDate}
+              className="font-semibold underline shrink-0"
+            >
+              Kembali ke tanggal valid
+            </button>
+          </div>
+        ) : null}
       </header>
 
       {/* Bar Info Pembayaran Disimulasikan */}
@@ -838,9 +927,11 @@ export default function BuyerCatalogPage() {
                   </Button>
 
                   {isOutOfStock ? (
-                    product.tier === 'PREMIUM' ? (
+                    (product.preorder_allowed ?? product.tier === 'PREMIUM') ? (
                       <p className="text-[11px] text-[var(--text-secondary)] leading-snug">
-                        Stok habis untuk tanggal ini.{' '}
+                        {isLeadTimeUnmetForProduct(product)
+                          ? `Tidak tersedia untuk tanggal ini (lead time minimal H+${product.min_lead_time_days}). `
+                          : 'Stok habis untuk tanggal ini. '}
                         <Link
                           to="/pembeli/checkout?mode=PRE_ORDER"
                           className="underline font-medium text-[var(--text-primary)]"

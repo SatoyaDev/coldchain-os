@@ -1202,15 +1202,26 @@ export default function HubRencanaPage() {
                       <li key={idx}>{warning}</li>
                     ))}
                   </ul>
-                ) : (
+                ) : !(
+                    Array.isArray(selectedRec.unassigned_items) &&
+                    selectedRec.unassigned_items.length > 0
+                  ) ? (
                   <p className="text-[var(--text-secondary)]">
                     Tidak ada peringatan.
                   </p>
-                )}
+                ) : null}
 
                 {Array.isArray(selectedRec.unassigned_items) &&
                 selectedRec.unassigned_items.length > 0 ? (
-                  <div className="pt-1 mt-1 border-t border-[var(--border-default)] space-y-1">
+                  <div
+                    className={[
+                      'space-y-1',
+                      Array.isArray(selectedRec.warnings) &&
+                      selectedRec.warnings.length > 0
+                        ? 'pt-1 mt-1 border-t border-[var(--border-default)]'
+                        : '',
+                    ].join(' ')}
+                  >
                     <p className="font-semibold">
                       Item belum tertampung (
                       {selectedRec.unassigned_items.length}):
@@ -1927,15 +1938,26 @@ export default function HubRencanaPage() {
                           <li key={`tablet-warn-${idx}`}>{warning}</li>
                         ))}
                       </ul>
-                    ) : (
+                    ) : !(
+                        Array.isArray(selectedRec.unassigned_items) &&
+                        selectedRec.unassigned_items.length > 0
+                      ) ? (
                       <p className="text-[var(--text-secondary)]">
                         Tidak ada peringatan.
                       </p>
-                    )}
+                    ) : null}
 
                     {Array.isArray(selectedRec.unassigned_items) &&
                     selectedRec.unassigned_items.length > 0 ? (
-                      <div className="pt-1.5 mt-1.5 border-t border-[var(--border-default)] space-y-1">
+                      <div
+                        className={[
+                          'space-y-1',
+                          Array.isArray(selectedRec.warnings) &&
+                          selectedRec.warnings.length > 0
+                            ? 'pt-1.5 mt-1.5 border-t border-[var(--border-default)]'
+                            : '',
+                        ].join(' ')}
+                      >
                         <p className="font-semibold">
                           Item belum tertampung (
                           {selectedRec.unassigned_items.length}):
@@ -2477,15 +2499,26 @@ export default function HubRencanaPage() {
                         <li key={idx}>{warning}</li>
                       ))}
                     </ul>
-                  ) : (
+                  ) : !(
+                      Array.isArray(selectedRec.unassigned_items) &&
+                      selectedRec.unassigned_items.length > 0
+                    ) ? (
                     <p className="text-[var(--text-secondary)]">
                       Tidak ada peringatan.
                     </p>
-                  )}
+                  ) : null}
 
                   {Array.isArray(selectedRec.unassigned_items) &&
                   selectedRec.unassigned_items.length > 0 ? (
-                    <div className="pt-1.5 mt-1.5 border-t border-[var(--border-default)] space-y-1">
+                    <div
+                      className={[
+                        'space-y-1',
+                        Array.isArray(selectedRec.warnings) &&
+                        selectedRec.warnings.length > 0
+                          ? 'pt-1.5 mt-1.5 border-t border-[var(--border-default)]'
+                          : '',
+                      ].join(' ')}
+                    >
                       <p className="font-semibold">
                         Item belum tertampung ({selectedRec.unassigned_items.length}):
                       </p>

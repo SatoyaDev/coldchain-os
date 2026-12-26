@@ -13,6 +13,7 @@ import {
   formatRupiah,
   formatWeight,
   formatWitaDate,
+  getItemAllocatedKg,
   roundWeight,
 } from '../../utils/formatters'
 import Badge from '../../components/ui/Badge'
@@ -289,14 +290,11 @@ function NegotiationOrderWorkspace({
         (sum, it) => sum + Number(it.qty_kg || 0),
         0
       )
-      const totalAllocatedKg = (updatedOrder?.items || []).reduce(
-        (sum, it) =>
-          sum +
-          (it.allocations || []).reduce(
-            (sub, al) => sub + Number(al.qty_kg || 0),
-            0
-          ),
-        0
+      const totalAllocatedKg = roundWeight(
+        (updatedOrder?.items || []).reduce(
+          (sum, it) => sum + getItemAllocatedKg(it),
+          0
+        )
       )
 
       const isPartial = totalAllocatedKg + 0.001 < totalAgreedKg

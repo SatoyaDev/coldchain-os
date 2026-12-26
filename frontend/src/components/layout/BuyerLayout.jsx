@@ -34,9 +34,11 @@ export default function BuyerLayout() {
     location.pathname.startsWith('/pembeli/pesanan/')
 
   const mobilePageTitle = isOrdersRoute ? 'Pesanan Saya' : 'E-Katalog'
-  const mobileOrderCount = Array.isArray(orders) ? orders.length : 0
+  const activeOrderCount = Array.isArray(orders)
+    ? orders.filter((order) => order?.delivery_status !== 'DIBATALKAN').length
+    : 0
   const mobilePageSubtitle = isOrdersRoute
-    ? `${mobileOrderCount} pesanan`
+    ? `${activeOrderCount} pesanan aktif`
     : 'Stroberi Bedugul'
 
   const mainClassName = isMobileFocusRoute

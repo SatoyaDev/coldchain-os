@@ -14,6 +14,7 @@ import {
 import AiBadge from '../../components/ui/AiBadge'
 import Badge from '../../components/ui/Badge'
 import Button from '../../components/ui/Button'
+import CapacityWarningBanner from '../../components/hub/CapacityWarningBanner'
 import AdvisoryChoiceSheet from '../../components/hub/stok/AdvisoryChoiceSheet'
 import BatchDetailModal from '../../components/hub/stok/BatchDetailModal'
 import OfflineSaleModal from '../../components/hub/stok/OfflineSaleModal'
@@ -195,6 +196,7 @@ function getMobileBottomStatusText(batch) {
  */
 export default function HubStokPage() {
   const {
+    environment,
     batches,
     loading,
     triggerRefresh,
@@ -393,6 +395,9 @@ export default function HubStokPage() {
             )
           })}
         </div>
+
+        {/* Banner Peringatan Kapasitas Cold Storage (§5.8) */}
+        <CapacityWarningBanner message={environment?.capacity_warning} />
 
         {/* Banner Advisory Batas Simpan Mobile (BR-22) */}
         {advisoryBatches.length > 0 ? (
@@ -631,6 +636,9 @@ export default function HubStokPage() {
             )
           })}
         </div>
+
+        {/* Banner Peringatan Kapasitas Cold Storage (§5.8) */}
+        <CapacityWarningBanner message={environment?.capacity_warning} />
 
         {/* Banner Advisory AI Tablet (BR-22) */}
         {advisoryBatches.length > 0 ? (
@@ -969,6 +977,9 @@ export default function HubStokPage() {
           })}
         </div>
       </header>
+
+      {/* Banner Peringatan Kapasitas Cold Storage (§5.8) */}
+      <CapacityWarningBanner message={environment?.capacity_warning} />
 
       {/* Banner Advisory Batas Simpan di Hub (BR-22) */}
       {advisoryBatches.length > 0 ? (

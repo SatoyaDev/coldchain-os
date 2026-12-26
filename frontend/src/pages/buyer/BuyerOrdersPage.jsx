@@ -1,9 +1,21 @@
 import { Fragment, useEffect, useState } from 'react'
-import { Check } from 'lucide-react'
+import { Check, X } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
 import { useCart } from '../../context/CartContext'
-import { confirmOrderReceipt, getOrders, resetDemo } from '../../services/api'
-import { formatRupiah, formatWeight } from '../../utils/formatters'
+import {
+  cancelOrder,
+  confirmOrderReceipt,
+  getOrders,
+  resetDemo,
+} from '../../services/api'
+import {
+  DELIVERY_STATUS_LABELS,
+  canCancelOrder,
+  formatRupiah,
+  formatWeight,
+  formatWitaDateTime,
+  getOrderAllocationSummary,
+} from '../../utils/formatters'
 import Badge from '../../components/ui/Badge'
 import Button from '../../components/ui/Button'
 import SimulatedPaymentBar from '../../components/buyer/SimulatedPaymentBar'
@@ -13,22 +25,8 @@ import {
   copyTextToClipboard,
   formatShortDayMonth,
   formatShortProductLabel,
+  getOrderTrackingSteps,
 } from '../../components/buyer/buyerHelpers'
-
-const REGULER_STEPS = [
-  { key: 'SEDANG_DISIAPKAN', label: 'Disiapkan' },
-  { key: 'SIAP_DIKIRIM', label: 'Siap dikirim' },
-  { key: 'SEDANG_DIKIRIM', label: 'Dikirim' },
-  { key: 'SELESAI', label: 'Selesai' },
-]
-
-const PRE_ORDER_STEPS = [
-  { key: 'MENUNGGU_NEGOSIASI', label: 'Menunggu negosiasi' },
-  { key: 'SEDANG_DISIAPKAN', label: 'Disiapkan' },
-  { key: 'SIAP_DIKIRIM', label: 'Siap dikirim' },
-  { key: 'SEDANG_DIKIRIM', label: 'Dikirim' },
-  { key: 'SELESAI', label: 'Selesai' },
-]
 
 function buildOrderSubtitle(order) {
   const buyerLabel =
@@ -59,7 +57,11 @@ function buildOrderSubtitle(order) {
   }
 
   let dateFragment
-  if (order.delivery_status === 'SELESAI' && order.received_at) {
+  if (order.delivery_status === 'DIBATALKAN') {
+    dateFragment = order.cancelled_at
+      ? `dibatalkan ${formatShortDayMonth(order.cancelled_at)}`
+      : 'dibatalkan'
+  } else if (order.delivery_status === 'SELESAI' && order.received_at) {
     dateFragment = `diterima ${formatShortDayMonth(order.received_at)}`
   } else if (
     order.delivery_status === 'MENUNGGU_NEGOSIASI' ||
@@ -107,7 +109,7 @@ const MOBILE_STATUS_PILL_LABELS = {
   SIAP_DIKIRIM: 'SIAP DIKIRIM',
   SEDANG_DIKIRIM: 'DIKIRIM',
   SELESAI: 'SELESAI',
-  DIBATALKAN: 'DIBATALKAN',
+  DIBATALKAN: 'PESANAN DIBATALKAN',
 }
 
 function getMobileOrderCompactItems(order) {
@@ -162,7 +164,9 @@ function buildMobileOrderSummary(order) {
   }
 
   if (order.delivery_status === 'DIBATALKAN') {
-    return `${compactItems} · dibatalkan`
+    return order.cancelled_at
+      ? `${compactItems} · dibatalkan ${formatShortDayMonth(order.cancelled_at)}`
+      : `${compactItems} · dibatalkan`
   }
 
   return compactItems
@@ -253,22 +257,29 @@ export default function BuyerOrdersPage() {
     }
   }
 
-  const handleCancelOrderClick = (orderId) => {
-    showToast(
-      `Pembatalan pesanan (${orderId}) tidak termasuk dalam cakupan API MVP saat ini.`,
-      'info',
-      5000
-    )
-  }
-
-  const handleConfirmCancelMobile = (order) => {
+  const handleConfirmCancelOrder = async (order, reasonText = '') => {
     if (!order) {
       return
     }
     setCancellingOrderId(order.order_id)
     try {
-      handleCancelOrderClick(order.order_id)
+      const updatedOrder = await cancelOrder(
+        order.order_id,
+        reasonText ? reasonText : undefined
+      )
+      setOrders((prev) =>
+        prev.map((item) =>
+          item.order_id === order.order_id ? updatedOrder : item
+        )
+      )
       setCancelTargetOrder(null)
+      showToast(
+        `Pesanan ${order.order_id} berhasil dibatalkan. Stok teralokasi telah dikembalikan.`,
+        'success'
+      )
+      await triggerRefresh()
+    } catch (error) {
+      handleApiError(error, 'Gagal membatalkan pesanan.')
     } finally {
       setCancellingOrderId(null)
     }
@@ -375,8 +386,11 @@ export default function BuyerOrdersPage() {
               const isShippingArrived = isShipping && order.arrived_at != null
               const isWaitingNegotiation =
                 order.delivery_status === 'MENUNGGU_NEGOSIASI'
-              const isPreparing = order.delivery_status === 'SEDANG_DISIAPKAN'
               const isCancelled = order.delivery_status === 'DIBATALKAN'
+              const isCancellable = canCancelOrder(order)
+              const allocSummary = getOrderAllocationSummary(order)
+              const cancelReason =
+                order.cancel_reason || order.cancellation_reason || null
 
               return (
                 <article
@@ -414,9 +428,17 @@ export default function BuyerOrdersPage() {
 
                   {/* Baris 3: Progress bar bersegmen atau keterangan dibatalkan */}
                   {isCancelled ? (
-                    <p className="text-xs text-[var(--text-secondary)]">
-                      Pesanan dibatalkan.
-                    </p>
+                    <div className="space-y-0.5 text-xs text-[var(--text-secondary)]">
+                      <p className="font-medium text-[var(--text-primary)]">
+                        {DELIVERY_STATUS_LABELS.DIBATALKAN}
+                      </p>
+                      {order.cancelled_at ? (
+                        <p>
+                          Dibatalkan: {formatWitaDateTime(order.cancelled_at)}
+                        </p>
+                      ) : null}
+                      {cancelReason ? <p>Alasan: {cancelReason}</p> : null}
+                    </div>
                   ) : progressConfig ? (
                     <div
                       aria-label={`Progres pesanan ${progressConfig.filled} dari ${progressConfig.total}`}
@@ -472,13 +494,22 @@ export default function BuyerOrdersPage() {
                     </div>
                   ) : null}
 
+                  {allocSummary.isPartialPreOrder ? (
+                    <p className="text-[11px] leading-snug text-[var(--text-secondary)]">
+                      Alokasi pre-order: {formatWeight(allocSummary.allocatedKg)}{' '}
+                      teralokasi dari {formatWeight(allocSummary.billableKg)} (
+                      {formatWeight(allocSummary.waitingBackfillKg)} menunggu
+                      stok).
+                    </p>
+                  ) : null}
+
                   {isWaitingNegotiation ? (
                     <p className="text-xs leading-snug text-[var(--text-secondary)] pt-0.5">
                       Pengelola akan menghubungi Anda via WhatsApp.
                     </p>
                   ) : null}
 
-                  {isPreparing ? (
+                  {isCancellable ? (
                     <div
                       className="pt-0.5"
                       onClick={(event) => event.stopPropagation()}
@@ -514,7 +545,7 @@ export default function BuyerOrdersPage() {
         onOpenCancelSheet={(order) => setCancelTargetOrder(order)}
       />
 
-      {/* Bottom Sheet Batalkan Pesanan Mobile (< md) */}
+      {/* Dialog / Bottom Sheet Batalkan Pesanan (Mobile, Tablet, Desktop) */}
       <CancelOrderSheet
         key={cancelTargetOrder?.order_id || 'cancel-sheet-closed'}
         order={cancelTargetOrder}
@@ -522,7 +553,7 @@ export default function BuyerOrdersPage() {
           Boolean(cancelTargetOrder) &&
           cancellingOrderId === cancelTargetOrder.order_id
         }
-        onConfirm={handleConfirmCancelMobile}
+        onConfirm={handleConfirmCancelOrder}
         onClose={() => setCancelTargetOrder(null)}
       />
 
@@ -590,14 +621,18 @@ export default function BuyerOrdersPage() {
             className="space-y-4"
           >
             {orders.map((order) => {
-              const steps =
-                order.order_type === 'PRE_ORDER'
-                  ? PRE_ORDER_STEPS
-                  : REGULER_STEPS
+              const steps = getOrderTrackingSteps(order)
               const activeStepIndex = steps.findIndex(
                 (s) => s.key === order.delivery_status
               )
-              const shrinkageNote = getShrinkageAdjustmentNote(order)
+              const isCancelled = order.delivery_status === 'DIBATALKAN'
+              const isCancellable = canCancelOrder(order)
+              const shrinkageNote = isCancelled
+                ? null
+                : getShrinkageAdjustmentNote(order)
+              const allocSummary = getOrderAllocationSummary(order)
+              const cancelReason =
+                order.cancel_reason || order.cancellation_reason || null
 
               const isShippingArrived =
                 order.delivery_status === 'SEDANG_DIKIRIM' &&
@@ -620,7 +655,14 @@ export default function BuyerOrdersPage() {
                       <h2 className="text-base font-bold text-[var(--text-primary)]">
                         {order.order_id}
                       </h2>
-                      <Badge variant="neutral">{order.order_type}</Badge>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {isCancelled ? (
+                          <Badge variant="outline" uppercase>
+                            {DELIVERY_STATUS_LABELS.DIBATALKAN}
+                          </Badge>
+                        ) : null}
+                        <Badge variant="neutral">{order.order_type}</Badge>
+                      </div>
                     </div>
 
                     <p className="text-xs text-[var(--text-secondary)]">
@@ -632,19 +674,43 @@ export default function BuyerOrdersPage() {
                         {shrinkageNote}
                       </p>
                     ) : null}
+
+                    {allocSummary.isPartialPreOrder ? (
+                      <p className="text-xs text-[var(--text-secondary)] bg-[var(--bg-subtle)] border border-[var(--border-default)] rounded-[var(--radius-sm)] px-2.5 py-1.5 inline-block mt-1">
+                        Alokasi pre-order:{' '}
+                        <span className="font-semibold text-[var(--text-primary)]">
+                          {formatWeight(allocSummary.allocatedKg)}
+                        </span>{' '}
+                        teralokasi dari {formatWeight(allocSummary.billableKg)}{' '}
+                        ({formatWeight(allocSummary.waitingBackfillKg)} menunggu
+                        stok).
+                      </p>
+                    ) : null}
                   </div>
 
-                  {/* Stepper Progres Horizontal Rapi 1 Baris (834px tanpa terpotong) */}
-                  <ol className="flex items-center gap-2 w-full">
+                  {/* Stepper Progres Horizontal Rapi 1 Baris (aman untuk 2 langkah DIBATALKAN & step.time null) */}
+                  <ol className="flex items-center gap-2 w-full overflow-x-auto pb-0.5">
                     {steps.map((step, index) => {
                       const isDoneOrActive =
-                        activeStepIndex >= 0 && index <= activeStepIndex
-                      const isCurrent = index === activeStepIndex
+                        step.done ||
+                        (activeStepIndex >= 0 && index <= activeStepIndex)
+                      const isCurrent =
+                        index === activeStepIndex ||
+                        (isCancelled && step.isCancelled)
 
                       return (
-                        <Fragment key={`tablet-${order.order_id}-${step.key}`}>
+                        <Fragment
+                          key={`tablet-${order.order_id}-${step.key}-${index}`}
+                        >
                           <li className="flex items-center gap-1.5 shrink-0">
-                            {isDoneOrActive ? (
+                            {step.isCancelled ? (
+                              <span
+                                aria-hidden="true"
+                                className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-[var(--text-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)] shrink-0"
+                              >
+                                <X className="w-3.5 h-3.5" strokeWidth={2.5} />
+                              </span>
+                            ) : isDoneOrActive ? (
                               <span
                                 aria-hidden="true"
                                 className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[var(--btn-primary-bg)] text-[var(--btn-primary-text)] shrink-0"
@@ -673,8 +739,15 @@ export default function BuyerOrdersPage() {
                                     : 'font-normal text-[var(--text-secondary)]',
                               ].join(' ')}
                             >
-                              {step.label}
+                              {step.isCancelled
+                                ? DELIVERY_STATUS_LABELS.DIBATALKAN
+                                : step.shortLabel}
                             </span>
+                            {step.time ? (
+                              <span className="text-[11px] text-[var(--text-secondary)] tabular-nums">
+                                {step.time}
+                              </span>
+                            ) : null}
                           </li>
 
                           {index < steps.length - 1 ? (
@@ -682,7 +755,7 @@ export default function BuyerOrdersPage() {
                               aria-hidden="true"
                               className={[
                                 'h-px flex-1 min-w-3 max-w-8',
-                                index < activeStepIndex
+                                index < activeStepIndex || isCancelled
                                   ? 'bg-[var(--border-dashed)]'
                                   : 'bg-[var(--border-default)]',
                               ].join(' ')}
@@ -693,7 +766,22 @@ export default function BuyerOrdersPage() {
                     })}
                   </ol>
 
-                  {/* Keterangan Status & Tombol Konfirmasi Diterima (tanpa tombol/modal pembatalan) */}
+                  {isCancelled ? (
+                    <div className="rounded-xl border border-[var(--border-default)] bg-[var(--bg-subtle)] px-3.5 py-2.5 text-xs text-[var(--text-secondary)] space-y-1">
+                      <p className="font-semibold text-[var(--text-primary)]">
+                        {DELIVERY_STATUS_LABELS.DIBATALKAN}
+                      </p>
+                      {order.cancelled_at ? (
+                        <p>
+                          Dibatalkan pada:{' '}
+                          {formatWitaDateTime(order.cancelled_at)}
+                        </p>
+                      ) : null}
+                      {cancelReason ? <p>Alasan: {cancelReason}</p> : null}
+                    </div>
+                  ) : null}
+
+                  {/* Keterangan Status & Tombol Aksi */}
                   {isShippingArrived ? (
                     <div className="space-y-3">
                       <p className="text-xs font-medium text-[var(--text-primary)]">
@@ -746,29 +834,48 @@ export default function BuyerOrdersPage() {
                         Menunggu pengelola menghubungi Anda untuk negosiasi (via
                         WhatsApp).
                       </p>
-                      {order.whatsapp_url || order.whatsapp_draft_message ? (
-                        <div className="flex items-center gap-3 shrink-0">
-                          {order.whatsapp_draft_message ? (
-                            <button
-                              type="button"
-                              onClick={() => handleCopyDraftMessage(order)}
-                              className="text-xs font-medium text-[var(--text-secondary)] underline underline-offset-2 hover:text-[var(--text-primary)]"
-                            >
-                              Salin Pesan
-                            </button>
-                          ) : null}
-                          {order.whatsapp_url ? (
-                            <a
-                              href={order.whatsapp_url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-xs font-semibold text-[var(--text-primary)] underline underline-offset-2"
-                            >
-                              Buka WhatsApp
-                            </a>
-                          ) : null}
-                        </div>
-                      ) : null}
+                      <div className="flex flex-wrap items-center gap-3 shrink-0">
+                        {order.whatsapp_draft_message ? (
+                          <button
+                            type="button"
+                            onClick={() => handleCopyDraftMessage(order)}
+                            className="text-xs font-medium text-[var(--text-secondary)] underline underline-offset-2 hover:text-[var(--text-primary)]"
+                          >
+                            Salin Pesan
+                          </button>
+                        ) : null}
+                        {order.whatsapp_url ? (
+                          <a
+                            href={order.whatsapp_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-xs font-semibold text-[var(--text-primary)] underline underline-offset-2"
+                          >
+                            Buka WhatsApp
+                          </a>
+                        ) : null}
+                        {isCancellable ? (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => setCancelTargetOrder(order)}
+                            className="rounded-xl px-4 py-2 text-xs font-semibold"
+                          >
+                            Batalkan Pesanan
+                          </Button>
+                        ) : null}
+                      </div>
+                    </div>
+                  ) : isCancellable ? (
+                    <div className="flex justify-end">
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => setCancelTargetOrder(order)}
+                        className="rounded-xl px-4 py-2 text-xs font-semibold"
+                      >
+                        Batalkan Pesanan
+                      </Button>
                     </div>
                   ) : null}
                 </article>
@@ -831,12 +938,18 @@ export default function BuyerOrdersPage() {
       ) : (
         <section aria-label="Daftar pesanan pembeli" className="space-y-4">
           {orders.map((order) => {
-            const steps =
-              order.order_type === 'PRE_ORDER' ? PRE_ORDER_STEPS : REGULER_STEPS
+            const steps = getOrderTrackingSteps(order)
             const activeStepIndex = steps.findIndex(
               (s) => s.key === order.delivery_status
             )
-            const shrinkageNote = getShrinkageAdjustmentNote(order)
+            const isCancelled = order.delivery_status === 'DIBATALKAN'
+            const isCancellable = canCancelOrder(order)
+            const shrinkageNote = isCancelled
+              ? null
+              : getShrinkageAdjustmentNote(order)
+            const allocSummary = getOrderAllocationSummary(order)
+            const cancelReason =
+              order.cancel_reason || order.cancellation_reason || null
 
             const isShippingArrived =
               order.delivery_status === 'SEDANG_DIKIRIM' &&
@@ -844,7 +957,6 @@ export default function BuyerOrdersPage() {
             const isShippingOnWay =
               order.delivery_status === 'SEDANG_DIKIRIM' &&
               order.arrived_at == null
-            const isPreparing = order.delivery_status === 'SEDANG_DISIAPKAN'
             const isWaitingNegotiation =
               order.delivery_status === 'MENUNGGU_NEGOSIASI'
             const isReadyToShip = order.delivery_status === 'SIAP_DIKIRIM'
@@ -860,7 +972,14 @@ export default function BuyerOrdersPage() {
                     <h2 className="text-base font-bold text-[var(--text-primary)]">
                       {order.order_id}
                     </h2>
-                    <Badge variant="neutral">{order.order_type}</Badge>
+                    <div className="flex items-center gap-2 shrink-0">
+                      {isCancelled ? (
+                        <Badge variant="outline" uppercase>
+                          {DELIVERY_STATUS_LABELS.DIBATALKAN}
+                        </Badge>
+                      ) : null}
+                      <Badge variant="neutral">{order.order_type}</Badge>
+                    </div>
                   </div>
 
                   <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
@@ -872,25 +991,50 @@ export default function BuyerOrdersPage() {
                       {shrinkageNote}
                     </p>
                   ) : null}
+
+                  {allocSummary.isPartialPreOrder ? (
+                    <p className="text-xs text-[var(--text-secondary)] bg-[var(--bg-subtle)] border border-[var(--border-default)] rounded-[var(--radius-sm)] px-2.5 py-1.5 inline-block mt-1">
+                      Alokasi pre-order:{' '}
+                      <span className="font-semibold text-[var(--text-primary)]">
+                        {formatWeight(allocSummary.allocatedKg)}
+                      </span>{' '}
+                      teralokasi dari {formatWeight(allocSummary.billableKg)} (
+                      {formatWeight(allocSummary.waitingBackfillKg)} menunggu
+                      stok baru).
+                    </p>
+                  ) : null}
                 </div>
 
-                {/* Progress Stepper Horizontal */}
+                {/* Progress Stepper Horizontal (aman untuk 2 langkah DIBATALKAN & step.time null) */}
                 <div className="overflow-x-auto pb-1">
                   <ol className="flex items-center gap-2 min-w-max">
                     {steps.map((step, index) => {
                       const isDoneOrActive =
-                        activeStepIndex >= 0 && index <= activeStepIndex
-                      const isCurrent = index === activeStepIndex
+                        step.done ||
+                        (activeStepIndex >= 0 && index <= activeStepIndex)
+                      const isCurrent =
+                        index === activeStepIndex ||
+                        (isCancelled && step.isCancelled)
 
                       return (
-                        <Fragment key={step.key}>
+                        <Fragment key={`${step.key}-${index}`}>
                           <li className="flex items-center gap-2 shrink-0">
-                            {isDoneOrActive ? (
+                            {step.isCancelled ? (
+                              <span
+                                aria-hidden="true"
+                                className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-[var(--text-primary)] bg-[var(--bg-subtle)] text-[var(--text-primary)]"
+                              >
+                                <X className="w-3.5 h-3.5" strokeWidth={2.5} />
+                              </span>
+                            ) : isDoneOrActive ? (
                               <span
                                 aria-hidden="true"
                                 className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[var(--btn-primary-bg)] text-[var(--btn-primary-text)]"
                               >
-                                <Check className="w-3.5 h-3.5" strokeWidth={2.5} />
+                                <Check
+                                  className="w-3.5 h-3.5"
+                                  strokeWidth={2.5}
+                                />
                               </span>
                             ) : (
                               <span
@@ -911,8 +1055,15 @@ export default function BuyerOrdersPage() {
                                     : 'font-normal text-[var(--text-secondary)]',
                               ].join(' ')}
                             >
-                              {step.label}
+                              {step.isCancelled
+                                ? DELIVERY_STATUS_LABELS.DIBATALKAN
+                                : step.shortLabel}
                             </span>
+                            {step.time ? (
+                              <span className="text-xs text-[var(--text-secondary)] tabular-nums">
+                                {step.time}
+                              </span>
+                            ) : null}
                           </li>
 
                           {index < steps.length - 1 ? (
@@ -920,7 +1071,7 @@ export default function BuyerOrdersPage() {
                               aria-hidden="true"
                               className={[
                                 'h-px w-8 sm:w-12 shrink-0',
-                                index < activeStepIndex
+                                index < activeStepIndex || isCancelled
                                   ? 'bg-[var(--border-dashed)]'
                                   : 'bg-[var(--border-default)]',
                               ].join(' ')}
@@ -931,6 +1082,21 @@ export default function BuyerOrdersPage() {
                     })}
                   </ol>
                 </div>
+
+                {isCancelled ? (
+                  <div className="rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-subtle)] px-3.5 py-2.5 text-xs text-[var(--text-secondary)] space-y-1">
+                    <p className="font-semibold text-[var(--text-primary)]">
+                      {DELIVERY_STATUS_LABELS.DIBATALKAN}
+                    </p>
+                    {order.cancelled_at ? (
+                      <p>
+                        Dibatalkan pada:{' '}
+                        {formatWitaDateTime(order.cancelled_at)}
+                      </p>
+                    ) : null}
+                    {cancelReason ? <p>Alasan: {cancelReason}</p> : null}
+                  </div>
+                ) : null}
 
                 {/* Pesan Status & Tombol Aksi */}
                 {isShippingArrived ? (
@@ -966,18 +1132,6 @@ export default function BuyerOrdersPage() {
                   </div>
                 ) : null}
 
-                {isPreparing ? (
-                  <div className="flex justify-end">
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      onClick={() => handleCancelOrderClick(order.order_id)}
-                    >
-                      Batalkan Pesanan
-                    </Button>
-                  </div>
-                ) : null}
-
                 {isReadyToShip ? (
                   <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
                     Pesanan sudah disiapkan dan menunggu jadwal keberangkatan
@@ -991,6 +1145,15 @@ export default function BuyerOrdersPage() {
                       Menunggu pengelola menghubungi Anda untuk negosiasi.
                     </p>
                     <div className="flex flex-wrap items-center justify-end gap-2">
+                      {isCancellable ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setCancelTargetOrder(order)}
+                        >
+                          Batalkan Pesanan
+                        </Button>
+                      ) : null}
                       {order.whatsapp_draft_message ? (
                         <Button
                           variant="outline"
@@ -1010,6 +1173,16 @@ export default function BuyerOrdersPage() {
                         Buka WhatsApp
                       </Button>
                     </div>
+                  </div>
+                ) : isCancellable ? (
+                  <div className="flex justify-end">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setCancelTargetOrder(order)}
+                    >
+                      Batalkan Pesanan
+                    </Button>
                   </div>
                 ) : null}
               </article>
