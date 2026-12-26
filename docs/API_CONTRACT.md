@@ -5,8 +5,34 @@
 - **Base URL lokal:** `http://localhost:8000`, semua endpoint berawalan `/api`. Dokumentasi interaktif: `/docs`.
 - **Status angka domain:** seluruh angka suhu, umur simpan, ambang `FLASH_SALE`, harga, persentase susut, tarif, dan jarak masih **DUMMY** sampai divalidasi Yogi di `backend/config/domain_params.yaml` dan `backend/config/route_matrix.yaml`.
 - Setiap perubahan kontrak ditulis di file ini **sebelum** kode diubah, lalu diumumkan ke Aris dan Nana.
-- **Perubahan 26 Des 2026 (audit S6–S7):** validasi baru pada `recipient_phone` (§ `POST /api/orders`), `offline-sale`, dan `reweigh`; perilaku `GET /api/catalog` untuk `delivery_date` sebelum lead time diperjelas. Tandanya `[UBAH audit S6–S7]`.
-- **Perubahan 25 Des 2026 (S7):** `GET /api/environment` mendapat field baru `capacity_warning` (aditif, lihat §5.8). Frontend lama tetap jalan.
+
+---
+
+## Perubahan 25–26 Des 2026 (branch `feat/s6-s7`): baca ini dulu
+
+Cari tanda `[UBAH S7]`, `[UBAH audit S6–S7]`, dan `[UBAH batal]` untuk rinciannya.
+
+### Yang perlu disesuaikan frontend
+
+| # | Perubahan | Tugas frontend | Rincian |
+|---|---|---|---|
+| 1 | **Baru:** `POST /api/orders/{order_id}/cancel` | Sambungkan tombol "Batalkan Pesanan"; tampilkan hanya bila `delivery_status` `MENUNGGU_NEGOSIASI` atau `SEDANG_DISIAPKAN` dan `trip_recommendation_id` `null` | §6.4 |
+| 2 | **Baru:** `delivery_status` `DIBATALKAN` | Label "Pesanan Dibatalkan"; jangan anggap pesanan aktif; `tracking_steps` hanya 2 langkah | §2, §5.6 |
+| 3 | **Baru:** `Order.cancelled_at`, `Order.cancel_reason` | Tampilkan di detail pesanan bila terisi | §5.6 |
+| 4 | **Baru:** `capacity_warning` di `GET /api/environment` | Banner bila tidak `null` | §5.8 |
+| 5 | `recipient_phone` wajib 8–15 digit, selain itu `422` | Validasi di form checkout | §6.4 |
+| 6 | `GET /api/catalog`: kategori yang lead time-nya belum terpenuhi tampil stok 0 (bukan `400`) | Tampilkan sebagai stok habis untuk tanggal itu | §6.4 |
+| 7 | `offline-sale` ditolak `400` bila batch sudah masuk rencana; `reweigh` ditolak `400` bila `recorded_location` tidak sama dengan lokasi batch | Tampilkan `detail` sebagai pesan error | §6.2 |
+| 8 | Pre-order lewat tanggal yang belum penuh muncul di `unassigned_items` | Tampilkan alasan apa adanya | §6.4 |
+
+### Ketersediaan endpoint di backend saat ini
+
+- **Sudah ada:** `health`, semua `batches`, `environment`, `simulate`, `vehicles`, `delivery-locations`, `demo/reset`, `catalog`, `orders` (termasuk `cancel`), `farmer-statements`, `impact-summary`, `GET /api/ai/recommendations`.
+- **Belum ada (irisan S8), pakai mock dulu:** `POST /api/ai/recommendations/generate`, `.../{id}/approve`, `.../{id}/reject`, `.../{id}/dispatch`, dan `GET /api/operations`. Akibatnya `confirm-receipt` belum bisa diuji sampai tuntas.
+
+### Untuk yang menjalankan backend
+
+Ada migrasi baru `e52a9c7d3b10`. Jalankan `alembic upgrade head` **sebelum** menjalankan kode ini pada database yang sudah ada.
 
 ---
 
@@ -104,7 +130,7 @@
 | `buyer_type` | `HOTEL_RITEL`, `KAFE_BAKERY`, `DAPUR_MBG`, `LAINNYA` |
 | `order_type` | `REGULER`, `PRE_ORDER` |
 | `payment_status` | `LUNAS`, `MENUNGGU_KESEPAKATAN` |
-| `delivery_status` | `MENUNGGU_NEGOSIASI`, `SEDANG_DISIAPKAN`, `SIAP_DIKIRIM`, `SEDANG_DIKIRIM`, `SELESAI` |
+| `delivery_status` | `MENUNGGU_NEGOSIASI`, `SEDANG_DISIAPKAN`, `SIAP_DIKIRIM`, `SEDANG_DIKIRIM`, `SELESAI`, `DIBATALKAN` **[UBAH batal]** |
 | `category_code` | `PREMIUM_GRADE_A`, `PREMIUM_GRADE_B`, `FLASH_SALE_GRADE_A`, `FLASH_SALE_GRADE_B` |
 | `recorded_location` | `HUB`, `COLD_STORAGE` |
 | `shrinkage_reason` | `PENYUSUTAN_ALAMI`, `RUSAK_SORTIR`, `KOREKSI_TIMBANG` (hanya koreksi ke bawah) |
@@ -121,6 +147,7 @@
 - `SIAP_DIKIRIM` → "Pesanan Siap Dikirim"
 - `SEDANG_DIKIRIM` → "Pesanan dalam Proses Pengiriman" (jika `arrived_at != null`, tambahkan sub-label "Telah tiba, menunggu konfirmasi pembeli")
 - `SELESAI` → "Pesanan Selesai"
+- `DIBATALKAN` → "Pesanan Dibatalkan" **[UBAH batal]** (tidak tampil di sub-menu Operasional)
 
 **Pemetaan sub-menu Operasional:** *Produk yang Harus Disiapkan* = `SEDANG_DISIAPKAN`; *Menunggu Dikirim* = `SIAP_DIKIRIM`; *Sedang Dikirim* = `SEDANG_DIKIRIM`; *Terselesaikan* = `SELESAI`. (`MENUNGGU_NEGOSIASI` tampil di tab Negosiasi, bukan di Operasional.)
 
@@ -175,6 +202,7 @@
 | 6 | Stop `COLD_STORAGE` (muat) selesai | `SEDANG_DISIAPKAN` atau `SIAP_DIKIRIM` | `SEDANG_DIKIRIM` | Sistem | Untuk pesanan yang dimuat di stop itu dan belum `SEDANG_DIKIRIM`. Pesanan `RETURN` murni tidak wajib melewati `SIAP_DIKIRIM` |
 | 7 | Stop `PEMBELI` selesai (`clock.now() >= eta`) | `SEDANG_DIKIRIM` | `SEDANG_DIKIRIM` | Sistem | Hanya mengisi `arrived_at`; **status tidak berubah** |
 | 8 | `confirm-receipt` | `SEDANG_DIKIRIM` | `SELESAI` | **Pembeli** | Wajib `arrived_at != null`, jika tidak `400`. Mengisi `received_at` |
+| 9 | `cancel` **[UBAH batal]** | `MENUNGGU_NEGOSIASI` atau `SEDANG_DISIAPKAN` | `DIBATALKAN` | **Pembeli** | Belum masuk rencana disetujui. Alokasi dikembalikan ke stok bebas. Mengisi `cancelled_at` |
 
 Transisi lain ditolak `400`. Pesanan campuran menjadi `SEDANG_DIKIRIM` saat `dispatch` (muatan hub sudah di truk); bagian *cold storage* menyusul dimuat di stop pulang.
 
@@ -521,6 +549,8 @@ Aturan field:
   "arrived_at": null,
   "received_at": null,
   "receipt_notes": null,
+  "cancelled_at": null,
+  "cancel_reason": null,
   "negotiation_notes": null,
   "whatsapp_draft_message": null,
   "whatsapp_url": null,
@@ -538,6 +568,7 @@ Aturan field:
 - `delivery_leg` = `RETURN` jika ada alokasi dari batch *cold storage*, selain itu `OUTBOUND`; `null` sebelum masuk rencana.
 - Nota untuk petani tidak lagi menempel pada `Order`; lihat `GET /api/farmer-statements` (BR-27).
 - Pembeli dikenali dari `buyer_name` (dibuat otomatis jika belum ada).
+- **[UBAH batal]** Pesanan `DIBATALKAN`: `cancelled_at` terisi; `cancel_reason` bisa `null`; `tracking_steps` hanya 2 langkah (langkah awal pesanan lalu `{ "step": "DIBATALKAN", "label": "Pesanan Dibatalkan", "done": true }`); `allocations` tetap ada dengan `qty_kg: 0`; `total_amount` dan `payment_status` tidak diubah (catatan pesanan, bukan tagihan baru).
 
 ### 5.7 `OperationTask`
 
@@ -824,6 +855,14 @@ Frontend: tampilkan sebagai banner bila tidak `null`; bila field tidak ada (mock
 
 **`POST /api/orders/{order_id}/confirm-receipt`** — oleh pembeli: `{ "receipt_notes": "Barang sesuai." }` (opsional). Hanya `SEDANG_DIKIRIM` dengan `arrived_at != null`; selain itu `400` (`"Pesanan belum tiba, belum bisa dikonfirmasi."`). `200 Order` `SELESAI`, `received_at = clock.now()`. Efek batch (`HABIS_TERJUAL`) di §4.2.
 
+**`POST /api/orders/{order_id}/cancel`** **[UBAH batal]** — oleh pembeli: `{ "reason": "Acara ditunda." }` (opsional, maks. 500 karakter; boleh tanpa body).
+- Hanya `MENUNGGU_NEGOSIASI` atau `SEDANG_DISIAPKAN`, dan belum masuk rencana yang disetujui.
+- `200 Order` dengan `delivery_status: "DIBATALKAN"`.
+- `400`: `"Pesanan tidak bisa dibatalkan: sudah siap dikirim, masuk rencana pengiriman, selesai, atau sudah dibatalkan."` `404`: pesanan tidak ada.
+- Efek: stok teralokasi kembali ke `available_kg` batch asal (BR-19 tetap berlaku), mengisi pre-order lain yang menunggu, dan draf rencana disusun ulang. Pengembalian dana diurus di luar sistem (§9).
+
+**Pre-order lewat tanggal.** **[UBAH audit S6–S7]** Pre-order yang `delivery_date`-nya sudah lewat tidak lagi diisi *backfill*. Selama belum penuh, ia muncul di `unassigned_items` draf rencana dengan alasan `"Tanggal kirim sudah lewat; hubungi pembeli. ..."` (hanya bila ada draf). Sistem tidak membatalkan sendiri.
+
 ---
 
 ### 6.5 Nota petani, kas kelompok, dan dampak (BR-27)
@@ -917,6 +956,7 @@ Seed membaca YAML untuk armada, *cold storage*, lokasi, dan harga acuan; tidak m
 - *Top-up* FEFO saat timbang ulang; surplus timbang.
 - Pemindahan otomatis `SANGAT_MATANG` ke *cold storage* oleh agen, konfirmasi petani untuk setiap penurunan tier flash sale, dan login petani (konfirmasi dicatat pengelola).
 - Alur retur/komplain pasca-terima.
+- *Refund* untuk pesanan `DIBATALKAN` **[UBAH batal]**: diurus di luar sistem.
 - Pembayaran kas kelompok ke petani, pembukuan keuangan kelompok, dan aturan bagi hasil (urusan kelompok tani; sistem hanya mencatat dan menampilkan, BR-27).
 
 ---

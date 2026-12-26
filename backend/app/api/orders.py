@@ -4,7 +4,14 @@ from fastapi import APIRouter
 
 from app.api.deps import Db
 from app.models.enums import DeliveryStatus, OrderType
-from app.schemas.order import NegotiationIn, OrderCreateIn, OrderOut, OrderStatusIn, ReceiptIn
+from app.schemas.order import (
+    CancelIn,
+    NegotiationIn,
+    OrderCreateIn,
+    OrderOut,
+    OrderStatusIn,
+    ReceiptIn,
+)
 from app.services import order
 
 router = APIRouter(prefix="/orders", tags=["orders"])
@@ -37,6 +44,12 @@ def confirm_negotiation(db: Db, order_id: str, data: NegotiationIn):
 def update_status(db: Db, order_id: str, data: OrderStatusIn):
     """Hanya ``SEDANG_DISIAPKAN`` ke ``SIAP_DIKIRIM`` (BR-15)."""
     return order.update_status(db, order_id, data.delivery_status)
+
+
+@router.post("/{order_id}/cancel", response_model=OrderOut)
+def cancel_order(db: Db, order_id: str, data: CancelIn | None = None):
+    """Pembeli membatalkan pesanan yang belum siap dikirim (BR-15)."""
+    return order.cancel_order(db, order_id, data.reason if data else None)
 
 
 @router.post("/{order_id}/confirm-receipt", response_model=OrderOut)

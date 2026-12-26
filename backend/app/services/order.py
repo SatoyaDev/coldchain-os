@@ -265,6 +265,39 @@ def update_status(db: Session, order_id: str, target: DeliveryStatus) -> OrderOu
 
 
 @serialized
+def cancel_order(db: Session, order_id: str, reason: str | None) -> OrderOut:
+    """Pembatalan oleh pembeli, hanya sebelum ``SIAP_DIKIRIM`` dan sebelum masuk rencana (BR-15).
+
+    Tiap alokasi dikembalikan: ``batch.available_kg += qty`` dan baris alokasi menjadi 0 kg
+    (baris tidak dihapus, sehingga invarian BR-19 tetap berlaku). Stok yang bebas langsung
+    mengisi pre-order lain. Tagihan dan ``payment_status`` tidak diubah; pengembalian dana
+    diurus di luar sistem (di luar MVP).
+    """
+    order = _require_order(db, order_id)
+    open_states = (DeliveryStatus.MENUNGGU_NEGOSIASI, DeliveryStatus.SEDANG_DISIAPKAN)
+    if order.delivery_status not in open_states or order.trip_recommendation_id is not None:
+        raise DomainRuleError(
+            "Pesanan tidak bisa dibatalkan: sudah siap dikirim, masuk rencana pengiriman, "
+            "selesai, atau sudah dibatalkan."
+        )
+    now = clock.now()
+    for item in order_repo.items_of(db, order_id):
+        for row in order_repo.allocations_of_item(db, item.id):
+            if row.qty_kg <= 0:
+                continue
+            batch = batch_repo.get(db, row.batch_id)
+            batch.available_kg = stock.kg(batch.available_kg) + stock.kg(row.qty_kg)
+            batch.updated_at = now
+            row.qty_kg = Decimal("0.00")
+    order.delivery_status = DeliveryStatus.DIBATALKAN
+    order.cancelled_at = order.updated_at = now
+    order.cancel_reason = reason
+    db.flush()
+    backfill_preorders(db)
+    return _finish(db, order, "ALOKASI_BATCH")
+
+
+@serialized
 def confirm_receipt(db: Session, order_id: str, notes: str | None) -> OrderOut:
     order = _require_order(db, order_id)
     if order.delivery_status != DeliveryStatus.SEDANG_DIKIRIM or order.arrived_at is None:

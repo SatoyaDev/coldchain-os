@@ -17,6 +17,10 @@ Phone = Annotated[
 Notes = Annotated[str, StringConstraints(strip_whitespace=True, max_length=500)]
 
 
+class CancelIn(BaseModel):
+    reason: Notes | None = None
+
+
 class OrderItemIn(BaseModel):
     product_id: str
     qty_kg: PositiveKg
@@ -97,6 +101,8 @@ class OrderOut(BaseModel):
     arrived_at: WitaDateTime | None
     received_at: WitaDateTime | None
     receipt_notes: str | None
+    cancelled_at: WitaDateTime | None
+    cancel_reason: str | None
     negotiation_notes: str | None
     whatsapp_draft_message: str | None
     whatsapp_url: str | None

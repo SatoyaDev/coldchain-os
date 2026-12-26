@@ -63,6 +63,8 @@ def _apply_to_order(
     db: Session, batch: Batch, order: Order, expected: Decimal, shrink: Decimal
 ) -> tuple[str, int | None]:
     """Mengurangi alokasi dan tagihan; mengembalikan peringatan dan item (bila hanya satu)."""
+    if order.delivery_status == DeliveryStatus.DIBATALKAN:
+        raise DomainRuleError("Pesanan sudah dibatalkan; berat tidak dapat diubah.")
     if order.delivery_status == DeliveryStatus.SELESAI:
         raise DomainRuleError("Pesanan sudah selesai; berat tidak dapat diubah.")
     pairs = [

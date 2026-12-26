@@ -1,4 +1,5 @@
-"""Serialisasi ``Order`` (kontrak §5.6): tracking 4 langkah, PRE_ORDER 5 langkah."""
+"""Serialisasi ``Order`` (kontrak §5.6): tracking 4 langkah, PRE_ORDER 5 langkah,
+pesanan dibatalkan 2 langkah."""
 
 from sqlalchemy.orm import Session
 
@@ -16,11 +17,30 @@ _LABELS = {
     DeliveryStatus.SEDANG_DIKIRIM: "Pesanan dalam Proses Pengiriman",
     DeliveryStatus.SELESAI: "Pesanan Selesai",
 }
+_CANCELLED_LABEL = "Pesanan Dibatalkan"
+
+
+def _cancelled_tracking(order: Order, first: DeliveryStatus) -> list[TrackingStepOut]:
+    """Dua langkah saja: awal pesanan lalu pembatalan."""
+    return [
+        TrackingStepOut(
+            step=step,
+            label=label,
+            done=True,
+            time=to_wita(stamp).strftime("%H:%M"),
+        )
+        for step, label, stamp in (
+            (first, _LABELS[first], order.created_at),
+            (DeliveryStatus.DIBATALKAN, _CANCELLED_LABEL, order.cancelled_at),
+        )
+    ]
 
 
 def _tracking(order: Order) -> list[TrackingStepOut]:
     preorder = order.order_type == OrderType.PRE_ORDER
     steps = list(_LABELS)[0 if preorder else 1 :]
+    if order.delivery_status == DeliveryStatus.DIBATALKAN:
+        return _cancelled_tracking(order, steps[0])
     times = {
         steps[0]: order.created_at,
         DeliveryStatus.SIAP_DIKIRIM: order.ready_to_ship_at,

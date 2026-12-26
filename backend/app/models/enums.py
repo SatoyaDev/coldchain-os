@@ -138,6 +138,7 @@ class DeliveryStatus(StrEnum):
     SIAP_DIKIRIM = "SIAP_DIKIRIM"
     SEDANG_DIKIRIM = "SEDANG_DIKIRIM"
     SELESAI = "SELESAI"
+    DIBATALKAN = "DIBATALKAN"
 
 
 class CategoryCode(StrEnum):
