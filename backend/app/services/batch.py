@@ -30,6 +30,7 @@ from app.schemas.batch import BatchCreateIn, BatchOut, PriceUpdateIn
 from app.services import routing_recommendation
 from app.services.batch_view import to_out
 from app.services.errors import InputError, NotFoundError
+from app.services.locking import serialized
 from app.services.shelf_state import new_schedule, reprice
 from app.services.weather import get_weather
 
@@ -60,6 +61,7 @@ def list_batches(
     return views(db, found)
 
 
+@serialized
 def create_batch(db: Session, data: BatchCreateIn) -> BatchOut:
     """Batch baru menunggu keputusan alokasi; diasumsikan di hub sejak ``intake_time``."""
     now = clock.now()
@@ -124,13 +126,20 @@ def create_batch(db: Session, data: BatchCreateIn) -> BatchOut:
         updated_at=now,
     )
     reprice(batch)
-    result = routing_recommendation.compute(batch, cold_storage, weather.temperature_c, now)
+    result = routing_recommendation.compute(
+        batch,
+        cold_storage,
+        weather.temperature_c,
+        now,
+        batch_repo.booked_for_cold_storage(db),
+    )
     batch.routing_recommendation = routing_recommendation.to_json(result, now)
     db.add(batch)
     db.commit()
     return views(db, [batch])[0]
 
 
+@serialized
 def update_price(db: Session, batch_id: str, data: PriceUpdateIn) -> BatchOut:
     """Harga manual: butuh konfirmasi petani lagi dan tidak boleh di bawah floor."""
     batch = require_batch(db, batch_id, for_update=True)

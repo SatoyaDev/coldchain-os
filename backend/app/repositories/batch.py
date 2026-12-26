@@ -1,12 +1,13 @@
 """Akses tabel ``batches`` dan relasinya; tanpa aturan bisnis."""
 
 from datetime import datetime
+from decimal import Decimal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import Batch, BatchWeightLog, Farmer, Order, OrderItem, OrderItemAllocation
-from app.models.enums import DeliveryStatus
+from app.models.enums import BatchStatus, DeliveryStatus, StorageRoute
 
 
 def all_updated_at(db: Session) -> list[datetime]:
@@ -44,7 +45,7 @@ def upsert_farmer(db: Session, name: str, phone: str, now: datetime) -> Farmer:
 
 
 def has_active_allocation(db: Session, batch_id: str) -> bool:
-    """Ada alokasi > 0 pada pesanan yang belum ``SELESAI``."""
+    """Ada alokasi > 0 pada pesanan yang belum ``SELESAI`` dan tidak ``DIBATALKAN``."""
     query = (
         select(OrderItemAllocation.id)
         .join(OrderItem, OrderItemAllocation.order_item_id == OrderItem.id)
@@ -52,7 +53,7 @@ def has_active_allocation(db: Session, batch_id: str) -> bool:
         .where(
             OrderItemAllocation.batch_id == batch_id,
             OrderItemAllocation.qty_kg > 0,
-            Order.delivery_status != DeliveryStatus.SELESAI,
+            Order.delivery_status.not_in([DeliveryStatus.SELESAI, DeliveryStatus.DIBATALKAN]),
         )
         .limit(1)
     )
@@ -67,3 +68,17 @@ def weight_logs(db: Session, batch_id: str) -> list[BatchWeightLog]:
         .order_by(BatchWeightLog.recorded_at.desc(), BatchWeightLog.id.desc())
     )
     return list(db.execute(query).scalars())
+
+
+def booked_for_cold_storage(db: Session, exclude_batch_id: str | None = None) -> Decimal:
+    """Kg yang sudah diputuskan ke cold storage tetapi belum tiba (dijumlah di Python)."""
+    query = select(Batch.batch_id, Batch.available_kg).where(
+        Batch.storage_route == StorageRoute.COLD_STORAGE,
+        Batch.status.in_(
+            [BatchStatus.MENUNGGU_LOGISTIK, BatchStatus.DALAM_PENGIRIMAN_KE_COLD_STORAGE]
+        ),
+    )
+    return sum(
+        (Decimal(str(kg)) for batch_id, kg in db.execute(query) if batch_id != exclude_batch_id),
+        Decimal("0"),
+    )

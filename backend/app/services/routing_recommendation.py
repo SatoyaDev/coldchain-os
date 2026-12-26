@@ -6,7 +6,9 @@ deterministik. Ringkasan tidak pernah menyarankan perubahan margin petani. LLM m
 sehingga ``analysis_status`` di S4 adalah ``FALLBACK``.
 """
 
+from dataclasses import replace
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 from app.core import clock
@@ -30,14 +32,39 @@ def transit_minutes(destination: LocationType) -> float:
     return matrix["route_lookup"][(ids["HUB"], ids[destination.value])]["duration_minutes"]
 
 
-def compute(
-    batch: Batch, cold_storage: ColdStorage, ambient_temp_c: float, now: datetime
+def _warn_near_full(
+    result: RoutingRecommendation, cold_storage: ColdStorage, booked_kg: Decimal
 ) -> RoutingRecommendation:
-    """Menjalankan rekomendasi domain dengan suhu dan jam saat ini."""
+    """Catatan "hampir penuh" bila (terpakai + dipesan) / total >= batas YAML."""
+    taken = cold_storage.capacity_used_kg + booked_kg
+    percent = taken * 100 / cold_storage.capacity_total_kg
+    if percent < load_domain_config().planning.cold_storage_warning_percent:
+        return result
+    note = f"Penyimpanan cold storage hampir penuh ({percent:.0f}% terpakai atau dipesan)."
+    options = tuple(
+        replace(o, notes=(*o.notes, note)) if o.route == StorageRoute.COLD_STORAGE else o
+        for o in result.options
+    )
+    return replace(result, options=options)
+
+
+def compute(
+    batch: Batch,
+    cold_storage: ColdStorage,
+    ambient_temp_c: float,
+    now: datetime,
+    booked_kg: Decimal = Decimal("0"),
+) -> RoutingRecommendation:
+    """Menjalankan rekomendasi domain dengan suhu dan jam saat ini.
+
+    ``booked_kg`` = berat batch lain yang sudah diputuskan ke cold storage tetapi belum
+    tiba. Sisa kapasitas pada catatan = ``total - terpakai - booked_kg`` (tidak di bawah 0).
+    Kapasitas hanya peringatan: rute tetap boleh dipilih, perencana yang menahan muatan.
+    """
     schedule = batch.flash_sale_schedule or new_schedule(
         batch.normal_price_per_kg, batch.floor_price_per_kg
     )
-    return recommend_routing(
+    result = recommend_routing(
         AllocationInput(
             grade=batch.grade,
             maturity_level=batch.maturity_level,
@@ -52,13 +79,17 @@ def compute(
             cold_storage_temp_c=cold_storage.current_temp_c,
             transit_minutes_to_cold_storage=transit_minutes(LocationType.COLD_STORAGE),
             transit_minutes_to_export=transit_minutes(LocationType.ARMADA_EKSPOR),
-            cold_storage_free_kg=cold_storage.capacity_total_kg - cold_storage.capacity_used_kg,
+            cold_storage_free_kg=max(
+                cold_storage.capacity_total_kg - cold_storage.capacity_used_kg - booked_kg,
+                Decimal("0"),
+            ),
             export_handover_date=batch.export_handover_date,
             # Sisa umur tersimpan sudah memuat riwayat suhu (BR-06).
             current_remaining_hours=current_remaining(batch),
         ),
         load_domain_config(),
     )
+    return _warn_near_full(result, cold_storage, booked_kg)
 
 
 def _summary(result: RoutingRecommendation) -> str:

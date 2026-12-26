@@ -1,10 +1,14 @@
-"""``GET /api/environment`` (kontrak §5.8): cuaca, simulator cold storage, jam simulasi."""
+"""``GET /api/environment`` (kontrak §5.8): cuaca, simulator cold storage, jam simulasi.
+
+Peringatan kapasitas (BR-25) dihitung di ``services/cold_storage.py``.
+"""
 
 from sqlalchemy.orm import Session
 
 from app.core import clock
 from app.repositories import master as master_repo
 from app.schemas.environment import ColdStorageOut, EnvironmentOut, WeatherOut
+from app.services.cold_storage import capacity_warning
 from app.services.errors import NotFoundError
 from app.services.weather import get_weather
 
@@ -36,4 +40,5 @@ def read_environment(db: Session) -> EnvironmentOut:
             capacity_total_kg=cs.capacity_total_kg,
         ),
         simulated_now=now,
+        capacity_warning=capacity_warning(db, cs),
     )
