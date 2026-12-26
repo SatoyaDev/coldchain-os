@@ -27,7 +27,7 @@ def _cancelled_tracking(order: Order, first: DeliveryStatus) -> list[TrackingSte
             step=step,
             label=label,
             done=True,
-            time=to_wita(stamp).strftime("%H:%M"),
+            time=to_wita(stamp).strftime("%H:%M") if stamp else None,
         )
         for step, label, stamp in (
             (first, _LABELS[first], order.created_at),

@@ -123,6 +123,11 @@ def reweigh(db: Session, batch_id: str, data: ReweighIn) -> ReweighOut:
     order, cargo = _links(db, batch, data)
     if cargo is not None and actual > kg(cargo.qty_kg):
         raise DomainRuleError("Berat aktual melebihi berat muatan.")
+    if cargo is not None:
+        # Satu muatan per pasangan batch-pesanan: berat tercatat = hasil timbang terakhir muatan.
+        cargo_kg = cargo.actual_qty_kg if cargo.actual_qty_kg is not None else cargo.qty_kg
+        if expected != kg(cargo_kg):
+            raise DomainRuleError("Berat tercatat tidak sama dengan berat muatan.")
     shrink = expected - actual
     now = clock.now()
     warnings = []

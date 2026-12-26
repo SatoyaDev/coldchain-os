@@ -22,7 +22,7 @@ Cari tanda `[UBAH S7]`, `[UBAH audit S6–S7]`, dan `[UBAH batal]` untuk rincian
 | 4 | **Baru:** `capacity_warning` di `GET /api/environment` | Banner bila tidak `null` | §5.8 |
 | 5 | `recipient_phone` wajib 8–15 digit, selain itu `422` | Validasi di form checkout | §6.4 |
 | 6 | `GET /api/catalog`: kategori yang lead time-nya belum terpenuhi tampil stok 0 (bukan `400`) | Tampilkan sebagai stok habis untuk tanggal itu | §6.4 |
-| 7 | `offline-sale` ditolak `400` bila batch sudah masuk rencana; `reweigh` ditolak `400` bila `recorded_location` tidak sama dengan lokasi batch | Tampilkan `detail` sebagai pesan error | §6.2 |
+| 7 | `offline-sale` ditolak `400` bila batch sudah masuk rencana; `reweigh` ditolak `400` bila `recorded_location` tidak sama dengan lokasi batch, atau bila `expected_kg` tidak sama dengan berat muatan `trip_stop_cargo_id` | Tampilkan `detail` sebagai pesan error | §6.2 |
 | 8 | Pre-order lewat tanggal yang belum penuh muncul di `unassigned_items` | Tampilkan alasan apa adanya | §6.4 |
 
 ### Ketersediaan endpoint di backend saat ini
@@ -769,7 +769,7 @@ Frontend: tampilkan sebagai banner bila tidak `null`; bila field tidak ada (mock
 }
 ```
 - `order_id`, `trip_stop_id`, `trip_stop_cargo_id`, `notes` opsional. Menerapkan BR-19.
-- Validasi: `400` jika `actual_kg > expected_kg` (`"Berat aktual tidak boleh melebihi berat tercatat."`); `400` jika `actual_kg == expected_kg` (`"Tidak ada selisih berat untuk dicatat."`); `400` jika `order_id` diberikan tetapi `expected_kg` tidak sama dengan alokasi saat ini, atau pesanan sudah `SELESAI`; `400` jika tanpa `order_id` dan `expected_kg > available_kg`; `400` jika `trip_stop_cargo_id` tidak cocok dengan batch/pesanan; **[UBAH audit S2–S5]** `400` jika `actual_kg` melebihi berat muatan itu (`"Berat aktual melebihi berat muatan."`); `404` batch/pesanan/stop tidak ada; `422` `actual_kg < 0`. **[UBAH audit S6–S7]** `400` bila `recorded_location` tidak sama dengan `current_location` batch (`"Lokasi timbang tidak sesuai dengan lokasi batch saat ini."`). Untuk `PRE_ORDER` yang baru terisi sebagian, `warnings` menyebut kg teralokasi dan kg yang menunggu *backfill*.
+- Validasi: `400` jika `actual_kg > expected_kg` (`"Berat aktual tidak boleh melebihi berat tercatat."`); `400` jika `actual_kg == expected_kg` (`"Tidak ada selisih berat untuk dicatat."`); `400` jika `order_id` diberikan tetapi `expected_kg` tidak sama dengan alokasi saat ini, atau pesanan sudah `SELESAI`; `400` jika tanpa `order_id` dan `expected_kg > available_kg`; `400` jika `trip_stop_cargo_id` tidak cocok dengan batch/pesanan; **[UBAH audit S2–S5]** `400` jika `actual_kg` melebihi berat muatan itu (`"Berat aktual melebihi berat muatan."`); **[UBAH audit S6–S7]** `400` bila `trip_stop_cargo_id` diberikan dan `expected_kg` tidak sama dengan berat muatan itu (`actual_qty_kg`, atau `qty_kg` bila belum ditimbang) (`"Berat tercatat tidak sama dengan berat muatan."`); `404` batch/pesanan/stop tidak ada; `422` `actual_kg < 0`. **[UBAH audit S6–S7]** `400` bila `recorded_location` tidak sama dengan `current_location` batch (`"Lokasi timbang tidak sesuai dengan lokasi batch saat ini."`). Untuk `PRE_ORDER` yang baru terisi sebagian, `warnings` menyebut kg teralokasi dan kg yang menunggu *backfill*.
 - Efek tambahan: `trip_stop_cargos.actual_qty_kg = actual_kg` bila `trip_stop_cargo_id` diberikan. Bila stok bebas 0 dan tidak ada alokasi aktif tersisa, status batch menjadi `HABIS_TERJUAL` (dengan atau tanpa `order_id`).
 - `201`:
 ```json

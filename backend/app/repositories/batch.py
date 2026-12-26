@@ -45,7 +45,7 @@ def upsert_farmer(db: Session, name: str, phone: str, now: datetime) -> Farmer:
 
 
 def has_active_allocation(db: Session, batch_id: str) -> bool:
-    """Ada alokasi > 0 pada pesanan yang belum ``SELESAI``."""
+    """Ada alokasi > 0 pada pesanan yang belum ``SELESAI`` dan tidak ``DIBATALKAN``."""
     query = (
         select(OrderItemAllocation.id)
         .join(OrderItem, OrderItemAllocation.order_item_id == OrderItem.id)
@@ -53,7 +53,7 @@ def has_active_allocation(db: Session, batch_id: str) -> bool:
         .where(
             OrderItemAllocation.batch_id == batch_id,
             OrderItemAllocation.qty_kg > 0,
-            Order.delivery_status != DeliveryStatus.SELESAI,
+            Order.delivery_status.not_in([DeliveryStatus.SELESAI, DeliveryStatus.DIBATALKAN]),
         )
         .limit(1)
     )

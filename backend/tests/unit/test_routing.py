@@ -149,3 +149,46 @@ def test_penghematan() -> None:
     two = routing.plan_trip([cs_job("A"), cs_job("B")], [BIG], context())
     assert two.savings_percent == 50
     assert routing.plan_trip([cs_job()], [BIG], context()).savings_percent is None
+
+
+def test_penghematan_kosong_bila_gabungan_lebih_mahal() -> None:
+    costly = routing.VehicleSpec("V3", Decimal("150"), 1_000_000, 2500)
+    plan = routing.plan_trip([cs_job("A", "50"), cs_job("B", "50")], [SMALL, costly], context())
+    assert plan.vehicle_id == "V3"
+    assert plan.total_cost > 2 * (100000 + 2000 * 60)
+    assert plan.savings_percent is None
+
+
+def test_tidak_berangkat_sebelum_jam_operasional() -> None:
+    start = (NOW + timedelta(days=1)).replace(hour=5, minute=0)
+    job = routing.Job("ORD-1", routing.ORDER, start.replace(minute=10), (lot("H", "5"),), (), "B1")
+    plan = routing.plan_trip([job], [BIG], context(earliest_departure=start))
+    assert plan.departure_time == start
+    assert any("terlambat" in w for w in plan.warnings)
+
+
+def test_dwell_terakumulasi_di_setiap_stop() -> None:
+    jobs = [order("A", "B1", hub=("5",)), order("B", "B2", hub=("5",), hours=30)]
+    plan = routing.plan_trip(jobs, [BIG], context())
+    stops = plan.stops
+    assert len(stops) == 4
+    assert stops[1].eta - stops[0].eta == timedelta(minutes=travel("HUB", stops[1].location_id)[1])
+    for before, after in zip(stops[1:-1], stops[2:], strict=True):
+        minutes = travel(before.location_id, after.location_id)[1]
+        assert after.eta - before.eta == timedelta(minutes=15 + minutes)
+    assert plan.return_time == stops[-1].eta
+
+
+def test_jam_ideal_dini_hari_diganti_berangkat_secepatnya() -> None:
+    evening = NOW.replace(hour=20, minute=0)
+    ctx = context(now=evening, earliest_departure=evening)
+
+    def departs(due_hour: int) -> routing.Plan:
+        due = (evening + timedelta(days=1)).replace(hour=due_hour)
+        job = routing.Job("ORD-1", routing.ORDER, due, (lot("H", "5"),), (), "B1")
+        return routing.plan_trip([job], [BIG], ctx)
+
+    # Ideal 02:xx berada sebelum day_start (05:00): berangkat malam ini, bukan dini hari.
+    assert departs(3).departure_time == evening
+    # Ideal sesudah day_start: tetap berangkat selambat mungkin.
+    assert departs(9).departure_time > evening + timedelta(hours=8)

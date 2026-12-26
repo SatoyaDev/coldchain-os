@@ -59,6 +59,7 @@ from app.models import (
     Vehicle,
     WeatherSource,
 )
+from app.repositories import batch as batch_repo
 from app.services import routing_recommendation
 from app.services.shelf_state import new_schedule, reprice
 
@@ -530,17 +531,26 @@ def seed(session: Session) -> dict[str, int]:
         },
     ]
     shelf_cfg = load_domain_config().shelf_life
+    added: list[Batch] = []
     for spec in batch_specs:
         if session.get(Batch, spec["batch_id"]) is None:
             batch = Batch(**spec)
             _apply_shelf_life(batch, sim_now, cs_row, shelf_cfg)
-            if batch.status == BatchStatus.MENUNGGU_KEPUTUSAN_ALOKASI:
-                generated = batch.intake_time + timedelta(minutes=5)
-                result = routing_recommendation.compute(batch, cs_row, ambient_temp, sim_now)
-                batch.routing_recommendation = routing_recommendation.to_json(
-                    result, generated, status="SELESAI"
-                )
             session.add(batch)
+            added.append(batch)
+    session.flush()
+
+    # Dihitung setelah semua batch tersimpan, agar kg yang sudah dipesan ke cold storage
+    # tidak bergantung pada urutan batch_specs (BR-24).
+    for batch in added:
+        if batch.status != BatchStatus.MENUNGGU_KEPUTUSAN_ALOKASI:
+            continue
+        booked = batch_repo.booked_for_cold_storage(session, batch.batch_id)
+        result = routing_recommendation.compute(batch, cs_row, ambient_temp, sim_now, booked)
+        generated = batch.intake_time + timedelta(minutes=5)
+        batch.routing_recommendation = routing_recommendation.to_json(
+            result, generated, status="SELESAI"
+        )
     session.flush()
 
     # 6. 4 Pesanan (pemetaan ID tetap sesuai kontrak §7 rev. 4)
@@ -749,12 +759,15 @@ def seed(session: Session) -> dict[str, int]:
         physical_used += _q(b.available_kg)
         alloc_rows = (
             session.execute(
-                select(OrderItemAllocation, Order)
+                select(OrderItemAllocation)
                 .join(OrderItem, OrderItemAllocation.order_item_id == OrderItem.id)
                 .join(Order, OrderItem.order_id == Order.order_id)
                 .where(
                     OrderItemAllocation.batch_id == b.batch_id,
-                    Order.delivery_status != DeliveryStatus.SELESAI,
+                    OrderItemAllocation.qty_kg > 0,
+                    Order.delivery_status.not_in(
+                        [DeliveryStatus.SELESAI, DeliveryStatus.DIBATALKAN]
+                    ),
                 )
             )
             .scalars()
@@ -779,10 +792,14 @@ def seed(session: Session) -> dict[str, int]:
         )
     ).scalar_one_or_none()
     if existing_log is None:
+        ord_04_item = session.execute(
+            select(OrderItem).where(OrderItem.order_id == ord_04_id)
+        ).scalar_one()
         session.add(
             BatchWeightLog(
                 batch_id="BATCH-BDG-001",
                 order_id=ord_04_id,
+                order_item_id=ord_04_item.id,
                 trip_stop_id=None,
                 trip_stop_cargo_id=None,
                 recorded_location=RecordedLocation.COLD_STORAGE,
