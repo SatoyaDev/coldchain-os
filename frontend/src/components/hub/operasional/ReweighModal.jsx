@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Check } from 'lucide-react'
+import { useInbox } from '../../../context/InboxContext'
 import { useSuccessToast } from '../../../context/SuccessToastContext'
 import { reweighBatch } from '../../../services/api'
 import { roundWeight } from '../../../utils/formatters'
@@ -104,6 +105,7 @@ export default function ReweighModal({
       : 0
 
   const { showSuccessToast } = useSuccessToast()
+  const { pushActivity } = useInbox()
   const [selectedIndex, setSelectedIndex] = useState(safeInitialIndex)
   const activeBatchItem = batchItems[selectedIndex] || batchItems[0] || null
   const recordedKg = getRecordedKg(activeBatchItem)
@@ -220,6 +222,17 @@ export default function ReweighModal({
           mono: true,
         })
       }
+
+      pushActivity({
+        role: 'hub',
+        type: 'stock',
+        categoryLabel: 'Timbang Ulang',
+        title: `Timbang ulang ${activeBatchItem.batch_id} tersimpan`,
+        message: shrinkageKg
+          ? `Berat aktual ${formatDecimalComma(roundedActual)} kg untuk ${task.order_id} (susut ${formatDecimalComma(shrinkageKg)} kg).`
+          : `Berat aktual ${formatDecimalComma(roundedActual)} kg untuk ${task.order_id} telah dicatat.`,
+        route: '/hub/operasional',
+      })
 
       closeTimerRef.current = window.setTimeout(() => {
         onClose()

@@ -284,6 +284,25 @@
   animation: tb-row-highlight 2100ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+/* ==========================================================================
+   Gelombang 2: Utilitas Animasi Popover (InboxBell & InfoTooltip) via Token
+   ========================================================================== */
+
+@keyframes tb-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.tb-popover-enter {
+  animation: tb-popover-in 180ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tb-toast-enter,
   .tb-toast-exit,
@@ -291,7 +310,8 @@
   .tb-modal-card,
   .tb-price-reveal,
   .tb-price-value-pulse,
-  .tb-row-highlight {
+  .tb-row-highlight,
+  .tb-popover-enter {
     animation: none !important;
   }
 

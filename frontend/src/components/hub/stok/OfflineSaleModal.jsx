@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle } from 'lucide-react'
+import { useInbox } from '../../../context/InboxContext'
 import { useSuccessToast } from '../../../context/SuccessToastContext'
 import { recordOfflineSale } from '../../../services/api'
 import {
@@ -21,6 +22,7 @@ export default function OfflineSaleModal({
   handleApiError,
 }) {
   const { showSuccessToast } = useSuccessToast()
+  const { pushActivity } = useInbox()
   const [qtyKg, setQtyKg] = useState(
     batch?.available_kg ? String(batch.available_kg) : ''
   )
@@ -103,6 +105,14 @@ export default function OfflineSaleModal({
             divider: true,
           },
         ],
+      })
+      pushActivity({
+        role: 'hub',
+        type: 'stock',
+        categoryLabel: 'Jual Offline',
+        title: `Penjualan offline ${batch.batch_id} (${formatWeight(roundedQty)})`,
+        message: 'Stok bebas di hub telah disesuaikan.',
+        route: '/hub/stok',
       })
     } catch (error) {
       handleApiError(error)

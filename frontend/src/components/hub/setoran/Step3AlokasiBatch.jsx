@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Loader2 } from 'lucide-react'
+import { useInbox } from '../../../context/InboxContext'
 import { useSuccessToast } from '../../../context/SuccessToastContext'
 import { submitRoutingDecisions } from '../../../services/api'
 import {
@@ -61,6 +62,7 @@ export default function Step3AlokasiBatch({
 }) {
   const navigate = useNavigate()
   const { showSuccessToast } = useSuccessToast()
+  const { pushActivity } = useInbox()
 
   const pendingBatches = useMemo(
     () =>
@@ -195,6 +197,16 @@ export default function Step3AlokasiBatch({
           divider: idx > 0,
         })),
       })
+      pushActivity({
+        role: 'hub',
+        type: 'success',
+        categoryLabel: 'Alokasi Batch',
+        title: `Alokasi ${approvedAllocations.length} batch disetujui`,
+        message: approvedAllocations
+          .map((item) => `${item.batch_id} → ${item.route_label}`)
+          .join(', '),
+        route: '/hub/stok',
+      })
     } catch (error) {
       handleApiError(error)
     } finally {
@@ -253,6 +265,16 @@ export default function Step3AlokasiBatch({
           accent: true,
           divider: idx > 0,
         })),
+      })
+      pushActivity({
+        role: 'hub',
+        type: 'success',
+        categoryLabel: 'Alokasi Batch',
+        title: `Keputusan alokasi ${approvedAllocations.length} batch disimpan`,
+        message: approvedAllocations
+          .map((item) => `${item.batch_id} → ${item.route_label}`)
+          .join(', '),
+        route: '/hub/stok',
       })
     } catch (error) {
       handleApiError(error)

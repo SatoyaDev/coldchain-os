@@ -1,4 +1,5 @@
 import Button from '../../ui/Button'
+import InfoTooltip from '../../ui/InfoTooltip'
 import { formatRupiah, formatWeight } from '../../../utils/formatters'
 
 /**
@@ -34,9 +35,15 @@ export default function VehicleOptionsCard({
       className="rounded-2xl border border-[#E2E8F0] bg-white p-4 md:p-5 space-y-3.5"
     >
       <div className="space-y-1">
-        <h2 className="font-display font-semibold text-[18px] leading-snug text-[#141A21]">
-          Kendaraan sewa
-        </h2>
+        <div className="flex items-center gap-1.5">
+          <h2 className="font-display font-semibold text-[18px] leading-snug text-[#141A21]">
+            Kendaraan sewa
+          </h2>
+          <InfoTooltip
+            title="Perbandingan Armada Sewa"
+            content="Bandingkan total biaya, biaya per kg, kapasitas angkut, dan ketersediaan box termal tiap armada. Anda dapat mengganti armada sebelum rencana disetujui."
+          />
+        </div>
         <p className="text-xs leading-relaxed text-[#44474B]">{subtitleText}</p>
       </div>
 

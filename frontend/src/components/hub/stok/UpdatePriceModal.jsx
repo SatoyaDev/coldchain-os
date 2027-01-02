@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, Info } from 'lucide-react'
+import { useInbox } from '../../../context/InboxContext'
 import { useSuccessToast } from '../../../context/SuccessToastContext'
 import { updateBatchPrice } from '../../../services/api'
 import {
@@ -69,6 +70,7 @@ export default function UpdatePriceModal({
   handleApiError,
 }) {
   const { showSuccessToast } = useSuccessToast()
+  const { pushActivity } = useInbox()
   const [priceDigits, setPriceDigits] = useState(
     String(batch?.recommended_price_per_kg ?? '')
   )
@@ -173,6 +175,14 @@ export default function UpdatePriceModal({
             divider: true,
           },
         ],
+      })
+      pushActivity({
+        role: 'hub',
+        type: 'stock',
+        categoryLabel: 'Ubah Harga',
+        title: `Harga ${batch.batch_id} diubah ke ${formatRupiah(parsedPrice)}/kg`,
+        message: `Harga jual baru untuk batch ${batch.farmer_name} telah diterapkan di katalog.`,
+        route: '/hub/stok',
       })
     } catch (error) {
       handleApiError(error)

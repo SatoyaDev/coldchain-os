@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Loader2 } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
+import { useInbox } from '../../context/InboxContext'
 import { useSuccessToast } from '../../context/SuccessToastContext'
 import {
   approveRecommendation,
@@ -23,6 +24,7 @@ import {
 import AiBadge from '../../components/ui/AiBadge'
 import Button from '../../components/ui/Button'
 import FadeUp from '../../components/ui/FadeUp'
+import InfoTooltip from '../../components/ui/InfoTooltip'
 import PlanApprovedModal from '../../components/hub/rencana/PlanApprovedModal'
 import RejectRecommendationModal from '../../components/hub/rencana/RejectRecommendationModal'
 import VehicleDetailModal from '../../components/hub/rencana/VehicleDetailModal'
@@ -311,6 +313,7 @@ export default function HubRencanaPage() {
     handleApiError,
   } = useAppData()
   const { showSuccessToast } = useSuccessToast()
+  const { pushActivity } = useInbox()
 
   const [searchParams, setSearchParams] = useSearchParams()
   const replanParam = searchParams.get('replan')
@@ -900,6 +903,14 @@ export default function HubRencanaPage() {
       setUserSelectedTab('MENUNGGU')
       setUserSelectedRecId(updated.recommendation_id)
       await triggerRefresh()
+      pushActivity({
+        role: 'hub',
+        type: 'success',
+        categoryLabel: 'Rencana Disetujui',
+        title: `Rencana ${updated.recommendation_id} disetujui`,
+        message: `${updated.vehicle?.vehicle_type || 'Armada'} · ${(updated.stops || []).length} pemberhentian siap ditindaklanjuti di Operasional.`,
+        route: '/hub/operasional',
+      })
       setApprovedPlanModal(updated)
     } catch (error) {
       handleApiError(error)
@@ -950,6 +961,16 @@ export default function HubRencanaPage() {
         description:
           'Armada mulai berjalan, ETA seluruh pemberhentian dan status pesanan telah diperbarui.',
         details: dispatchDetails,
+      })
+      pushActivity({
+        role: 'hub',
+        type: 'plan',
+        categoryLabel: 'Keberangkatan',
+        title: `Armada ${updated.recommendation_id} diberangkatkan`,
+        message: returnEtaClock
+          ? `Perjalanan dimulai. Perkiraan kembali ke hub pukul ${returnEtaClock}.`
+          : 'Armada mulai berjalan dan status pesanan telah diperbarui.',
+        route: '/hub/operasional',
       })
     } catch (error) {
       handleApiError(error)
@@ -1055,6 +1076,14 @@ export default function HubRencanaPage() {
           'Draf rencana pengiriman baru sudah siap ditinjau sebelum disetujui.',
         details: replanDetails,
       })
+      pushActivity({
+        role: 'hub',
+        type: 'plan',
+        categoryLabel: 'Susun Ulang',
+        title: `Rencana ${generated.recommendation_id} disusun ulang`,
+        message: `Draf baru siap ditinjau${generated.metrics?.total_cost != null ? ` (${formatRupiah(generated.metrics.total_cost)})` : ''}.`,
+        route: `/hub/rencana?plan=${encodeURIComponent(generated.recommendation_id)}`,
+      })
     }
   }
 
@@ -1133,6 +1162,14 @@ export default function HubRencanaPage() {
         description:
           'Rencana pengiriman telah diperbarui menggunakan armada pilihan Anda.',
         details: vehicleDetails,
+      })
+      pushActivity({
+        role: 'hub',
+        type: 'plan',
+        categoryLabel: 'Ganti Armada',
+        title: `Armada rencana ${generated.recommendation_id} diperbarui`,
+        message: `Menggunakan ${generated.vehicle?.vehicle_type || targetVehicle.vehicle_type}${generated.metrics?.total_cost != null ? ` · total ${formatRupiah(generated.metrics.total_cost)}` : ''}.`,
+        route: `/hub/rencana?plan=${encodeURIComponent(generated.recommendation_id)}`,
       })
     }
   }
@@ -1450,12 +1487,19 @@ export default function HubRencanaPage() {
       className="rounded-2xl border border-[#E2E8F0] bg-white p-4 md:p-6 space-y-4 md:space-y-5"
     >
       <div className="space-y-1.5">
-        <h2 className="font-display font-semibold text-[20px] md:text-[22px] leading-snug tracking-[-0.01em] text-[#141A21]">
-          <span className="font-mono text-[17px] md:text-[19px]">
-            {selectedRec.recommendation_id}
-          </span>{' '}
-          · {formatTripHeaderDate(selectedRec.trip_date)}
-        </h2>
+        <div className="flex items-start justify-between gap-2">
+          <h2 className="font-display font-semibold text-[20px] md:text-[22px] leading-snug tracking-[-0.01em] text-[#141A21]">
+            <span className="font-mono text-[17px] md:text-[19px]">
+              {selectedRec.recommendation_id}
+            </span>{' '}
+            · {formatTripHeaderDate(selectedRec.trip_date)}
+          </h2>
+          <InfoTooltip
+            title="Rencana AI & Rute Konsolidasi"
+            content="Sistem menghitung rute konsolidasi dua arah (backhaul) dan urutan pemberhentian secara deterministik untuk menekan biaya per kg serta menjaga umur simpan. AI menjelaskan dan merevisi atas persetujuan Anda."
+            className="mt-0.5"
+          />
+        </div>
         <p className="text-xs text-[#44474B] leading-relaxed">
           {selectedRec.created_by === 'PENGELOLA'
             ? 'Disusun ulang pengelola'

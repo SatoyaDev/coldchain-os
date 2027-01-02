@@ -4,6 +4,7 @@ import { useAppData } from '../../context/AppDataContext'
 import { useCart } from '../../context/CartContext'
 import { useRoleHistory } from '../../hooks/useRoleHistory'
 import BrandLogo from '../ui/BrandLogo'
+import InboxBell from '../ui/InboxBell'
 import RoleBackButton from '../ui/RoleBackButton'
 import DemoControlModal from './DemoControlModal'
 
@@ -57,11 +58,16 @@ export default function BuyerLayout() {
             />
           </Link>
 
-          <div className="flex items-center gap-[13px] shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <InboxBell
+              role="buyer"
+              buttonClassName="h-[37px] w-[38px] bg-[var(--bg-surface)]"
+              iconClassName="w-5 h-5"
+            />
             <Link
               to="/pembeli/keranjang"
               aria-label={`Keranjang (${totalItemCount} item)`}
-              className="relative inline-flex h-[37px] w-[45px] items-center justify-center rounded-[8px] bg-white text-[#141A21] hover:bg-[#EFF1F4] transition-colors"
+              className="relative inline-flex h-[37px] w-[42px] items-center justify-center rounded-[8px] bg-white text-[#141A21] hover:bg-[#EFF1F4] transition-colors"
             >
               <ShoppingCart className="w-5 h-5" strokeWidth={1.9} />
               {totalItemCount > 0 ? (
@@ -168,8 +174,13 @@ export default function BuyerLayout() {
             </nav>
           </div>
 
-          {/* Kanan: Ikon Keranjang + Badge Deep Teal + Tombol Keluar Deep Teal */}
-          <div className="flex items-end gap-[13px] lg:items-center lg:gap-3.5 shrink-0">
+          {/* Kanan: Inbox + Ikon Keranjang + Badge Deep Teal + Tombol Keluar Deep Teal */}
+          <div className="flex items-center gap-2.5 lg:gap-3 shrink-0">
+            <InboxBell
+              role="buyer"
+              buttonClassName="h-[37px] w-[40px] lg:h-10 lg:w-10"
+              iconClassName="w-5 h-5"
+            />
             <Link
               to="/pembeli/keranjang"
               aria-label={`Keranjang (${totalItemCount} item)`}

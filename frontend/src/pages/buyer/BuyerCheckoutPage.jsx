@@ -8,6 +8,7 @@ import {
 } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
 import { useCart } from '../../context/CartContext'
+import { useInbox } from '../../context/InboxContext'
 import { useSuccessToast } from '../../context/SuccessToastContext'
 import {
   createOrder,
@@ -111,6 +112,7 @@ export default function BuyerCheckoutPage() {
     handleApiError,
   } = useAppData()
   const { showSuccessToast } = useSuccessToast()
+  const { pushActivity } = useInbox()
   const {
     selectedCartItems,
     selectedDeliveryDate,
@@ -674,6 +676,16 @@ export default function BuyerCheckoutPage() {
           : 'Pesanan Anda telah diterima dan sedang diproses oleh pengelola hub.',
         details: orderSummaryDetails,
         dismissLabel: 'Oke',
+      })
+      pushActivity({
+        role: 'buyer',
+        type: isPreOrder ? 'warning' : 'success',
+        categoryLabel: isPreOrder ? 'Pre-Order' : 'Pesanan Baru',
+        title: isPreOrder
+          ? `Pengajuan pre-order ${createdOrder?.order_id || ''} terkirim`.trim()
+          : `Pesanan ${createdOrder?.order_id || ''} berhasil dibuat`.trim(),
+        message: `${selectedLocation.name} · ${isPreOrder ? 'perkiraan' : 'total'} ${formatRupiah(grandTotal)}.`,
+        route: '/pembeli/pesanan',
       })
     } catch (error) {
       handleApiError(error, 'Gagal memproses pesanan.')

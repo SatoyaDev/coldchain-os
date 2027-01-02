@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
+import { useInbox } from '../../context/InboxContext'
 import { useSuccessToast } from '../../context/SuccessToastContext'
 import {
   dispatchRecommendation,
@@ -18,6 +19,7 @@ import {
 } from '../../utils/formatters'
 import Button from '../../components/ui/Button'
 import FadeUp from '../../components/ui/FadeUp'
+import InfoTooltip from '../../components/ui/InfoTooltip'
 import DispatchConfirmSheet from '../../components/hub/operasional/DispatchConfirmSheet'
 import ReweighModal from '../../components/hub/operasional/ReweighModal'
 
@@ -147,6 +149,7 @@ export default function HubOperasionalPage() {
     handleApiError,
   } = useAppData()
   const { showSuccessToast } = useSuccessToast()
+  const { pushActivity } = useInbox()
 
   const [operations, setOperations] = useState(contextOperations || [])
   const [recommendations, setRecommendations] = useState(
@@ -387,6 +390,17 @@ export default function HubOperasionalPage() {
           },
         ],
       })
+      pushActivity({
+        role: 'hub',
+        type: 'order',
+        categoryLabel: 'Siap Dikirim',
+        title:
+          successCount === 1
+            ? `Pesanan ${targetOrderIds[0]} ditandai siap dikirim`
+            : `${successCount} pesanan ditandai siap dikirim`,
+        message: `Rencana ${group.trip_recommendation_id} siap diberangkatkan setelah seluruh muatan hub siap.`,
+        route: '/hub/operasional',
+      })
     } catch (error) {
       if (successCount > 0) {
         await triggerRefresh()
@@ -445,6 +459,16 @@ export default function HubOperasionalPage() {
         description:
           'Armada mulai berjalan dan status pesanan sudah diperbarui menjadi Sedang Dikirim.',
         details: dispatchDetails,
+      })
+      pushActivity({
+        role: 'hub',
+        type: 'plan',
+        categoryLabel: 'Keberangkatan',
+        title: `Armada ${tripRecommendationId} diberangkatkan`,
+        message: returnEtaClock
+          ? `Pengiriman berjalan. Perkiraan kembali pukul ${returnEtaClock}.`
+          : 'Armada mulai berjalan dan pesanan berstatus Sedang Dikirim.',
+        route: '/hub/operasional',
       })
       return true
     } catch (error) {
@@ -898,10 +922,14 @@ export default function HubOperasionalPage() {
     <div className="space-y-4 md:space-y-6">
       {/* Header Halaman */}
       <FadeUp>
-        <header>
+        <header className="flex items-center gap-2">
           <h1 className="font-display font-bold text-[26px] md:text-[30px] lg:text-[34px] leading-[1.15] md:leading-[1.1] tracking-[-0.01em] text-[#141A21]">
             Pesanan &amp; Operasional
           </h1>
+          <InfoTooltip
+            title="Alur Operasional Pesanan"
+            content="Siapkan pesanan dan lakukan timbang ulang (koreksi susut tanpa top-up), tandai Siap Dikirim, lalu berangkatkan truk. Status Terselesaikan hanya berubah setelah pembeli menekan Konfirmasi Diterima."
+          />
         </header>
       </FadeUp>
 

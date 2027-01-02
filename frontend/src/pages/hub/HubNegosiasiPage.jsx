@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { AlertTriangle } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
+import { useInbox } from '../../context/InboxContext'
 import { useSuccessToast } from '../../context/SuccessToastContext'
 import {
   confirmNegotiation,
@@ -94,6 +95,7 @@ function NegotiationOrderWorkspace({
   onConfirmed,
   showToast,
   showSuccessToast,
+  pushActivity,
   handleApiError,
 }) {
   const [itemInputs, setItemInputs] = useState(() =>
@@ -285,6 +287,14 @@ function NegotiationOrderWorkspace({
             value: formatWitaDate(agreedDeliveryDate),
           },
         ],
+      })
+      pushActivity({
+        role: 'hub',
+        type: 'success',
+        categoryLabel: 'Negosiasi Sepakat',
+        title: `Kesepakatan pre-order ${updatedOrder.order_id} dicatat`,
+        message: `${order.buyer_name} · ${formatWeight(totalAgreedKg)} (kirim ${formatWitaDate(agreedDeliveryDate)}).`,
+        route: '/hub/operasional',
       })
     } catch (error) {
       handleApiError(error)
@@ -639,6 +649,7 @@ export default function HubNegosiasiPage() {
   const { refreshTrigger, triggerRefresh, showToast, handleApiError } =
     useAppData()
   const { showSuccessToast } = useSuccessToast()
+  const { pushActivity } = useInbox()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
 
@@ -795,6 +806,7 @@ export default function HubNegosiasiPage() {
           onConfirmed={handleConfirmed}
           showToast={showToast}
           showSuccessToast={showSuccessToast}
+          pushActivity={pushActivity}
           handleApiError={handleApiError}
         />
       )}

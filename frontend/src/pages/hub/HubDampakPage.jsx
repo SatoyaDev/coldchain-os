@@ -4,6 +4,7 @@ import { useAppData } from '../../context/AppDataContext'
 import { getFarmerStatements, getImpactSummary } from '../../services/api'
 import { formatRupiah, formatWeight } from '../../utils/formatters'
 import FadeUp from '../../components/ui/FadeUp'
+import InfoTooltip from '../../components/ui/InfoTooltip'
 
 function formatPercentNumber(value) {
   const num = Number(value)
@@ -180,9 +181,16 @@ export default function HubDampakPage() {
         className="grid grid-cols-2 gap-3 md:gap-4 lg:grid-cols-4"
       >
         <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4 md:p-5 flex flex-col justify-between">
-          <p className="text-[11.5px] md:text-xs font-medium text-[#44474B]">
-            Kas kelompok tani
-          </p>
+          <div className="flex items-start justify-between gap-1.5">
+            <p className="text-[11.5px] md:text-xs font-medium text-[#44474B]">
+              Kas kelompok tani
+            </p>
+            <InfoTooltip
+              title="Kas Kelompok Tani"
+              content="Estimasi saldo kas bersih dari pesanan online selesai dikurangi beban hak petani terpakai dan biaya logistik. Halaman ini hanya pencatatan, bukan pembagian kas."
+              iconClassName="w-[14px] h-[14px]"
+            />
+          </div>
           <p
             className={[
               'mt-1.5 md:mt-2 font-display font-bold text-[22px] sm:text-[26px] md:text-[32px] leading-tight tracking-[-0.01em] tabular-nums break-words',
@@ -199,9 +207,16 @@ export default function HubDampakPage() {
         </div>
 
         <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4 md:p-5 flex flex-col justify-between">
-          <p className="text-[11.5px] md:text-xs font-medium text-[#44474B]">
-            Susut pangan terhindar
-          </p>
+          <div className="flex items-start justify-between gap-1.5">
+            <p className="text-[11.5px] md:text-xs font-medium text-[#44474B]">
+              Susut pangan terhindar
+            </p>
+            <InfoTooltip
+              title="Susut Pangan Terhindar"
+              content="Estimasi volume stroberi yang terselamatkan dari kerusakan dibanding baseline susut pangan tanpa rantai dingin dan prioritas FEFO."
+              iconClassName="w-[14px] h-[14px]"
+            />
+          </div>
           <p className="mt-1.5 md:mt-2 font-display font-bold text-[22px] sm:text-[26px] md:text-[32px] leading-tight tracking-[-0.01em] text-[#004E5E] tabular-nums break-words">
             {foodLossAvoidedValue}
           </p>
@@ -249,9 +264,15 @@ export default function HubDampakPage() {
         className="rounded-2xl border border-[#E2E8F0] bg-white p-4 md:p-6 space-y-4"
       >
         <div className="space-y-1">
-          <h2 className="font-display font-bold text-[18px] md:text-[20px] leading-snug text-[#141A21]">
-            Rincian Kas Kelompok &amp; Hak Petani
-          </h2>
+          <div className="flex items-center gap-1.5">
+            <h2 className="font-display font-bold text-[18px] md:text-[20px] leading-snug text-[#141A21]">
+              Rincian Kas Kelompok &amp; Hak Petani
+            </h2>
+            <InfoTooltip
+              title="Arus Kas & Hak Petani"
+              content="Petani menerima hak harga dasar penuh untuk seluruh kg yang disetor. Porsi stok yang belum terjual dipisahkan agar kas kelompok mencerminkan saldo bersih secara konservatif."
+            />
+          </div>
           <p className="text-xs md:text-[13px] leading-relaxed text-[#44474B]">
             Hak petani dihitung dari seluruh setoran. Porsi yang masih berupa
             stok aktif dipisahkan agar kas kelompok mencerminkan posisi bersih

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Loader2 } from 'lucide-react'
+import { useInbox } from '../../../context/InboxContext'
 import { useSuccessToast } from '../../../context/SuccessToastContext'
 import { rejectRecommendation } from '../../../services/api'
 import Button from '../../ui/Button'
@@ -31,6 +32,7 @@ export default function RejectRecommendationModal({
       : DEFAULT_QUICK_REASONS
 
   const { showSuccessToast } = useSuccessToast()
+  const { pushActivity } = useInbox()
   const [selectedQuickReason, setSelectedQuickReason] = useState(
     quickReasons[0] || ''
   )
@@ -115,6 +117,14 @@ export default function RejectRecommendationModal({
     onClose()
 
     if (updatedRec?.status === 'DIREVISI_AI') {
+      pushActivity({
+        role: 'hub',
+        type: 'plan',
+        categoryLabel: 'Revisi AI',
+        title: `Rencana ${updatedRec.recommendation_id || recommendation.recommendation_id} direvisi AI`,
+        message: `Alasan penolakan: "${finalReason}". Draf revisi siap ditinjau.`,
+        route: `/hub/rencana?plan=${encodeURIComponent(updatedRec.recommendation_id || recommendation.recommendation_id)}`,
+      })
       showSuccessToast({
         title: 'Rencana Direvisi AI',
         description:
@@ -134,6 +144,14 @@ export default function RejectRecommendationModal({
         ],
       })
     } else if (updatedRec?.status === 'DITOLAK' && updatedRec?.cargo_held) {
+      pushActivity({
+        role: 'hub',
+        type: 'warning',
+        categoryLabel: 'Muatan Ditahan',
+        title: `Rencana ${recommendation.recommendation_id} ditolak`,
+        message: `Muatan ditahan dari perencanaan otomatis. Gunakan Susun Ulang bila siap.`,
+        route: `/hub/rencana?replan=${encodeURIComponent(recommendation.recommendation_id)}`,
+      })
       showSuccessToast({
         title: 'Rencana Ditolak & Muatan Ditahan',
         description:
@@ -147,6 +165,14 @@ export default function RejectRecommendationModal({
         ],
       })
     } else {
+      pushActivity({
+        role: 'hub',
+        type: 'warning',
+        categoryLabel: 'Rencana Ditolak',
+        title: `Rencana ${recommendation.recommendation_id} ditolak`,
+        message: `Penolakan dicatat (${finalReason}).`,
+        route: '/hub/rencana',
+      })
       showSuccessToast({
         title: 'Penolakan Rencana Dicatat',
         description:

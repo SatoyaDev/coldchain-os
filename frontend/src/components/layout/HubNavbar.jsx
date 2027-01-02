@@ -1,6 +1,7 @@
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useAppData } from '../../context/AppDataContext'
 import BrandLogo from '../ui/BrandLogo'
+import InboxBell from '../ui/InboxBell'
 
 const HUB_NAV_ITEMS = [
   {
@@ -69,17 +70,22 @@ export default function HubNavbar() {
           </Link>
 
           <div className="flex items-center gap-2 shrink-0">
+            <InboxBell
+              role="hub"
+              buttonClassName="h-8 w-8 border border-[var(--border)] bg-[var(--bg-surface)]"
+              iconClassName="w-[17px] h-[17px]"
+            />
             <button
               type="button"
               onClick={handleOpenDemo}
-              className="h-8 rounded-lg bg-[#004E5E] hover:bg-[#003A46] px-3 text-[12px] font-semibold tracking-[0.1px] text-white transition-colors whitespace-nowrap"
+              className="h-8 rounded-lg bg-[#004E5E] hover:bg-[#003A46] px-2.5 text-[12px] font-semibold tracking-[0.1px] text-white transition-colors whitespace-nowrap"
             >
               Mode Demo
             </button>
             <button
               type="button"
               onClick={handleSwitchRole}
-              className="h-8 rounded-lg bg-[#004E5E] hover:bg-[#003A46] px-4 text-[12px] font-semibold tracking-[0.1px] text-white transition-colors whitespace-nowrap"
+              className="h-8 rounded-lg bg-[#004E5E] hover:bg-[#003A46] px-3 text-[12px] font-semibold tracking-[0.1px] text-white transition-colors whitespace-nowrap"
             >
               Keluar
             </button>
@@ -172,6 +178,11 @@ export default function HubNavbar() {
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
+            <InboxBell
+              role="hub"
+              buttonClassName="h-8 w-8 border border-[var(--border)] bg-[var(--bg-surface)]"
+              iconClassName="w-[17px] h-[17px]"
+            />
             <button
               type="button"
               onClick={handleOpenDemo}
@@ -239,8 +250,13 @@ export default function HubNavbar() {
             ))}
           </nav>
 
-          {/* Kanan: Mode Demo + Keluar (#004E5E) konsisten di semua halaman Pengelola */}
+          {/* Kanan: Inbox + Mode Demo + Keluar (#004E5E) konsisten di semua halaman Pengelola */}
           <div className="flex items-center gap-2.5 shrink-0">
+            <InboxBell
+              role="hub"
+              buttonClassName="h-9 w-9 border border-[var(--border)] bg-[var(--bg-surface)]"
+              iconClassName="w-[18px] h-[18px]"
+            />
             <button
               type="button"
               onClick={handleOpenDemo}

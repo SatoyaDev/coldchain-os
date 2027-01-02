@@ -2,6 +2,7 @@ import { Suspense, lazy } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AppDataProvider } from './context/AppDataContext'
 import { CartProvider } from './context/CartContext'
+import { InboxProvider } from './context/InboxContext'
 import { SuccessToastProvider } from './context/SuccessToastContext'
 import BuyerLayout from './components/layout/BuyerLayout'
 import HubLayout from './components/layout/HubLayout'
@@ -25,9 +26,10 @@ const BuyerOrdersPage = lazy(() => import('./pages/buyer/BuyerOrdersPage'))
 function App() {
   return (
     <AppDataProvider>
-      <SuccessToastProvider>
-        <CartProvider>
-          <BrowserRouter>
+      <InboxProvider>
+        <SuccessToastProvider>
+          <CartProvider>
+            <BrowserRouter>
         <Routes>
           {/* Layar Awal – Pilih Peran */}
           <Route path="/" element={<RoleSelectPage />} />
@@ -189,8 +191,9 @@ function App() {
         <ErrorToast />
         <SuccessToast />
       </BrowserRouter>
-        </CartProvider>
-      </SuccessToastProvider>
+          </CartProvider>
+        </SuccessToastProvider>
+      </InboxProvider>
     </AppDataProvider>
   )
 }

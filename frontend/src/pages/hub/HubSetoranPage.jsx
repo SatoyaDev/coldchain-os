@@ -1,6 +1,7 @@
 import { Suspense, lazy, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAppData } from '../../context/AppDataContext'
+import { useInbox } from '../../context/InboxContext'
 import { useSuccessToast } from '../../context/SuccessToastContext'
 import { createBatch } from '../../services/api'
 import { addDaysWita, roundWeight } from '../../utils/formatters'
@@ -116,6 +117,7 @@ export default function HubSetoranPage() {
     handleApiError,
   } = useAppData()
   const { showSuccessToast } = useSuccessToast()
+  const { pushActivity } = useInbox()
 
   const [draftStep, setDraftStep] = useState(1)
   const step = searchParams.get('step') === '3' ? 3 : draftStep
@@ -446,6 +448,15 @@ export default function HubSetoranPage() {
             divider: true,
           },
         ],
+      })
+      pushActivity({
+        role: 'hub',
+        type: 'success',
+        categoryLabel: 'Setoran Baru',
+        title: `${createdCount} setoran panen baru dicatat`,
+        message:
+          'Batch tersimpan dan menunggu keputusan alokasi rute di Langkah 3.',
+        route: '/hub/input-setoran?step=3',
       })
     } catch (error) {
       handleApiError(error)

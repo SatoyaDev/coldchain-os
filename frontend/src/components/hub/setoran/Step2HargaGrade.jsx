@@ -9,6 +9,7 @@ import {
   roundWeight,
 } from '../../../utils/formatters'
 import Button from '../../ui/Button'
+import InfoTooltip from '../../ui/InfoTooltip'
 
 function parseRupiahDigits(rawValue) {
   const digits = String(rawValue ?? '').replace(/\D/g, '')
@@ -661,9 +662,15 @@ export default function Step2HargaGrade({
         <div className="lg:col-span-5 space-y-4 md:space-y-5">
           {/* Kartu 1: 1. Harga dasar petani (hard floor) */}
           <section className="rounded-xl border border-[#D8DCE2] bg-white p-4 md:p-6 space-y-4">
-            <h2 className="text-[16px] font-semibold text-[#141A21]">
-              1. Harga dasar petani (hard floor)
-            </h2>
+            <div className="flex items-center gap-1.5">
+              <h2 className="text-[16px] font-semibold text-[#141A21]">
+                1. Harga dasar petani (hard floor)
+              </h2>
+              <InfoTooltip
+                title="Harga Dasar Petani (Hard Floor)"
+                content="Batas bawah mutlak pembayaran ke petani (biaya produksi + margin petani). Harga jual dan diskon flash sale tidak pernah boleh turun di bawah batas ini."
+              />
+            </div>
 
             <div className="grid grid-cols-2 gap-3 sm:gap-3.5">
               <div className="space-y-1.5">
@@ -743,9 +750,15 @@ export default function Step2HargaGrade({
 
           {/* Kartu 2: 2. Harga aman minimum */}
           <section className="rounded-xl border border-[#D8DCE2] bg-white p-4 md:p-6 space-y-4">
-            <h2 className="text-[16px] font-semibold text-[#141A21]">
-              2. Harga aman minimum
-            </h2>
+            <div className="flex items-center gap-1.5">
+              <h2 className="text-[16px] font-semibold text-[#141A21]">
+                2. Harga aman minimum
+              </h2>
+              <InfoTooltip
+                title="Harga Aman Minimum"
+                content="Titik impas (break-even) agar kas hub tidak rugi setelah memperhitungkan biaya operasional, logistik, porsi diskon flash sale, dan perkiraan susut."
+              />
+            </div>
 
             {!activePreview ? (
               <div className="rounded-lg border border-[#D8DCE2]/80 bg-[#EFF1F4] p-4 space-y-1.5">
@@ -982,9 +995,15 @@ export default function Step2HargaGrade({
         <div className="lg:col-span-7 space-y-4 md:space-y-5">
           {/* Kartu 4: 4. Harga final */}
           <section className="rounded-xl border border-[#D8DCE2] bg-white p-4 md:p-6 space-y-4">
-            <h2 className="text-[16px] font-semibold text-[#141A21]">
-              4. Harga final
-            </h2>
+            <div className="flex items-center gap-1.5">
+              <h2 className="text-[16px] font-semibold text-[#141A21]">
+                4. Harga final
+              </h2>
+              <InfoTooltip
+                title="Harga Final"
+                content="Harga jual katalog per kg yang Anda tetapkan (wajib minimal sebesar harga dasar). Perubahan harga ini langsung menghitung ulang jadwal flash sale otomatis dan proyeksi margin kas."
+              />
+            </div>
 
             <div className="space-y-1.5">
               <label
@@ -1114,9 +1133,16 @@ export default function Step2HargaGrade({
 
               {/* Sub-kolom Kanan: Margin kas per kg setoran */}
               <div className="rounded-lg border border-[#D8DCE2]/80 bg-[#EFF1F4] p-4 space-y-3.5">
-                <p className="text-[12.5px] font-semibold text-[#141A21]">
-                  Margin kas per kg setoran
-                </p>
+                <div className="flex items-center gap-1.5">
+                  <p className="text-[12.5px] font-semibold text-[#141A21]">
+                    Margin kas per kg setoran
+                  </p>
+                  <InfoTooltip
+                    title="Margin Kas per kg Setoran"
+                    content="Proyeksi selisih bersih untuk kas kelompok tani per kg setoran pada kondisi perkiraan maupun skenario terburuk jika seluruh stok laku kena diskon terdalam."
+                    iconClassName="w-[14px] h-[14px]"
+                  />
+                </div>
 
                 {!activePreview || isFinalBelowFloor ? (
                   <div className="space-y-2 text-[12px] text-[#44474B]">

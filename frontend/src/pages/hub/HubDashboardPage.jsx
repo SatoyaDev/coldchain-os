@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { CheckCircle2, CloudSun, Loader2, Package, Plus } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
+import { useInbox } from '../../context/InboxContext'
 import { useSuccessToast } from '../../context/SuccessToastContext'
 import {
   generateRecommendation,
@@ -20,6 +21,7 @@ import {
 import AiBadge from '../../components/ui/AiBadge'
 import Button from '../../components/ui/Button'
 import FadeUp from '../../components/ui/FadeUp'
+import InfoTooltip from '../../components/ui/InfoTooltip'
 import CapacityWarningBanner from '../../components/hub/CapacityWarningBanner'
 
 const ROUTE_LABELS = {
@@ -190,6 +192,7 @@ export default function HubDashboardPage() {
     handleApiError,
   } = useAppData()
   const { showSuccessToast } = useSuccessToast()
+  const { pushActivity } = useInbox()
 
   const [pendingPreOrders, setPendingPreOrders] = useState([])
   const [preparingOperations, setPreparingOperations] = useState([])
@@ -572,13 +575,21 @@ export default function HubDashboardPage() {
             },
           ],
         })
+        pushActivity({
+          role: 'hub',
+          type: 'success',
+          categoryLabel: 'Alokasi Batch',
+          title: `Alokasi ${batch.batch_id} disetujui`,
+          message: `Dialokasikan ke ${ROUTE_LABELS[recommendedRoute] || recommendedRoute}.`,
+          route: '/hub/stok',
+        })
       } catch (error) {
         handleApiError(error)
       } finally {
         setBusyCardId(null)
       }
     },
-    [triggerRefresh, showToast, showSuccessToast, handleApiError]
+    [triggerRefresh, showToast, showSuccessToast, pushActivity, handleApiError]
   )
 
   const handleMoveToColdStorage = useCallback(
@@ -610,13 +621,21 @@ export default function HubDashboardPage() {
             },
           ],
         })
+        pushActivity({
+          role: 'hub',
+          type: 'stock',
+          categoryLabel: 'Pindah Cold Storage',
+          title: `${batch.batch_id} dijadwalkan ke Cold Storage`,
+          message: 'Menindaklanjuti advisory batas simpan di hub.',
+          route: '/hub/stok',
+        })
       } catch (error) {
         handleApiError(error)
       } finally {
         setBusyCardId(null)
       }
     },
-    [triggerRefresh, showSuccessToast, handleApiError]
+    [triggerRefresh, showSuccessToast, pushActivity, handleApiError]
   )
 
   const handleReplanHeldPlan = useCallback(
@@ -648,13 +667,21 @@ export default function HubDashboardPage() {
             showArrow: true,
           },
         })
+        pushActivity({
+          role: 'hub',
+          type: 'plan',
+          categoryLabel: 'Susun Ulang',
+          title: `Rencana ${generated.recommendation_id} disusun ulang`,
+          message: 'Draf baru disusun dari muatan yang ditahan dan siap ditinjau.',
+          route: `/hub/rencana?plan=${encodeURIComponent(generated.recommendation_id)}`,
+        })
       } catch (error) {
         handleApiError(error)
       } finally {
         setBusyCardId(null)
       }
     },
-    [triggerRefresh, showSuccessToast, handleApiError]
+    [triggerRefresh, showSuccessToast, pushActivity, handleApiError]
   )
 
   const handleMarkGroupReadyToShip = useCallback(
@@ -692,13 +719,24 @@ export default function HubDashboardPage() {
             },
           ],
         })
+        pushActivity({
+          role: 'hub',
+          type: 'order',
+          categoryLabel: 'Siap Dikirim',
+          title:
+            orderIds.length === 1
+              ? `Pesanan ${orderIds[0]} ditandai siap dikirim`
+              : `${orderIds.length} pesanan ditandai siap dikirim`,
+          message: `Rencana ${group.trip_recommendation_id} siap diberangkatkan.`,
+          route: '/hub/operasional',
+        })
       } catch (error) {
         handleApiError(error)
       } finally {
         setBusyCardId(null)
       }
     },
-    [triggerRefresh, showSuccessToast, handleApiError]
+    [triggerRefresh, showSuccessToast, pushActivity, handleApiError]
   )
 
   // Susun daftar kartu keputusan aktif secara dinamis dari data API (tanpa kartu kosong)
@@ -1038,12 +1076,20 @@ export default function HubDashboardPage() {
 
           {/* KPI 2 Mobile: Batch Kritis */}
           <div className="rounded-xl border border-[#D8DCE2] bg-white p-4 flex flex-col justify-between gap-1">
-            <div className="flex items-center justify-between gap-1.5">
-              <span className="text-[12px] font-medium text-[#44474B] truncate">
-                Batch Kritis
-              </span>
+            <div className="flex items-center justify-between gap-1">
+              <div className="flex items-center gap-1 min-w-0">
+                <span className="text-[12px] font-medium text-[#44474B] truncate">
+                  Batch Kritis
+                </span>
+                <InfoTooltip
+                  title="Batch Kritis"
+                  content="Batch dengan sisa umur simpan di bawah 48 jam. Prioritaskan penyaluran atau flash sale lebih dulu sesuai prinsip FEFO agar tidak susut."
+                  className="p-0"
+                  iconClassName="w-[14px] h-[14px]"
+                />
+              </div>
               {!loading && stockMetrics.criticalCount > 0 ? (
-                <span className="inline-flex items-center rounded bg-[#FFEDEC] px-1.5 py-0.5 text-[11px] leading-[13px] font-medium text-[#680018] shrink-0">
+                <span className="inline-flex items-center rounded bg-[#FFEDEC] px-1.5 py-0.5 text-[10.5px] leading-[13px] font-medium text-[#680018] shrink-0 whitespace-nowrap">
                   Perlu Aksi
                 </span>
               ) : null}
@@ -1163,9 +1209,16 @@ export default function HubDashboardPage() {
           {/* KPI 2: Batch Kritis */}
           <div className="min-w-0 px-5 py-5 sm:px-6 md:px-4 md:py-5 lg:px-6 lg:py-6 sm:border-l border-[#D8DCE2] flex flex-col justify-between">
             <div className="flex items-start lg:items-center justify-between gap-2">
-              <span className="text-[13px] font-medium text-[#44474B] leading-snug">
-                Batch Kritis
-              </span>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="text-[13px] font-medium text-[#44474B] leading-snug">
+                  Batch Kritis
+                </span>
+                <InfoTooltip
+                  title="Batch Kritis"
+                  content="Batch dengan sisa umur simpan di bawah 48 jam. Prioritaskan penyaluran atau flash sale lebih dulu sesuai prinsip FEFO agar tidak susut."
+                  iconClassName="w-[14px] h-[14px]"
+                />
+              </div>
               {!loading && stockMetrics.criticalCount > 0 ? (
                 <span className="inline-flex items-center rounded-[5px] bg-[#FFEDEC] px-2 py-0.5 text-[12px] leading-[14px] font-medium tracking-[0.2px] text-[#680018] shrink-0 whitespace-nowrap">
                   Perlu Aksi
@@ -1275,6 +1328,11 @@ export default function HubDashboardPage() {
               >
                 {loading ? '·' : activeDecisionCards.length}
               </span>
+              <InfoTooltip
+                title="Keputusan Menunggu"
+                content="Alur AI merekomendasikan, Anda memutuskan. Semua antrean rencana pengiriman, negosiasi pre-order, dan alokasi batch hanya berlaku setelah Anda setujui."
+                className="md:-mt-2"
+              />
             </div>
 
             {/* Sub-header: Pill AI + Tab Filter */}
@@ -1483,9 +1541,16 @@ export default function HubDashboardPage() {
 
             {/* Prioritas kesegaran */}
             <div className="mt-4 md:mt-5 md:pt-4 md:border-t md:border-[#D8DCE2]">
-              <h3 className="hidden md:block text-[12px] leading-[16px] font-semibold tracking-[0.1px] text-[#141A21]">
-                Prioritas kesegaran
-              </h3>
+              <div className="hidden md:flex items-center gap-1.5">
+                <h3 className="text-[12px] leading-[16px] font-semibold tracking-[0.1px] text-[#141A21]">
+                  Prioritas kesegaran
+                </h3>
+                <InfoTooltip
+                  title="Prioritas Kesegaran"
+                  content="Menampilkan stok aktif dengan sisa umur simpan terpendek atau yang melewati batas simpan hub agar segera ditindaklanjuti."
+                  iconClassName="w-[14px] h-[14px]"
+                />
+              </div>
 
               <div className="md:mt-3 rounded-lg bg-[#EFF1F4] p-3.5 md:p-4">
                 {loading ? (
@@ -1542,9 +1607,16 @@ export default function HubDashboardPage() {
 
             {/* Pantauan ruang */}
             <div className="mt-4 pt-3.5 md:mt-5 md:pt-4 border-t border-[#D8DCE2]">
-              <h3 className="text-[12px] leading-[16px] font-medium tracking-[0.1px] text-[#44474B]">
-                Pantauan ruang
-              </h3>
+              <div className="flex items-center gap-1.5">
+                <h3 className="text-[12px] leading-[16px] font-medium tracking-[0.1px] text-[#44474B]">
+                  Pantauan ruang
+                </h3>
+                <InfoTooltip
+                  title="Pantauan Ruang"
+                  content="Memantau suhu aktual cold storage mitra dan cuaca Bedugul secara berkala karena suhu menentukan kecepatan penurunan umur simpan stroberi."
+                  iconClassName="w-[14px] h-[14px]"
+                />
+              </div>
 
               <div className="mt-2 md:mt-2.5 space-y-2 text-[13px]">
                 <div className="flex items-center justify-between gap-2 md:gap-3">

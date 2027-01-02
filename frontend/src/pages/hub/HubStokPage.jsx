@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate, useOutletContext } from 'react-router-dom'
 import { AlertCircle, AlertTriangle, Check } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
+import { useInbox } from '../../context/InboxContext'
 import { useSuccessToast } from '../../context/SuccessToastContext'
 import { submitRoutingDecisions } from '../../services/api'
 import {
@@ -15,6 +16,7 @@ import {
 } from '../../utils/formatters'
 import Button from '../../components/ui/Button'
 import FadeUp from '../../components/ui/FadeUp'
+import InfoTooltip from '../../components/ui/InfoTooltip'
 import CapacityWarningBanner from '../../components/hub/CapacityWarningBanner'
 import AdvisoryChoiceSheet from '../../components/hub/stok/AdvisoryChoiceSheet'
 import BatchDetailModal from '../../components/hub/stok/BatchDetailModal'
@@ -180,6 +182,7 @@ export default function HubStokPage() {
     handleApiError,
   } = useAppData()
   const { showSuccessToast } = useSuccessToast()
+  const { pushActivity } = useInbox()
 
   const location = useLocation()
   const navigate = useNavigate()
@@ -310,6 +313,14 @@ export default function HubStokPage() {
           { label: 'Tujuan', value: 'Cold Storage', accent: true, divider: true },
         ],
       })
+      pushActivity({
+        role: 'hub',
+        type: 'stock',
+        categoryLabel: 'Pindah Cold Storage',
+        title: `${batch.batch_id} dijadwalkan ke Cold Storage`,
+        message: 'Batch dipindahkan dari hub sesuai advisory batas simpan.',
+        route: '/hub/stok',
+      })
       return true
     } catch (error) {
       handleApiError(error)
@@ -337,9 +348,15 @@ export default function HubStokPage() {
         {/* Header Sejajar di Desktop (>= lg), Bertumpuk Vertikal di Mobile & Tablet (Figma 2187:969) */}
         <FadeUp>
         <header className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 md:gap-4">
-          <h1 className="font-display font-semibold text-[26px] md:text-[30px] lg:text-[34px] leading-[1.15] md:leading-[1.1] tracking-[-0.01em] text-[#141A21]">
-            Stok &amp; Umur Simpan
-          </h1>
+          <div className="flex items-center gap-2">
+            <h1 className="font-display font-semibold text-[26px] md:text-[30px] lg:text-[34px] leading-[1.15] md:leading-[1.1] tracking-[-0.01em] text-[#141A21]">
+              Stok &amp; Umur Simpan
+            </h1>
+            <InfoTooltip
+              title="Stok & Umur Simpan (FEFO)"
+              content="Memantau sisa umur simpan tiap batch agar stok paling dekat masa kritis keluar lebih dulu (FEFO), dengan perlindungan harga dasar petani yang tidak boleh dilanggar diskon."
+            />
+          </div>
 
           <div
             role="tablist"
@@ -608,7 +625,14 @@ export default function HubStokPage() {
                     {/* Baris Umur Simpan + Progress Bar + Masa Layak Jual & Lokasi */}
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between gap-2 text-[12.5px]">
-                        <span className="text-[#44474B]">Sisa umur simpan</span>
+                        <span className="inline-flex items-center gap-1 text-[#44474B]">
+                          <span>Sisa umur simpan</span>
+                          <InfoTooltip
+                            title="Sisa Umur Simpan (FEFO)"
+                            content="Batch dengan sisa umur di bawah 48 jam ditandai kritis (merah). Stok yang melewati masa layak jual otomatis disembunyikan dari katalog pembeli."
+                            iconClassName="w-[13.5px] h-[13.5px]"
+                          />
+                        </span>
                         <span
                           className={[
                             'font-mono font-semibold',
@@ -678,36 +702,44 @@ export default function HubStokPage() {
                         </div>
 
                         {isNegativeMargin ? (
-                          <div
-                            title="Proyeksi margin kas kelompok per kg setoran setelah hak petani penuh, biaya, serta prakiraan porsi flash sale dan susut."
-                            className="rounded-lg border border-[#E0C68C] bg-[#FEF3C7] px-3 py-2 flex items-start gap-1.5 text-[12px] font-medium text-[#78350F] leading-snug"
-                          >
-                            <AlertTriangle
-                              aria-hidden="true"
-                              className="w-3.5 h-3.5 shrink-0 text-[#B45309] mt-0.5"
+                          <div className="rounded-lg border border-[#E0C68C] bg-[#FEF3C7] px-3 py-2 flex items-start justify-between gap-2 text-[12px] font-medium text-[#78350F] leading-snug">
+                            <div className="flex items-start gap-1.5 min-w-0">
+                              <AlertTriangle
+                                aria-hidden="true"
+                                className="w-3.5 h-3.5 shrink-0 text-[#B45309] mt-0.5"
+                              />
+                              <span>
+                                Proyeksi margin kas negatif:{' '}
+                                <span className="font-mono font-semibold">
+                                  {formatRupiah(netMargin)}
+                                </span>{' '}
+                                / kg setoran
+                              </span>
+                            </div>
+                            <InfoTooltip
+                              title="Proyeksi Margin Kas"
+                              content="Estimasi selisih bersih kas kelompok per kg setoran setelah hak petani penuh (harga dasar), biaya, serta perkiraan porsi flash sale dan susut."
+                              iconClassName="w-[13.5px] h-[13.5px]"
                             />
-                            <span>
-                              Proyeksi margin kas negatif:{' '}
-                              <span className="font-mono font-semibold">
-                                {formatRupiah(netMargin)}
-                              </span>{' '}
-                              / kg setoran
-                            </span>
                           </div>
                         ) : (
-                          <div
-                            title="Proyeksi margin kas kelompok per kg setoran setelah hak petani penuh, biaya, serta prakiraan porsi flash sale dan susut."
-                            className="rounded-lg bg-[#EFF1F4] px-3 py-2 text-[12px] text-[#141A21] leading-snug"
-                          >
-                            <span className="text-[#44474B]">
-                              Proyeksi margin kas:
-                            </span>{' '}
-                            <span className="font-mono font-semibold text-[#141A21]">
-                              {netMargin > 0
-                                ? `+${formatRupiah(netMargin)}`
-                                : formatRupiah(netMargin)}
-                            </span>{' '}
-                            <span className="text-[#44474B]">/ kg setoran</span>
+                          <div className="rounded-lg bg-[#EFF1F4] px-3 py-2 flex items-center justify-between gap-2 text-[12px] text-[#141A21] leading-snug">
+                            <span className="min-w-0">
+                              <span className="text-[#44474B]">
+                                Proyeksi margin kas:
+                              </span>{' '}
+                              <span className="font-mono font-semibold text-[#141A21]">
+                                {netMargin > 0
+                                  ? `+${formatRupiah(netMargin)}`
+                                  : formatRupiah(netMargin)}
+                              </span>{' '}
+                              <span className="text-[#44474B]">/ kg setoran</span>
+                            </span>
+                            <InfoTooltip
+                              title="Proyeksi Margin Kas"
+                              content="Estimasi selisih bersih kas kelompok per kg setoran setelah hak petani penuh (harga dasar), biaya, serta perkiraan porsi flash sale dan susut."
+                              iconClassName="w-[13.5px] h-[13.5px]"
+                            />
                           </div>
                         )}
                       </div>

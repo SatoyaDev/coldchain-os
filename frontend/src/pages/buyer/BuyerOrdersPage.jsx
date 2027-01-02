@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { Check, Loader2, X } from 'lucide-react'
 import { useAppData } from '../../context/AppDataContext'
 import { useCart } from '../../context/CartContext'
+import { useInbox } from '../../context/InboxContext'
 import { useSuccessToast } from '../../context/SuccessToastContext'
 import {
   cancelOrder,
@@ -151,6 +152,7 @@ export default function BuyerOrdersPage() {
   } = useAppData()
   const { clearCart } = useCart()
   const { showSuccessToast } = useSuccessToast()
+  const { pushActivity } = useInbox()
 
   const [orders, setOrders] = useState([])
   const [loadingOrders, setLoadingOrders] = useState(true)
@@ -215,6 +217,14 @@ export default function BuyerOrdersPage() {
           { label: 'Status', value: 'Selesai', accent: true, divider: true },
         ],
       })
+      pushActivity({
+        role: 'buyer',
+        type: 'success',
+        categoryLabel: 'Diterima',
+        title: `Pesanan ${orderId} dikonfirmasi diterima`,
+        message: 'Status pesanan kini Selesai.',
+        route: '/pembeli/pesanan',
+      })
     } catch (error) {
       handleApiError(error, 'Gagal mengonfirmasi penerimaan pesanan.')
     } finally {
@@ -246,6 +256,16 @@ export default function BuyerOrdersPage() {
         details: [
           { label: 'Kode pesanan', value: order.order_id, mono: true },
         ],
+      })
+      pushActivity({
+        role: 'buyer',
+        type: 'alert',
+        categoryLabel: 'Dibatalkan',
+        title: `Pesanan ${order.order_id} dibatalkan`,
+        message: reasonText
+          ? `Alasan: ${reasonText}`
+          : 'Alokasi stok telah dikembalikan ke katalog.',
+        route: '/pembeli/pesanan',
       })
     } catch (error) {
       handleApiError(error, 'Gagal membatalkan pesanan.')
